@@ -1,0 +1,422 @@
+.disputes-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.disputes-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.disputes-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.disputes-subtitle {
+  color: #64748b;
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+}
+
+.disputes-tabs {
+  display: inline-flex;
+  gap: 2px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.disputes-tab-btn {
+  background: transparent;
+  border: none;
+  padding: 0.4375rem 0.9375rem;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.disputes-tab-btn:hover {
+  color: #0f172a;
+}
+
+.disputes-tab-btn.active {
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.disputes-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--error-50);
+  border: 1px solid var(--error-200);
+  color: var(--error-600);
+  font-size: 0.875rem;
+}
+
+.disputes-error-text {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.disputes-search-bar {
+  background: #ffffff;
+  padding: 0.875rem 1.125rem;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.disputes-search-input-wrap {
+  position: relative;
+  flex: 1;
+}
+
+.disputes-search-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.disputes-search-input {
+  width: 100%;
+  padding: 0.5625rem 0.875rem 0.5625rem 2.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.disputes-search-input:focus {
+  border-color: var(--brand-primary);
+  background: var(--bg-surface);
+}
+
+.disputes-table-card {
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+
+.disputes-table-scroll {
+  overflow-x: auto;
+}
+
+.disputes-loading-box,
+.disputes-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 3.5rem 1.5rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.disputes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.disputes-table th {
+  padding: 0.875rem 1.125rem;
+  background: var(--bg-surface-subtle);
+  border-bottom: 1px solid var(--border-default);
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.disputes-table td {
+  padding: 0.9375rem 1.125rem;
+  border-bottom: 1px solid var(--border-default);
+  vertical-align: middle;
+}
+
+.disputes-table tr:last-child td {
+  border-bottom: none;
+}
+
+.disputes-ticket-num {
+  font-family: monospace;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.disputes-escalated-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef2f2;
+  font-size: 11px;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.disputes-cell-main {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.disputes-cell-sub {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-top: 0.125rem;
+}
+
+.disputes-refund-approved {
+  color: var(--success-600);
+  font-weight: 700;
+  font-size: 0.8125rem;
+  margin-top: 0.125rem;
+}
+
+.disputes-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 9999;
+}
+
+.disputes-modal-card {
+  background: var(--bg-surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-default);
+  padding: 1.5rem;
+  width: 720px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.disputes-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.disputes-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.disputes-modal-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.disputes-modal-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  padding: 0.25rem;
+  border-radius: var(--radius-md);
+}
+
+.disputes-modal-close:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+}
+
+.disputes-claim-box {
+  background: var(--bg-surface-subtle);
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+}
+
+.disputes-claim-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.disputes-claim-text {
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.disputes-internal-box {
+  background: var(--warning-50);
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--warning-200);
+}
+
+.disputes-internal-label {
+  font-size: 0.75rem;
+  color: var(--warning-700);
+  font-weight: 700;
+}
+
+.disputes-internal-text {
+  color: var(--warning-800);
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.disputes-thread-section {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-app);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.disputes-thread-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.disputes-thread-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.disputes-thread-empty {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 1rem 0;
+}
+
+.disputes-msg-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.625rem 0.875rem;
+}
+
+.disputes-msg-item.admin {
+  border-left: 3px solid var(--brand-primary);
+}
+
+.disputes-msg-item.internal {
+  background: var(--warning-50);
+  border-color: var(--warning-200);
+}
+
+.disputes-msg-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.25rem;
+}
+
+.disputes-msg-body {
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.disputes-reply-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.disputes-reply-input {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.disputes-ruling-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  border-top: 1px solid var(--border-default);
+  padding-top: 1rem;
+}
+
+.disputes-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.disputes-form-group label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.disputes-form-control {
+  width: 100%;
+  padding: 0.5625rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+
+.disputes-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.625rem;
+}

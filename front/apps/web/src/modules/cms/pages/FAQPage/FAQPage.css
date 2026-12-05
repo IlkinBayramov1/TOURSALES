@@ -22,6 +22,7 @@
 .web-faq-hero h1 {
   font-size: 2.25rem;
   font-weight: 800;
+  color: #ffffff;
   margin: 0 0 1rem 0;
   letter-spacing: -0.02em;
 }
@@ -131,4 +132,28 @@
   font-size: 0.875rem;
   color: var(--text-secondary, #64748b);
   margin: 0;
+}
+
+.web-support-actions {
+  flex-shrink: 0;
+}
+
+.web-faq-wa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--brand-primary, #1d4ed8);
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: var(--radius-md, 10px);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.2s ease;
+}
+
+.web-faq-wa-btn:hover {
+  background: var(--brand-primary-hover, #1e40af);
 }

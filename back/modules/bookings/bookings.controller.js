@@ -1,13 +1,51 @@
+import path from 'path';
+import fs from 'fs';
 import { asyncHandler } from '../../core/utils.js';
 import { bookingsService } from './bookings.service.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
-import path from 'path';
-import fs from 'fs';
+
+const SECURE_UPLOADS_DIR = path.resolve('./secure_uploads');
+
+function cleanupUploadedFiles(files) {
+  if (!Array.isArray(files) || files.length === 0) return;
+  for (const file of files) {
+    if (file?.path) {
+      try {
+        if (fs.existsSync(file.path)) {
+          fs.unlinkSync(file.path);
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
+}
+
+/**
+ * Strict tenant companyId resolver:
+ * - SuperAdmin may pass optional query/body companyId (or null for platform-wide views where allowed).
+ * - Vendor MUST strictly use req.user.companyId (NEVER query/body fallback).
+ */
+function resolveTenantCompanyId(req, { fromBody = false, required = true } = {}) {
+  if (req.user.role === ROLES.SUPERADMIN) {
+    const cid = (fromBody ? req.body?.companyId : req.query?.companyId) || req.user.companyId || null;
+    if (required && !cid) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
+    return cid;
+  }
+
+  if (!req.user.companyId) {
+    throw ApiError.forbidden('İstifadəçi heç bir şirkətə bağlı deyil.');
+  }
+
+  return req.user.companyId;
+}
 
 class BookingsController {
   getAll = asyncHandler(async (req, res) => {
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: false });
     const result = await bookingsService.getAll(req.query, companyId);
     return res.json({ status: 'success', msg: 'Rezervasiyalar uğurla gətirildi', data: result });
   });
@@ -18,8 +56,11 @@ class BookingsController {
   });
 
   getById = asyncHandler(async (req, res) => {
-    const companyId = req.user ? (req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId) : null;
-    const result = await bookingsService.getById(req.params.id, companyId);
+    const balanceToken = req.query.balanceToken || req.query.token || null;
+    const result = await bookingsService.getById(req.params.id, {
+      user: req.user || null,
+      balanceToken
+    });
     if (!result) throw ApiError.notFound('Rezervasiya tapılmadı');
     return res.json({ status: 'success', msg: 'Rezervasiya tapıldı', data: result });
   });
@@ -29,12 +70,17 @@ class BookingsController {
     const companyId = req.user?.role === ROLES.VENDOR ? req.user.companyId : null;
     const channel = req.user?.role === ROLES.VENDOR ? 'MANUAL' : 'PLATFORM';
 
-    const result = await bookingsService.create(req.body, companyId, channel, files, req.user?.id || null);
-    return res.status(201).json({ status: 'success', msg: 'Rezervasiya uğurla yaradıldı', data: result });
+    try {
+      const result = await bookingsService.create(req.body, companyId, channel, files, req.user || null);
+      return res.status(201).json({ status: 'success', msg: 'Rezervasiya uğurla yaradıldı', data: result });
+    } catch (err) {
+      cleanupUploadedFiles(files);
+      throw err;
+    }
   });
 
   cancel = asyncHandler(async (req, res) => {
-    const reason = req.body.reason || '';
+    const reason = req.body?.reason || '';
     const result = await bookingsService.cancelBooking(req.params.id, req.user, reason);
     return res.json({
       status: 'success',
@@ -44,7 +90,7 @@ class BookingsController {
   });
 
   exportBookings = asyncHandler(async (req, res) => {
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: false });
     const buffer = await bookingsService.exportBookingsToExcel(req.query, companyId);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=bookings.xlsx');
@@ -53,24 +99,38 @@ class BookingsController {
 
   downloadDocument = asyncHandler(async (req, res) => {
     const { id, fileId } = req.params;
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
 
-    const booking = await bookingsService.getById(id, companyId);
+    if (!fileId || fileId.includes('..') || fileId.includes('/') || fileId.includes('\\') || fileId.includes('\0')) {
+      throw ApiError.badRequest('Etibarsız fayl adı.');
+    }
+
+    // Ownership / company / SuperAdmin verified inside getById
+    const booking = await bookingsService.getById(id, { user: req.user });
     if (!booking) throw ApiError.notFound('Rezervasiya tapılmadı.');
 
     let docList = [];
     try {
       docList = JSON.parse(booking.documents || '[]');
-    } catch (e) {
+    } catch {
       docList = [];
     }
 
-    const matchedPath = docList.find(p => p.includes(fileId));
+    if (!Array.isArray(docList)) {
+      docList = [];
+    }
+
+    // Strict exact filename match
+    const matchedPath = docList.find((p) => typeof p === 'string' && path.basename(p) === fileId);
     if (!matchedPath) {
       throw ApiError.notFound('Sənəd tapılmadı.');
     }
 
+    // Prevent path traversal: resolved path must be strictly inside secure_uploads directory
     const absolutePath = path.resolve(matchedPath);
+    if (!absolutePath.startsWith(SECURE_UPLOADS_DIR + path.sep)) {
+      throw ApiError.forbidden('Təhlükəsizlik xətası: Fayla giriş qadağandır.');
+    }
+
     if (!fs.existsSync(absolutePath)) {
       throw ApiError.notFound('Fayl server diskində tapılmadı.');
     }
@@ -81,50 +141,38 @@ class BookingsController {
   // --- VENDOR ENDPOINTS ---
 
   getVendorBookings = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const result = await bookingsService.getVendorBookings(companyId, req.query);
     return res.json({ status: 'success', msg: 'Sifarişlər gətirildi', data: result });
   });
 
   getVendorStats = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const result = await bookingsService.getVendorStats(companyId);
     return res.json({ status: 'success', msg: 'Statistika gətirildi', data: result });
   });
 
   getVendorBookingById = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const result = await bookingsService.getVendorBookingById(req.params.id, companyId);
     if (!result) throw ApiError.notFound('Rezervasiya tapılmadı');
     return res.json({ status: 'success', msg: 'Rezervasiya tapıldı', data: result });
   });
 
   getVendorRoster = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const result = await bookingsService.getVendorRoster(req.params.tourId, companyId);
     return res.json({ status: 'success', msg: 'Sərnişin manifesti gətirildi', data: result });
   });
 
   checkIn = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: true });
     const result = await bookingsService.checkInTicket(req.body, companyId, req.user.name || req.user.id);
     return res.json({ status: 'success', msg: 'Minik qeydiyyatı təsdiqləndi', data: result });
   });
 
   toggleCheckIn = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: true });
     const result = await bookingsService.toggleCheckIn(
       req.params.id,
       req.body.seatNumber,
@@ -135,9 +183,7 @@ class BookingsController {
   });
 
   exportVendorBookings = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const buffer = await bookingsService.exportBookingsToExcel(req.query, companyId);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=vendor-bookings.xlsx');
@@ -145,17 +191,17 @@ class BookingsController {
   });
 
   exportVendorRoster = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
-    if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
-
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const buffer = await bookingsService.exportVendorRosterToExcel(req.params.tourId, companyId);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename=roster-${req.params.tourId}.xlsx`);
     return res.send(buffer);
   });
 
+  // --- GUIDE & MANIFEST ENDPOINTS ---
+
   getGuideTours = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: false });
     const result = await bookingsService.getGuideTours(
       req.user.id,
       companyId,
@@ -165,13 +211,13 @@ class BookingsController {
   });
 
   getGuideManifest = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: false });
     const result = await bookingsService.getGuideManifest(req.params.tourId, companyId);
     return res.json({ status: 'success', msg: 'Tur manifesti gətirildi', data: result });
   });
 
   scanQrCheckIn = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: false });
     const result = await bookingsService.scanQrCheckIn(
       req.body,
       req.user.id,
@@ -186,7 +232,7 @@ class BookingsController {
   });
 
   toggleGuideCheckIn = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: false });
     const result = await bookingsService.toggleGuideCheckIn(
       req.params.id,
       req.body.seatNumber,
@@ -198,7 +244,7 @@ class BookingsController {
   });
 
   syncOfflineCheckIns = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: false });
     const result = await bookingsService.syncOfflineCheckIns(
       req.body.tourId,
       req.body.checkIns || [],
@@ -210,23 +256,25 @@ class BookingsController {
   });
 
   sendBookingWhatsApp = asyncHandler(async (req, res) => {
-    const result = await bookingsService.sendBookingWhatsApp(req.params.id);
+    const companyId = resolveTenantCompanyId(req, { required: false });
+    const result = await bookingsService.sendBookingWhatsApp(req.params.id, companyId);
     return res.json({ status: 'success', msg: 'WhatsApp bildirişi göndərildi', data: result });
   });
 
   sendBalanceReminderWhatsApp = asyncHandler(async (req, res) => {
-    const result = await bookingsService.sendBalanceReminderWhatsApp(req.params.id);
+    const companyId = resolveTenantCompanyId(req, { required: false });
+    const result = await bookingsService.sendBalanceReminderWhatsApp(req.params.id, companyId);
     return res.json({ status: 'success', msg: 'Qalıq ödəniş xatırlatması WhatsApp ilə göndərildi', data: result });
   });
 
   getCompanyGuides = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: true });
     const result = await bookingsService.getCompanyGuides(companyId);
     return res.json({ status: 'success', msg: 'Bələdçi heyəti gətirildi', data: result });
   });
 
   assignGuideToTour = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: false });
     const result = await bookingsService.assignGuideToTour(
       req.params.tourId,
       req.body,
@@ -236,7 +284,7 @@ class BookingsController {
   });
 
   bulkCheckIn = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.body.companyId;
+    const companyId = resolveTenantCompanyId(req, { fromBody: true, required: false });
     const result = await bookingsService.bulkCheckIn(
       req.body.tourId,
       req.body.bookingIds,
@@ -248,7 +296,7 @@ class BookingsController {
   });
 
   exportGuideManifest = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveTenantCompanyId(req, { required: false });
     const buffer = await bookingsService.exportGuideManifest(req.params.tourId, companyId);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename=manifest-${req.params.tourId}.xlsx`);

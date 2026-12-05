@@ -17,6 +17,7 @@ import {
   ExtendedLedgerEntry
 } from '../../vendorFinanceApi';
 import { PayoutRequest } from '@toursales/types';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import { 
   Download, 
   Wallet, 
@@ -38,6 +39,7 @@ import {
 import './VendorFinancePage.css';
 
 export const VendorFinancePage: React.FC = () => {
+  const toast = useVendorToast();
   const [balance, setBalance] = useState<VendorCompanyBalance | null>(null);
   const [subscription, setSubscription] = useState<CurrentSubscriptionInfo | null>(null);
   const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
@@ -613,9 +615,8 @@ export const VendorFinancePage: React.FC = () => {
                             e.stopPropagation();
                             try {
                               await vendorFinanceApi.downloadEQaimeXML(l.bookingId!);
-                            } catch (err) {
-                              console.error(err);
-                              alert('e-Qaimə XML endirilmədi.');
+                            } catch {
+                              toast.error('e-Qaimə XML endirilmədi.');
                             }
                           }}
                           title="Azərbaycan DVX e-Qaimə (XML) Endir"
@@ -629,9 +630,8 @@ export const VendorFinancePage: React.FC = () => {
                             e.stopPropagation();
                             try {
                               await vendorFinanceApi.downloadInvoicePdf(l.bookingId!);
-                            } catch (err) {
-                              console.error(err);
-                              alert('Faktura PDF endirilmədi.');
+                            } catch {
+                              toast.error('Faktura PDF endirilmədi.');
                             }
                           }}
                           title="Rəsmi Faktura (PDF) Endir"

@@ -17,6 +17,7 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { ExtendedLedgerEntry, vendorFinanceApi } from '../../vendorFinanceApi';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './TransactionDetailModal.css';
 
 interface TransactionDetailModalProps {
@@ -30,6 +31,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   onClose,
   transaction,
 }) => {
+  const toast = useVendorToast();
   const [downloadingXml, setDownloadingXml] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -40,9 +42,8 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
     try {
       setDownloadingXml(true);
       await vendorFinanceApi.downloadEQaimeXML(transaction.bookingId);
-    } catch (err) {
-      console.error('e-Qaimə XML endirmə xətası:', err);
-      alert('e-Qaimə XML faylı hazırlanarkən xəta baş verdi.');
+    } catch {
+      toast.error('e-Qaimə XML faylı hazırlanarkən xəta baş verdi.');
     } finally {
       setDownloadingXml(false);
     }
@@ -53,9 +54,8 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
     try {
       setDownloadingPdf(true);
       await vendorFinanceApi.downloadInvoicePdf(transaction.bookingId);
-    } catch (err) {
-      console.error('PDF faktura endirmə xətası:', err);
-      alert('PDF faktura hazırlanarkən xəta baş verdi.');
+    } catch {
+      toast.error('PDF faktura hazırlanarkən xəta baş verdi.');
     } finally {
       setDownloadingPdf(false);
     }

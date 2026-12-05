@@ -10,34 +10,43 @@ interface RegisterFormProps {
 }
 
 export const RegisterForm: React.FC<RegisterFormProps> = ({ onSubmit, isLoading }) => {
-  const [role, setRole] = useState<'CUSTOMER' | 'VENDOR'>('CUSTOMER');
+  const [role, setRole] = useState<'User' | 'Vendor'>('User');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [companyVoen, setCompanyVoen] = useState('');
   const [error, setError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !password) {
+    if (!name.trim() || !email.trim() || !password) {
       setError('Ad, email və şifrə sahələri mütləqdir');
       return;
     }
-    if (role === 'VENDOR' && (!companyName || !companyVoen)) {
+    if (password.length < 6) {
+      setError('Şifrə ən azı 6 simvoldan ibarət olmalıdır');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Şifrələr uyğun gəlmir');
+      return;
+    }
+    if (role === 'Vendor' && (!companyName.trim() || !companyVoen.trim())) {
       setError('Tur şirkəti üçün şirkət adı və VÖEN mütləqdir');
       return;
     }
     setError('');
     onSubmit({
-      name,
-      email,
-      phone,
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim() || undefined,
       password,
       role,
-      companyName: role === 'VENDOR' ? companyName : undefined,
-      companyVoen: role === 'VENDOR' ? companyVoen : undefined,
+      companyName: role === 'Vendor' ? companyName.trim() : undefined,
+      companyVoen: role === 'Vendor' ? companyVoen.trim() : undefined,
     });
   };
 
@@ -48,15 +57,15 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSubmit, isLoading 
       <div className="auth-role-tabs">
         <button
           type="button"
-          className={`auth-role-tab ${role === 'CUSTOMER' ? 'active' : ''}`}
-          onClick={() => setRole('CUSTOMER')}
+          className={`auth-role-tab ${role === 'User' ? 'active' : ''}`}
+          onClick={() => setRole('User')}
         >
           Səyyah / Müştəri
         </button>
         <button
           type="button"
-          className={`auth-role-tab ${role === 'VENDOR' ? 'active' : ''}`}
-          onClick={() => setRole('VENDOR')}
+          className={`auth-role-tab ${role === 'Vendor' ? 'active' : ''}`}
+          onClick={() => setRole('Vendor')}
         >
           Tur Şirkəti (Vendor)
         </button>
@@ -89,7 +98,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSubmit, isLoading 
         leftIcon={<Phone size={18} />}
       />
 
-      {role === 'VENDOR' && (
+      {role === 'Vendor' && (
         <>
           <Input
             label="Şirkət / Agentlik Adı"
@@ -112,9 +121,19 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSubmit, isLoading 
       <Input
         label="Şifrə"
         type="password"
-        placeholder="••••••••"
+        placeholder="Ən azı 6 simvol"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
+        leftIcon={<Lock size={18} />}
+        required
+      />
+
+      <Input
+        label="Şifrəni Təsdiqləyin"
+        type="password"
+        placeholder="Şifrəni təkrar daxil edin"
+        value={confirmPassword}
+        onChange={(e) => setConfirmPassword(e.target.value)}
         leftIcon={<Lock size={18} />}
         required
       />

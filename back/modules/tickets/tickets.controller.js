@@ -1,21 +1,17 @@
 import ticketsService from './tickets.service.js';
 import { asyncHandler } from '../../core/utils.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+
+const deriveSenderRole = (user) => {
+  if (user?.role === ROLES.SUPERADMIN) return 'ADMIN';
+  if (user?.role === ROLES.VENDOR) return 'VENDOR';
+  return 'USER';
+};
 
 class TicketsController {
   getTicketsRoot = asyncHandler(async (req, res) => {
-    // If user is a Vendor (role === 'Vendor' or companyId is present)
-    if (req.user?.companyId || req.user?.role === 'Vendor') {
-      const companyId = req.user?.companyId || req.query.companyId;
-      const result = await ticketsService.getVendorTickets(companyId, req.query);
-      return res.status(200).json({
-        success: true,
-        data: result.tickets,
-        stats: result.stats,
-      });
-    }
-
-    // If user is SuperAdmin
-    if (req.user?.role === 'SuperAdmin') {
+    if (req.user.role === ROLES.SUPERADMIN) {
       const tickets = await ticketsService.getAllTicketsAdmin(req.query);
       return res.status(200).json({
         success: true,
@@ -23,8 +19,19 @@ class TicketsController {
       });
     }
 
-    // Standard client user
-    const tickets = await ticketsService.getMyTickets(req.user?.id, req.query);
+    if (req.user.role === ROLES.VENDOR) {
+      if (!req.user.companyId) {
+        throw ApiError.badRequest('Şirkət profili təyin edilməyib.');
+      }
+      const result = await ticketsService.getVendorTickets(req.user.companyId, req.query);
+      return res.status(200).json({
+        success: true,
+        data: result.tickets,
+        stats: result.stats,
+      });
+    }
+
+    const tickets = await ticketsService.getMyTickets(req.user.id, req.query);
     return res.status(200).json({
       success: true,
       data: tickets,
@@ -32,39 +39,45 @@ class TicketsController {
   });
 
   createTicket = asyncHandler(async (req, res) => {
-    const userId = req.user?.id || req.body.userId;
-    const companyId = req.user?.companyId || req.body.companyId;
-    let senderRole = 'USER';
-    if (req.user?.role === 'Vendor') senderRole = 'VENDOR';
-    else if (req.user?.role === 'SuperAdmin') senderRole = 'ADMIN';
+    const senderRole = deriveSenderRole(req.user);
+    const companyId =
+      req.user.role === ROLES.VENDOR
+        ? req.user.companyId
+        : req.body?.companyId || null;
 
-    const ticket = await ticketsService.createTicket(userId, {
+    const ticket = await ticketsService.createTicket(req.user.id, {
       ...req.body,
-      companyId: companyId || req.body.companyId,
+      companyId,
       senderRole,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data: ticket,
     });
   });
 
   getMyTickets = asyncHandler(async (req, res) => {
-    const userId = req.user?.id;
-    const tickets = await ticketsService.getMyTickets(userId, req.query);
+    const tickets = await ticketsService.getMyTickets(req.user.id, req.query);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: tickets,
     });
   });
 
   getVendorTickets = asyncHandler(async (req, res) => {
-    const companyId = req.user?.companyId || req.query.companyId;
+    const companyId =
+      req.user.role === ROLES.SUPERADMIN
+        ? req.query.companyId || req.user.companyId
+        : req.user.companyId;
+    if (!companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
+
     const result = await ticketsService.getVendorTickets(companyId, req.query);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: result.tickets,
       stats: result.stats,
@@ -74,7 +87,7 @@ class TicketsController {
   getAllTicketsAdmin = asyncHandler(async (req, res) => {
     const tickets = await ticketsService.getAllTicketsAdmin(req.query);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: tickets,
     });
@@ -82,11 +95,9 @@ class TicketsController {
 
   getTicketDetails = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const isVendorOrAdmin = req.user?.role === 'Vendor' || req.user?.role === 'SuperAdmin' || Boolean(req.user?.companyId);
+    const ticket = await ticketsService.getTicketDetails(id, req.user);
 
-    const ticket = await ticketsService.getTicketDetails(id, { isVendorOrAdmin });
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: ticket,
     });
@@ -94,21 +105,20 @@ class TicketsController {
 
   replyTicket = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { message, isInternalNote, attachments } = req.body;
+    const { message, isInternalNote, attachments } = req.body || {};
 
-    const senderId = req.user?.id || req.body.senderId || 'U-GUEST';
-    const isVendor = req.user?.role === 'Vendor' || Boolean(req.user?.companyId);
-    const senderRole = req.user?.role === 'SuperAdmin' ? 'ADMIN' : isVendor ? 'VENDOR' : (req.body.senderRole || 'USER');
+    const senderRole = deriveSenderRole(req.user);
+    const canWriteInternalNote = senderRole === 'ADMIN' || senderRole === 'VENDOR';
 
-    const reply = await ticketsService.replyTicket(id, {
-      senderId,
+    const reply = await ticketsService.replyTicket(id, req.user, {
+      senderId: req.user.id,
       senderRole,
       message,
-      isInternalNote,
+      isInternalNote: canWriteInternalNote ? Boolean(isInternalNote) : false,
       attachments,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data: reply,
     });
@@ -116,9 +126,9 @@ class TicketsController {
 
   updateTicketStatus = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const updated = await ticketsService.updateTicketStatus(id, req.body);
+    const updated = await ticketsService.updateTicketStatus(id, req.user, req.body || {});
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: updated,
     });
@@ -126,11 +136,11 @@ class TicketsController {
 
   escalateToAdmin = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
 
-    const escalated = await ticketsService.escalateToAdmin(id, reason);
+    const escalated = await ticketsService.escalateToAdmin(id, req.user, reason);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: escalated,
     });

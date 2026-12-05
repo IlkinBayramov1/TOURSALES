@@ -81,10 +81,12 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       const tour = tours.find((t) => t.id === selectedTourId);
       if (tour) {
         setTitle(tour.title);
-        if (tour.images && typeof tour.images === 'string') {
+        if (Array.isArray(tour.images)) {
+          setImageUrl(tour.images[0] || '');
+        } else if (tour.images && typeof tour.images === 'string') {
           try {
             const parsed = JSON.parse(tour.images);
-            setImageUrl(parsed[0] || '');
+            setImageUrl(Array.isArray(parsed) ? (parsed[0] || '') : '');
           } catch {
             setImageUrl('');
           }
@@ -105,29 +107,6 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       setPaymentMethod('CARD');
     }
   }, [hasEnoughBalance, packagePrice]);
-
-  // Dynamic Forecasting Estimator
-  const estimates = useMemo(() => {
-    const days = currentPackage?.durationDays || 7;
-    const multiplier = position === 'HERO' ? 1.6 : position === 'VIP_LIST' ? 1.3 : position === 'POPUP' ? 1.4 : 1.0;
-    const minViews = Math.round(days * 1800 * multiplier);
-    const maxViews = Math.round(days * 4200 * multiplier);
-    const minClicks = Math.round(minViews * 0.028);
-    const maxClicks = Math.round(maxViews * 0.038);
-    const minBookings = Math.max(3, Math.round(minClicks * 0.038));
-    const maxBookings = Math.max(8, Math.round(maxClicks * 0.052));
-    const estROI = (2.8 * multiplier).toFixed(1);
-
-    return {
-      minViews: minViews.toLocaleString(),
-      maxViews: maxViews.toLocaleString(),
-      minClicks: minClicks.toLocaleString(),
-      maxClicks: maxClicks.toLocaleString(),
-      minBookings,
-      maxBookings,
-      estROI
-    };
-  }, [currentPackage, position]);
 
   const selectedTour = tours.find((t) => t.id === selectedTourId);
   const displayTitle = title.trim() || selectedTour?.title || 'Seçilmiş VIP Ekskursiya Turu';
@@ -467,7 +446,7 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                     <div className="mockup-hero-banner" style={{ backgroundImage: `url(${displayImage})` }}>
                       <div className="mockup-hero-overlay">
                         <div className="mockup-hero-badge">
-                          <Sparkles size={13} /> 🔥 ƏN ÇOX BAXILAN TƏKLİF
+                          <Sparkles size={13} /> ƏN ÇOX BAXILAN TƏKLİF
                         </div>
                         <h4 className="mockup-hero-title">{displayTitle}</h4>
                         <div className="mockup-hero-footer">
@@ -486,15 +465,14 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                   {/* VIP_LIST Mockup */}
                   {position === 'VIP_LIST' && (
                     <div className="mockup-vip-card">
-                      <div className="mockup-vip-badge">⭐ VIP SPONSORLU TUR</div>
+                      <div className="mockup-vip-badge">VIP SPONSORLU TUR</div>
                       <div className="mockup-vip-img-box">
                         <img src={displayImage} alt={displayTitle} />
                         <div className="mockup-vip-price-tag">{displayPrice} AZN</div>
                       </div>
                       <div className="mockup-vip-content">
                         <h5>{displayTitle}</h5>
-                        <p className="mockup-vip-agency">✨ Rəsmi Təsdiqlənmiş Turizm Agentliyi</p>
-                        <div className="mockup-vip-rating">★★★★★ <span>(4.9 / 5 • 84 rəy)</span></div>
+                        <p className="mockup-vip-agency">Rəsmi Təsdiqlənmiş Turizm Agentliyi</p>
                       </div>
                     </div>
                   )}
@@ -516,7 +494,7 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                   {/* POPUP Mockup */}
                   {position === 'POPUP' && (
                     <div className="mockup-popup-box">
-                      <div className="mockup-popup-close">✕</div>
+                      <div className="mockup-popup-close">X</div>
                       <img src={displayImage} alt={displayTitle} className="mockup-popup-img" />
                       <div className="mockup-popup-body">
                         <span className="mockup-popup-tag">XÜSUSİ FÜRSƏT</span>
@@ -528,63 +506,6 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
-
-                {/* 2. Proqnozlaşdırma Kalkulyatoru (Forecasting Estimator) */}
-                <div className="estimator-card">
-                  <div className="estimator-header">
-                    <div className="estimator-title">
-                      <TrendingUp size={16} /> Kampaniya Proqnozlaşdırma Göstəriciləri
-                    </div>
-                    <span className="estimator-badge">Süni İntellekt Analizi</span>
-                  </div>
-
-                  <div className="estimator-grid">
-                    <div className="estimator-metric">
-                      <div className="metric-icon views-icon">
-                        <Eye size={16} />
-                      </div>
-                      <div className="metric-details">
-                        <span className="metric-label">Təxmini Baxış Sayı</span>
-                        <strong className="metric-value">{estimates.minViews} - {estimates.maxViews}</strong>
-                      </div>
-                    </div>
-
-                    <div className="estimator-metric">
-                      <div className="metric-icon clicks-icon">
-                        <MousePointer size={16} />
-                      </div>
-                      <div className="metric-details">
-                        <span className="metric-label">Təxmini Klik Sayı</span>
-                        <strong className="metric-value">{estimates.minClicks} - {estimates.maxClicks}</strong>
-                      </div>
-                    </div>
-
-                    <div className="estimator-metric">
-                      <div className="metric-icon bookings-icon">
-                        <Zap size={16} />
-                      </div>
-                      <div className="metric-details">
-                        <span className="metric-label">Gözlənilən Rezervasiya</span>
-                        <strong className="metric-value">{estimates.minBookings} - {estimates.maxBookings} sifariş</strong>
-                      </div>
-                    </div>
-
-                    <div className="estimator-metric">
-                      <div className="metric-icon roi-icon">
-                        <TrendingUp size={16} />
-                      </div>
-                      <div className="metric-details">
-                        <span className="metric-label">Orta Gəlir Artımı (ROI)</span>
-                        <strong className="metric-value">{estimates.estROI}x təxmini gəlir</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="estimator-note">
-                    <ShieldCheck size={14} />
-                    <span>Statistika platformanın son 90 günlük alqoritmik ziyarətçi analitikasına əsaslanır.</span>
-                  </div>
                 </div>
               </div>
             </div>

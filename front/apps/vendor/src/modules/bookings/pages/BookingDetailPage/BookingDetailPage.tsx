@@ -13,17 +13,20 @@ import {
   AlertTriangle,
   XCircle,
   Clock,
-  ShieldCheck
+  ShieldCheck,
+  QrCode
 } from 'lucide-react';
 import { Card, Badge, Button, Spinner, Modal } from '@toursales/ui';
 import { Booking } from '@toursales/types';
 
 import { vendorBookingApi } from '../../api/vendorBookingApi';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './BookingDetailPage.css';
 
 export const BookingDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const toast = useVendorToast();
 
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,8 +66,7 @@ export const BookingDetailPage: React.FC = () => {
         fetchDetail();
       }, 1500);
     } catch (err: any) {
-      console.error('Ləğv etmə xətası:', err);
-      alert(err.response?.data?.msg || 'Ləğv edilərkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Ləğv edilərkən xəta baş verdi.');
     } finally {
       setCancelling(false);
     }
@@ -175,7 +177,7 @@ export const BookingDetailPage: React.FC = () => {
                       variant={booking.isCheckedIn ? 'success' : 'neutral'}
                       pill
                     >
-                      {booking.isCheckedIn ? '✓ Minikdən Keçib' : 'Minik Gözləyir'}
+                      {booking.isCheckedIn ? 'Minikdən Keçib' : 'Minik Gözləyir'}
                     </Badge>
                   </div>
                 </div>
@@ -270,7 +272,7 @@ export const BookingDetailPage: React.FC = () => {
                               variant={p.isCheckedIn ? 'success' : 'neutral'}
                               pill
                             >
-                              {p.isCheckedIn ? '✓ Mindirildi' : 'Gözləyir'}
+                              {p.isCheckedIn ? 'Mindirildi' : 'Gözləyir'}
                             </Badge>
                           </td>
                           <td className="no-print">
@@ -297,12 +299,10 @@ export const BookingDetailPage: React.FC = () => {
               <Card variant="default" className="vendor-qr-card-box">
                 <h4>Rəsmi Bilet QR Kodu</h4>
                 <div className="vendor-qr-img-frame">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
-                      booking.qrToken || booking.bookingNumber
-                    )}`}
-                    alt="QR"
-                  />
+                  <div className="vdm-qr-local-box">
+                    <QrCode size={76} strokeWidth={1.5} />
+                    <span className="vdm-qr-local-code">{booking.qrToken || booking.bookingNumber}</span>
+                  </div>
                 </div>
                 <span className="vendor-qr-token font-mono">{booking.bookingNumber}</span>
                 <p className="vendor-qr-desc">

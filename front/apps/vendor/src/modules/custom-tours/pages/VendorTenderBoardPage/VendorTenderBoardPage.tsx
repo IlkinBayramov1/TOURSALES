@@ -176,7 +176,7 @@ export const VendorTenderBoardPage: React.FC = () => {
       // 4. Bid Status Filter
       const hasMyBid = req.hasMyBid || myBids.some(b => b.requestId === req.id);
       const myBidObj = req.myBid || myBids.find(b => b.requestId === req.id);
-      const isWon = myBidObj?.status === 'ACCEPTED' || req.status === 'ACCEPTED';
+      const isWon = myBidObj?.status === 'ACCEPTED';
 
       let matchesBidStatus = true;
       if (bidStatusFilter === 'UNBID') matchesBidStatus = !hasMyBid;
@@ -500,7 +500,7 @@ export const VendorTenderBoardPage: React.FC = () => {
           {filteredRequests.map((req) => {
             const hasSubmitted = req.hasMyBid || myBids.some(b => b.requestId === req.id);
             const mySubmittedBid = req.myBid || myBids.find(b => b.requestId === req.id);
-            const isWinner = mySubmittedBid?.status === 'ACCEPTED' || (req.status === 'ACCEPTED' && mySubmittedBid?.status === 'ACCEPTED');
+            const isWinner = mySubmittedBid?.status === 'ACCEPTED';
             const expiry = getRemainingDaysText(req.expiresAt);
 
             return (
@@ -549,7 +549,7 @@ export const VendorTenderBoardPage: React.FC = () => {
                         <span className="vendor-route-stop">
                           <MapPin size={13} /> {dest}
                         </span>
-                        {idx < req.destinations.length - 1 && <span className="vendor-route-arrow">➔</span>}
+                        {idx < req.destinations.length - 1 && <span className="vendor-route-arrow">-&gt;</span>}
                       </React.Fragment>
                     ))}
                   </div>
@@ -661,7 +661,7 @@ export const VendorTenderBoardPage: React.FC = () => {
                             </span>
                           </strong>
                           <span>
-                            Status: {mySubmittedBid?.status === 'ACCEPTED' ? '✅ Qalib Seçildi' : mySubmittedBid?.status === 'REJECTED' ? '❌ Başqa təklif seçildi' : '⏳ Müştəri baxışında'}
+                            Status: {mySubmittedBid?.status === 'ACCEPTED' ? 'Qalib Seçildi' : mySubmittedBid?.status === 'REJECTED' ? 'Başqa təklif seçildi' : 'Müştəri baxışında'}
                           </span>
                         </div>
                       </div>
@@ -815,12 +815,12 @@ export const VendorTenderBoardPage: React.FC = () => {
               {/* Request Recap Card */}
               <div className="vendor-recap-box">
                 <div className="vendor-recap-route">
-                  <strong>Marşrut:</strong> {selectedRequest.destinations.join(' ➔ ')}
+                  <strong>Marşrut:</strong> {selectedRequest.destinations.join(' -> ')}
                 </div>
                 <div className="vendor-recap-specs">
-                  <span>📅 {selectedRequest.durationDays} Gün</span>
-                  <span>👥 {selectedRequest.totalPassengers} Sərnişin</span>
-                  <span>💰 Müştəri Büdcəsi: {selectedRequest.budgetMin || 0} - {selectedRequest.budgetMax || 0} AZN</span>
+                  <span>{selectedRequest.durationDays} Gün</span>
+                  <span>{selectedRequest.totalPassengers} Sərnişin</span>
+                  <span>Müştəri Büdcəsi: {selectedRequest.budgetMin || 0} - {selectedRequest.budgetMax || 0} AZN</span>
                 </div>
               </div>
 
@@ -859,7 +859,7 @@ export const VendorTenderBoardPage: React.FC = () => {
                     </span>
                     {selectedRequest.budgetMax && Number(offeredPrice) <= selectedRequest.budgetMax && (
                       <span className="vendor-budget-match-badge">
-                        ✅ Müştərinin büdcə tələbinə tam uyğundur!
+                        Müştərinin büdcə tələbinə tam uyğundur
                       </span>
                     )}
                   </div>

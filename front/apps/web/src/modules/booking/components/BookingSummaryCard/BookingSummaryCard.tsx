@@ -10,13 +10,20 @@ interface BookingSummaryCardProps {
   tour: Tour;
   selectedSeats: number[];
   priceBreakdown: PriceCalculationResult | null;
+  passengersCount?: number;
 }
 
 export const BookingSummaryCard: React.FC<BookingSummaryCardProps> = ({
   tour,
   selectedSeats,
   priceBreakdown,
+  passengersCount,
 }) => {
+  const isForeign = tour.type === 'FOREIGN';
+  const effectiveSeatsCount = isForeign
+    ? (passengersCount || priceBreakdown?.seatsCount || 1)
+    : selectedSeats.length;
+
   const image = tour.images && tour.images.length > 0
     ? tour.images[0]
     : 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
@@ -26,8 +33,8 @@ export const BookingSummaryCard: React.FC<BookingSummaryCardProps> = ({
       <div className="web-summary-tour-preview">
         <img src={image} alt={tour.title} className="web-summary-img" />
         <div className="web-summary-tour-info">
-          <Badge variant="primary" size="sm" pill>
-            {tour.type === 'DOMESTIC' ? 'Daxili Tur' : 'Xarici Tur'}
+          <Badge variant={isForeign ? 'info' : 'primary'} size="sm" pill>
+            {isForeign ? 'Xarici Tur' : 'Daxili Tur'}
           </Badge>
           <h4 className="web-summary-title">{tour.title}</h4>
           <span className="web-summary-region">
@@ -44,7 +51,9 @@ export const BookingSummaryCard: React.FC<BookingSummaryCardProps> = ({
         <div className="web-summary-row">
           <Users size={15} />
           <span>
-            {selectedSeats.length > 0
+            {isForeign
+              ? `Sərnişin sayı: ${effectiveSeatsCount} nəfər`
+              : selectedSeats.length > 0
               ? `Seçilən yerlər: ${selectedSeats.join(', ')}`
               : 'Oturacaq seçilməyib'}
           </span>
@@ -53,7 +62,7 @@ export const BookingSummaryCard: React.FC<BookingSummaryCardProps> = ({
 
       <DynamicPriceBreakdown
         breakdown={priceBreakdown}
-        seatsCount={selectedSeats.length}
+        seatsCount={effectiveSeatsCount}
       />
     </Card>
   );

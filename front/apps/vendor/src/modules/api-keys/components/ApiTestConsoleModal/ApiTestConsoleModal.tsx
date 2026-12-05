@@ -95,17 +95,11 @@ export const ApiTestConsoleModal: React.FC<ApiTestConsoleModalProps> = ({
       setError(null);
       setResult(null);
 
-      // Raw secret key resolution
-      // If manual is given, use it; otherwise use activeKeyObj secret key placeholder simulation
-      let secretToSend = manualSecretKey.trim();
+      const secretToSend = manualSecretKey.trim();
       if (!secretToSend) {
-        if (!activeKeyObj) {
-          setError('Zəhmət olmasa bir API açarı seçin və ya gizli açarı daxil edin.');
-          setLoading(false);
-          return;
-        }
-        // In simulation test console, if vendor didn't provide raw key, we provide a prefix-based token
-        secretToSend = `${activeKeyObj.keyPrefix}_live_test_console_secret_token`;
+        setError('Zəhmət olmasa tam gizli API açarını (Secret Key) daxil edin.');
+        setLoading(false);
+        return;
       }
 
       let parsedPayload: any = undefined;

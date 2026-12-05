@@ -10,6 +10,15 @@ class SuperAdminController {
       data: result
     });
   });
+
+  getAuditLogs = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getAuditLogs(req.query);
+    return res.json({
+      status: 'success',
+      msg: 'Audit jurnalı uğurla gətirildi',
+      data: result
+    });
+  });
 }
 
 export const superAdminController = new SuperAdminController();

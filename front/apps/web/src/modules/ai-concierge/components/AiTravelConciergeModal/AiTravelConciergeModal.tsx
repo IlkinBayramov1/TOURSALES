@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -15,10 +15,15 @@ import {
   Compass,
   MapPin,
   Flame,
-  DollarSign
+  DollarSign,
+  Share2,
+  Building,
+  Wand2,
+  Tag
 } from 'lucide-react';
 import { aiConciergeApi } from '../../api/aiConciergeApi';
 import { AiConciergeResponse } from '@toursales/types';
+import { useToast } from '../../../../shared/context/ToastContext';
 import './AiTravelConciergeModal.css';
 
 interface AiTravelConciergeModalProps {
@@ -38,11 +43,24 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
   onClose,
 }) => {
   const navigate = useNavigate();
+  const { success } = useToast();
+
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(1);
   const [result, setResult] = useState<AiConciergeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearTimers = () => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearTimers();
+  }, []);
 
   if (!isOpen) return null;
 
@@ -50,25 +68,25 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
     const q = queryText || prompt;
     if (!q || !q.trim()) return;
 
+    clearTimers();
     try {
       setLoading(true);
       setError(null);
       setResult(null);
+      setCopied(false);
 
       // Step simulation for realistic generative UX
       setLoadingStep(1);
-      const stepTimer1 = setTimeout(() => setLoadingStep(2), 700);
-      const stepTimer2 = setTimeout(() => setLoadingStep(3), 1400);
+      timersRef.current.push(setTimeout(() => setLoadingStep(2), 700));
+      timersRef.current.push(setTimeout(() => setLoadingStep(3), 1400));
 
       const data = await aiConciergeApi.getRecommendations(q.trim());
-      clearTimeout(stepTimer1);
-      clearTimeout(stepTimer2);
-
       setResult(data);
     } catch (err: any) {
       console.error('AI Concierge error:', err);
       setError(err.response?.data?.message || 'Süni intellekt tövsiyələri hazırlanarkən xəta baş verdi.');
     } finally {
+      clearTimers();
       setLoading(false);
     }
   };
@@ -81,6 +99,30 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
   const handleSelectPackage = (tourId: string, pax: number) => {
     onClose();
     navigate(`/tours/${tourId}?pax=${pax}`);
+  };
+
+  const handleGoToCustomTourWizard = () => {
+    onClose();
+    const dest = result?.criteria.destinations?.[0] || '';
+    const pax = result?.criteria.pax || 2;
+    const budget = result?.criteria.maxBudget || '';
+    navigate(`/custom-tour?destination=${encodeURIComponent(dest)}&pax=${pax}&budget=${budget}`);
+  };
+
+  const handleGoToHotels = () => {
+    onClose();
+    const dest = result?.criteria.destinations?.[0] || '';
+    navigate(`/hotels${dest ? `?city=${encodeURIComponent(dest)}` : ''}`);
+  };
+
+  const handleCopyPlan = () => {
+    if (!result) return;
+    const topPkg = result.packages[0];
+    const text = `TOURSALES AI Səyahət Planı\n\n${result.advice}\n\nTövsiyə Edilən Paket: ${topPkg.tour.title}\nQiymət: ${topPkg.tour.price} AZN / adambaşı (Cəmi: ${topPkg.tour.estTotalPrice} AZN)\nOperator: ${topPkg.tour.companyName}\n\nƏtraflı: ${window.location.origin}/tours/${topPkg.tour.id}`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    success('Plan kopyalandı! Dostlarınızla WhatsApp-da paylaşa bilərsiniz.');
+    setTimeout(() => setCopied(false), 3000);
   };
 
   return (
@@ -191,18 +233,28 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
                 <div className="ai-advice-title-wrap">
                   <h4>AI Səyahət Ekspertinin Məsləhəti</h4>
                   <div className="ai-criteria-tags">
-                    <span className="ai-tag">👥 {result.criteria.pax} Nəfər ({result.criteria.groupType})</span>
+                    <span className="ai-tag"><Users size={12} strokeWidth={1.75} /> {result.criteria.pax} Nəfər ({result.criteria.groupType})</span>
                     {result.criteria.maxBudget && (
-                      <span className="ai-tag">💰 Maks: {result.criteria.maxBudget} AZN</span>
+                      <span className="ai-tag"><DollarSign size={12} strokeWidth={1.75} /> Maks: {result.criteria.maxBudget} AZN</span>
                     )}
                     {result.criteria.destinations.length > 0 && (
-                      <span className="ai-tag">📍 {result.criteria.destinations.join(', ')}</span>
+                      <span className="ai-tag"><MapPin size={12} strokeWidth={1.75} /> {result.criteria.destinations.join(', ')}</span>
                     )}
                     {result.criteria.tags.length > 0 && (
-                      <span className="ai-tag">🏷️ {result.criteria.tags.join(', ')}</span>
+                      <span className="ai-tag"><Tag size={12} strokeWidth={1.75} /> {result.criteria.tags.join(', ')}</span>
                     )}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  className="ai-copy-plan-btn"
+                  onClick={handleCopyPlan}
+                  title="Planı kopyala"
+                >
+                  <Share2 size={15} />
+                  <span>{copied ? 'Kopyalandı!' : 'Planı Paylaş'}</span>
+                </button>
               </div>
               <p className="ai-advice-body-text">{result.advice}</p>
             </div>
@@ -264,6 +316,41 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Bridge to Custom Tour Wizard & Hotels */}
+            <div className="ai-concierge-bridge-banner">
+              <div className="ai-bridge-content">
+                <div className="ai-bridge-icon-box">
+                  <Wand2 size={24} color="#ffffff" />
+                </div>
+                <div>
+                  <h4>Tam fərqli xüsusi marşrut və ya nəqliyyat istəyirsiniz?</h4>
+                  <p>
+                    1 dəqiqəyə Fərdi Tur Sorğusu yaradın, lisenziyalı şirkətlər tender qaydasında bir-biri ilə yarışaraq sizə ən sərfəli təklifləri versinlər.
+                  </p>
+                </div>
+              </div>
+              <div className="ai-bridge-buttons">
+                <button
+                  type="button"
+                  className="ai-btn-bridge-wizard"
+                  onClick={handleGoToCustomTourWizard}
+                >
+                  <Sparkles size={16} />
+                  <span>Fərdi Tur Aç (B2B Tender)</span>
+                </button>
+                {result.criteria.destinations.length > 0 && (
+                  <button
+                    type="button"
+                    className="ai-btn-bridge-hotel"
+                    onClick={handleGoToHotels}
+                  >
+                    <Building size={16} />
+                    <span>{result.criteria.destinations[0]} Otellərinə Bax</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

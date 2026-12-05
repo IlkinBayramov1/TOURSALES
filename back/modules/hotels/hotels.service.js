@@ -1,11 +1,35 @@
 import prisma from '../../config/db.js';
 import { calculateDynamicRoomRate } from '../../utils/yield-engine.js';
-import crypto from 'crypto';
+import { generateUniqueId } from '../../utils/id-generator.js';
+import ApiError from '../../core/api.error.js';
+
+const HOTEL_REGION_SYNONYMS = {
+  qəbələ: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ', 'Tufandag', 'Nohurgöl'],
+  qebele: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ'],
+  gabala: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ'],
+  quba: ['Quba', 'Guba', 'Şahdağ', 'Shahdag', 'Qəçrəş', 'İqrığ'],
+  guba: ['Quba', 'Guba', 'Şahdağ'],
+  qusar: ['Qusar', 'Gusar', 'Şahdağ', 'Shahdag', 'Laza'],
+  şahdağ: ['Şahdağ', 'Shahdag', 'Qusar', 'Quba'],
+  shahdag: ['Şahdağ', 'Shahdag', 'Qusar', 'Quba'],
+  şuşa: ['Şuşa', 'Shusha', 'Susa', 'Qarabağ', 'Cıdır Düzü'],
+  shusha: ['Şuşa', 'Shusha', 'Susa', 'Qarabağ'],
+  qarabağ: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha'],
+  karabakh: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha'],
+  lənkəran: ['Lənkəran', 'Lenkeran', 'Lankaran', 'Talış', 'Haftoni'],
+  lenkeran: ['Lənkəran', 'Lenkeran', 'Lankaran', 'Haftoni'],
+  lankaran: ['Lənkəran', 'Lenkeran', 'Lankaran', 'Haftoni'],
+  bakı: ['Bakı', 'Baki', 'Baku', 'Abşeron', 'Xəzər', 'Bilgəh', 'Mərdəkan'],
+  baki: ['Bakı', 'Baki', 'Baku', 'Abşeron', 'Xəzər'],
+  baku: ['Bakı', 'Baki', 'Baku', 'Abşeron', 'Xəzər'],
+  şəki: ['Şəki', 'Sheki', 'Seki', 'Kiş'],
+  sheki: ['Şəki', 'Sheki', 'Seki'],
+  naftalan: ['Naftalan', 'Goranboy'],
+  ismayıllı: ['İsmayıllı', 'Ismayilli', 'Lahıc'],
+  şamaxı: ['Şamaxı', 'Shamakhi', 'Samaxi'],
+};
 
 class HotelsService {
-  /**
-   * Helper to format hotel object for client
-   */
   _formatHotelForClient(hotel, minPrice = null) {
     let parsedAmenities = [];
     try {
@@ -54,9 +78,6 @@ class HotelsService {
     };
   }
 
-  /**
-   * Helper to format room type object for client
-   */
   _formatRoomTypeForClient(room, checkIn = null, checkOut = null, dynamicPricingActive = true) {
     let parsedAmenities = [];
     try {
@@ -72,16 +93,16 @@ class HotelsService {
       parsedImages = [];
     }
 
-    // Dynamic price calculation
     const basePriceNum = Number(room.basePrice);
     const targetDate = checkIn || new Date().toISOString();
-    
-    // Check if calendar has override
+
     let activeOverride = null;
     let availableCount = room.totalRoomsCount;
     if (room.availabilityCalendar && room.availabilityCalendar.length > 0) {
       const todayCal = room.availabilityCalendar[0];
-      if (todayCal.priceOverride) activeOverride = Number(todayCal.priceOverride);
+      if (todayCal.priceOverride !== null && todayCal.priceOverride !== undefined) {
+        activeOverride = Number(todayCal.priceOverride);
+      }
       if (todayCal.availableCount !== undefined) availableCount = todayCal.availableCount;
     }
 
@@ -120,9 +141,6 @@ class HotelsService {
     };
   }
 
-  /**
-   * Search hotels with multi-dimensional filters
-   */
   async searchHotels(query = {}) {
     const {
       city,
@@ -132,50 +150,106 @@ class HotelsService {
       minPrice,
       maxPrice,
       checkIn,
+      checkInDate,
       checkOut,
+      checkOutDate,
       adults,
       children,
       amenities,
       search,
+      q,
+      allowDeposit,
+      allowInstallments,
+      isFeatured,
       sort = 'popular',
+      sortBy,
       page = 1,
       limit = 20
     } = query;
 
-    const where = {
-      isActive: true,
-      deletedAt: null,
-    };
+    const resolvedCheckIn = checkIn || checkInDate || null;
+    const activeSort = sortBy || sort || 'popular';
 
-    if (city) {
-      where.city = { contains: city };
+    const andConditions = [
+      { isActive: true },
+      { deletedAt: null }
+    ];
+
+    if (allowDeposit === true || allowDeposit === 'true') {
+      andConditions.push({ allowDeposit: true });
     }
 
-    if (region) {
-      where.region = { contains: region };
+    if (allowInstallments === true || allowInstallments === 'true') {
+      andConditions.push({ allowInstallments: true });
     }
 
-    if (category) {
-      where.category = category;
+    if (isFeatured === true || isFeatured === 'true') {
+      andConditions.push({ isFeatured: true });
+    }
+
+    if (category && category !== 'all' && category !== 'ALL') {
+      andConditions.push({ category: { contains: category } });
     }
 
     if (starRating) {
-      const stars = Array.isArray(starRating) 
-        ? starRating.map(s => parseInt(s, 10)) 
-        : [parseInt(starRating, 10)];
-      where.starRating = { in: stars };
+      let stars = [];
+      if (Array.isArray(starRating)) {
+        stars = starRating.map((s) => parseInt(s, 10));
+      } else if (typeof starRating === 'string') {
+        stars = starRating.split(',').map((s) => parseInt(s.trim(), 10));
+      } else {
+        stars = [parseInt(starRating, 10)];
+      }
+      const validStars = stars.filter((s) => !isNaN(s) && s > 0);
+      if (validStars.length > 0) {
+        andConditions.push({ starRating: { in: validStars } });
+      }
     }
 
-    if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { city: { contains: search } },
-        { region: { contains: search } },
-        { description: { contains: search } }
-      ];
+    if (city && city !== 'Bütün Şəhərlər' && city !== 'all' && city !== 'ALL') {
+      const cityLower = city.toLowerCase().trim();
+      const cityTerms = HOTEL_REGION_SYNONYMS[cityLower] || [city.trim()];
+      const cityOrs = [];
+      for (const t of cityTerms) {
+        cityOrs.push({ city: { contains: t } });
+        cityOrs.push({ region: { contains: t } });
+        cityOrs.push({ address: { contains: t } });
+        cityOrs.push({ name: { contains: t } });
+      }
+      andConditions.push({ OR: cityOrs });
     }
 
-    // Include active rooms to determine minimum price & availability
+    if (region && region !== 'all' && region !== 'ALL') {
+      const regionLower = region.toLowerCase().trim();
+      const regionTerms = HOTEL_REGION_SYNONYMS[regionLower] || [region.trim()];
+      const regionOrs = [];
+      for (const t of regionTerms) {
+        regionOrs.push({ region: { contains: t } });
+        regionOrs.push({ city: { contains: t } });
+        regionOrs.push({ name: { contains: t } });
+      }
+      andConditions.push({ OR: regionOrs });
+    }
+
+    const searchTerm = (search || q || '').trim();
+    if (searchTerm) {
+      const searchLower = searchTerm.toLowerCase();
+      const searchTerms = HOTEL_REGION_SYNONYMS[searchLower] || [searchTerm];
+      const searchOrs = [];
+      for (const term of searchTerms) {
+        searchOrs.push({ name: { contains: term } });
+        searchOrs.push({ city: { contains: term } });
+        searchOrs.push({ region: { contains: term } });
+        searchOrs.push({ address: { contains: term } });
+        searchOrs.push({ description: { contains: term } });
+      }
+      andConditions.push({ OR: searchOrs });
+    }
+
+    const where = { AND: andConditions };
+    const parsedCheckInDate = resolvedCheckIn ? new Date(resolvedCheckIn) : null;
+    const validCheckInDate = parsedCheckInDate && !isNaN(parsedCheckInDate.getTime()) ? parsedCheckInDate : null;
+
     const hotels = await prisma.hotel.findMany({
       where,
       include: {
@@ -183,7 +257,7 @@ class HotelsService {
           where: { isActive: true, deletedAt: null },
           include: {
             availabilityCalendar: {
-              where: checkIn ? { date: new Date(checkIn) } : undefined,
+              where: validCheckInDate ? { date: validCheckInDate } : undefined,
               take: 1
             }
           }
@@ -195,72 +269,77 @@ class HotelsService {
       take: 100
     });
 
-    // Post-process with dynamic rates and filters
-    const processedHotels = hotels.map(hotel => {
-      let minPriceForHotel = Infinity;
-      let hasAvailableRooms = false;
+    const processedHotels = hotels
+      .map((hotel) => {
+        let minPriceForHotel = Infinity;
+        let hasAvailableRooms = false;
 
-      hotel.roomTypes.forEach(room => {
-        const base = Number(room.basePrice);
-        const dynamicRate = calculateDynamicRoomRate({
-          basePrice: base,
-          availableCount: room.totalRoomsCount,
-          totalRoomsCount: room.totalRoomsCount,
-          targetDate: checkIn || new Date(),
-          dynamicPricingActive: hotel.dynamicPricingActive
+        hotel.roomTypes.forEach((room) => {
+          const base = Number(room.basePrice);
+          const dynamicRate = calculateDynamicRoomRate({
+            basePrice: base,
+            availableCount: room.totalRoomsCount,
+            totalRoomsCount: room.totalRoomsCount,
+            targetDate: validCheckInDate || new Date(),
+            dynamicPricingActive: hotel.dynamicPricingActive
+          });
+
+          if (dynamicRate.price < minPriceForHotel) {
+            minPriceForHotel = dynamicRate.price;
+          }
+
+          const adultsCount = adults ? parseInt(adults, 10) : 1;
+          const childrenCount = children ? parseInt(children, 10) : 0;
+          if (room.capacityAdults >= adultsCount && room.capacityChildren >= childrenCount) {
+            hasAvailableRooms = true;
+          }
         });
 
-        if (dynamicRate.price < minPriceForHotel) {
-          minPriceForHotel = dynamicRate.price;
+        if (minPriceForHotel === Infinity) minPriceForHotel = 0;
+
+        let amenitiesMatch = true;
+        if (amenities) {
+          let reqList = [];
+          if (Array.isArray(amenities)) {
+            reqList = amenities;
+          } else if (typeof amenities === 'string') {
+            reqList = amenities.split(',').map((a) => a.trim()).filter(Boolean);
+          }
+          let hotelAmenities = [];
+          try {
+            hotelAmenities = typeof hotel.amenities === 'string' ? JSON.parse(hotel.amenities) : (hotel.amenities || []);
+          } catch {
+            hotelAmenities = [];
+          }
+
+          amenitiesMatch = reqList.every((req) => {
+            const reqLower = req.toLowerCase();
+            return hotelAmenities.some((ha) => ha.toLowerCase().includes(reqLower));
+          });
         }
 
-        // Check occupancy filter
-        const adultsCount = adults ? parseInt(adults, 10) : 1;
-        const childrenCount = children ? parseInt(children, 10) : 0;
-        if (room.capacityAdults >= adultsCount && room.capacityChildren >= childrenCount) {
-          hasAvailableRooms = true;
-        }
+        return {
+          hotel,
+          minPrice: minPriceForHotel,
+          matchesCapacity: adults ? hasAvailableRooms : true,
+          amenitiesMatch
+        };
+      })
+      .filter((item) => {
+        if (!item.matchesCapacity) return false;
+        if (!item.amenitiesMatch) return false;
+        if (minPrice && item.minPrice < parseFloat(minPrice)) return false;
+        if (maxPrice && item.minPrice > parseFloat(maxPrice)) return false;
+        return true;
       });
 
-      if (minPriceForHotel === Infinity) minPriceForHotel = 0;
-
-      // Filter by amenities if requested
-      let amenitiesMatch = true;
-      if (amenities) {
-        const requiredAmenities = Array.isArray(amenities) ? amenities : [amenities];
-        let hotelAmenities = [];
-        try {
-          hotelAmenities = typeof hotel.amenities === 'string' ? JSON.parse(hotel.amenities) : (hotel.amenities || []);
-        } catch {
-          hotelAmenities = [];
-        }
-        amenitiesMatch = requiredAmenities.every(a => hotelAmenities.includes(a));
-      }
-
-      return {
-        hotel,
-        minPrice: minPriceForHotel,
-        matchesCapacity: adults ? hasAvailableRooms : true,
-        amenitiesMatch
-      };
-    })
-    .filter(item => {
-      if (!item.matchesCapacity) return false;
-      if (!item.amenitiesMatch) return false;
-      if (minPrice && item.minPrice < parseFloat(minPrice)) return false;
-      if (maxPrice && item.minPrice > parseFloat(maxPrice)) return false;
-      return true;
-    });
-
-    // Sorting
-    if (sort === 'price_asc') {
+    if (activeSort === 'price_asc' || activeSort === 'price_low') {
       processedHotels.sort((a, b) => a.minPrice - b.minPrice);
-    } else if (sort === 'price_desc') {
+    } else if (activeSort === 'price_desc' || activeSort === 'price_high') {
       processedHotels.sort((a, b) => b.minPrice - a.minPrice);
-    } else if (sort === 'rating_desc') {
+    } else if (activeSort === 'rating_desc' || activeSort === 'rating') {
       processedHotels.sort((a, b) => (b.hotel.rating || 0) - (a.hotel.rating || 0));
     } else {
-      // popular (bookings count + featured)
       processedHotels.sort((a, b) => {
         if (a.hotel.isFeatured && !b.hotel.isFeatured) return -1;
         if (!a.hotel.isFeatured && b.hotel.isFeatured) return 1;
@@ -268,13 +347,12 @@ class HotelsService {
       });
     }
 
-    // Pagination
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 20;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const paginated = processedHotels.slice((pageNum - 1) * limitNum, pageNum * limitNum);
 
     return {
-      hotels: paginated.map(item => this._formatHotelForClient(item.hotel, item.minPrice)),
+      hotels: paginated.map((item) => this._formatHotelForClient(item.hotel, item.minPrice)),
       total: processedHotels.length,
       page: pageNum,
       totalPages: Math.ceil(processedHotels.length / limitNum)
@@ -282,9 +360,18 @@ class HotelsService {
   }
 
   /**
-   * Get single hotel details by ID with rooms and rates
+   * Get single hotel details by ID with rooms and dynamic rates
+   * Supports both checkIn/checkOut AND checkInDate/checkOutDate query params
    */
-  async getHotelDetails(hotelId, { checkIn, checkOut, adults, children } = {}) {
+  async getHotelDetails(hotelId, query = {}) {
+    const resolvedCheckIn = query.checkIn || query.checkInDate || null;
+    const resolvedCheckOut = query.checkOut || query.checkOutDate || null;
+
+    const checkInObj = resolvedCheckIn ? new Date(resolvedCheckIn) : null;
+    const checkOutObj = resolvedCheckOut ? new Date(resolvedCheckOut) : null;
+    const validCheckIn = checkInObj && !isNaN(checkInObj.getTime()) ? checkInObj : null;
+    const validCheckOut = checkOutObj && !isNaN(checkOutObj.getTime()) ? checkOutObj : null;
+
     const hotel = await prisma.hotel.findFirst({
       where: {
         id: hotelId,
@@ -306,12 +393,14 @@ class HotelsService {
           where: { isActive: true, deletedAt: null },
           include: {
             availabilityCalendar: {
-              where: checkIn ? {
-                date: {
-                  gte: new Date(checkIn),
-                  lte: checkOut ? new Date(checkOut) : new Date(checkIn)
-                }
-              } : undefined,
+              where: validCheckIn
+                ? {
+                    date: {
+                      gte: validCheckIn,
+                      lte: validCheckOut || validCheckIn
+                    }
+                  }
+                : undefined,
               orderBy: { date: 'asc' }
             }
           }
@@ -320,14 +409,12 @@ class HotelsService {
     });
 
     if (!hotel) {
-      const error = new Error('Otel tapılmadı və ya aktiv deyil.');
-      error.statusCode = 404;
-      throw error;
+      throw ApiError.notFound('Otel tapılmadı və ya aktiv deyil.');
     }
 
     let minPrice = Infinity;
-    const formattedRooms = hotel.roomTypes.map(room => {
-      const formatted = this._formatRoomTypeForClient(room, checkIn, checkOut, hotel.dynamicPricingActive);
+    const formattedRooms = hotel.roomTypes.map((room) => {
+      const formatted = this._formatRoomTypeForClient(room, validCheckIn, validCheckOut, hotel.dynamicPricingActive);
       if (formatted.currentPrice < minPrice) minPrice = formatted.currentPrice;
       return formatted;
     });
@@ -337,15 +424,16 @@ class HotelsService {
     const formattedHotel = this._formatHotelForClient(hotel, minPrice);
     formattedHotel.company = hotel.company;
     formattedHotel.rooms = formattedRooms;
+    formattedHotel.roomTypes = formattedRooms;
 
     return formattedHotel;
   }
 
   /**
    * Get recommended hotels for a tour (Cross-sell)
+   * Uses Tour.regions relation safely (Tour has no scalar region column)
    */
   async getRecommendedHotelsForTour(tourId) {
-    // Check direct recommendations
     const recommendations = await prisma.tourHotelRecommendation.findMany({
       where: { tourId },
       include: {
@@ -361,20 +449,26 @@ class HotelsService {
     });
 
     if (recommendations.length > 0) {
-      return recommendations.map(rec => {
-        const hotelFormatted = this._formatHotelForClient(rec.hotel);
-        return {
-          ...hotelFormatted,
-          packageDiscountPercent: rec.packageDiscountPercent,
-          recommendedRooms: rec.hotel.roomTypes.map(r => this._formatRoomTypeForClient(r))
-        };
-      });
+      return recommendations
+        .filter((rec) => rec.hotel && !rec.hotel.deletedAt && rec.hotel.isActive)
+        .map((rec) => {
+          const hotelFormatted = this._formatHotelForClient(rec.hotel);
+          return {
+            ...hotelFormatted,
+            packageDiscountPercent: rec.packageDiscountPercent,
+            recommendedRooms: rec.hotel.roomTypes.map((r) => this._formatRoomTypeForClient(r))
+          };
+        });
     }
 
-    // Fallback: Find top-rated hotels in tour's region/country
-    const tour = await prisma.tour.findUnique({
-      where: { id: tourId },
-      select: { region: true, destinationCountry: true, type: true }
+    // Fallback: Find top-rated hotels matching tour's regions relation or destinationCountry
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null },
+      select: {
+        regions: { select: { name: true } },
+        destinationCountry: true,
+        type: true
+      }
     });
 
     if (!tour) return [];
@@ -384,11 +478,15 @@ class HotelsService {
       deletedAt: null
     };
 
-    if (tour.type === 'DOMESTIC') {
-      where.OR = [
-        { region: { contains: tour.region || '' } },
-        { city: { contains: tour.region || '' } }
-      ];
+    const regionNames = (tour.regions || [])
+      .map((r) => (r.name || '').trim())
+      .filter(Boolean);
+
+    if (tour.type === 'DOMESTIC' && regionNames.length > 0) {
+      where.OR = regionNames.flatMap((rn) => [
+        { region: { contains: rn } },
+        { city: { contains: rn } }
+      ]);
     } else if (tour.destinationCountry) {
       where.OR = [
         { city: { contains: tour.destinationCountry } },
@@ -408,12 +506,12 @@ class HotelsService {
       take: 4
     });
 
-    return fallbackHotels.map(h => {
+    return fallbackHotels.map((h) => {
       const formatted = this._formatHotelForClient(h);
       return {
         ...formatted,
         packageDiscountPercent: 10,
-        recommendedRooms: h.roomTypes.map(r => this._formatRoomTypeForClient(r))
+        recommendedRooms: h.roomTypes.map((r) => this._formatRoomTypeForClient(r))
       };
     });
   }
@@ -422,7 +520,11 @@ class HotelsService {
    * Vendor: Create a new hotel
    */
   async createHotel(companyId, data) {
-    const id = `H-${Math.floor(100000 + Math.random() * 900000)}`;
+    if (!data.name || !data.city || !data.address) {
+      throw ApiError.badRequest('Otel adı, şəhər və ünvan sahələri vacibdir.');
+    }
+
+    const id = await generateUniqueId('H', 'hotel');
 
     const hotel = await prisma.hotel.create({
       data: {
@@ -443,7 +545,7 @@ class HotelsService {
         amenities: typeof data.amenities === 'string' ? data.amenities : JSON.stringify(data.amenities || []),
         cancellationPolicy: data.cancellationPolicy || 'Girişə 48 saat qalmışadək pulsuz ləğvetmə.',
         images: typeof data.images === 'string' ? data.images : JSON.stringify(data.images || []),
-        featuredImage: data.featuredImage || (data.images && data.images[0]) || null,
+        featuredImage: data.featuredImage || (Array.isArray(data.images) && data.images[0]) || null,
         allowInstallments: data.allowInstallments ?? true,
         allowDeposit: data.allowDeposit ?? true,
         dynamicPricingActive: data.dynamicPricingActive ?? true,
@@ -457,14 +559,12 @@ class HotelsService {
    * Vendor: Update existing hotel
    */
   async updateHotel(hotelId, companyId, data) {
-    const existing = await prisma.hotel.findFirst({
-      where: { id: hotelId, companyId, deletedAt: null }
-    });
+    const where = { id: hotelId, deletedAt: null };
+    if (companyId) where.companyId = companyId;
 
+    const existing = await prisma.hotel.findFirst({ where });
     if (!existing) {
-      const error = new Error('Otel tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
-      error.statusCode = 404;
-      throw error;
+      throw ApiError.notFound('Otel tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
     }
 
     const updateData = {};
@@ -502,12 +602,51 @@ class HotelsService {
   }
 
   /**
+   * Vendor: Soft-delete hotel (with ownership & active booking guard)
+   */
+  async deleteHotel(hotelId, companyId) {
+    const where = { id: hotelId, deletedAt: null };
+    if (companyId) where.companyId = companyId;
+
+    const existing = await prisma.hotel.findFirst({ where });
+    if (!existing) {
+      throw ApiError.notFound('Otel tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
+    }
+
+    const activeBookingsCount = await prisma.hotelBooking.count({
+      where: {
+        hotelId,
+        status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'PENDING'] },
+        checkOutDate: { gte: new Date() },
+        deletedAt: null
+      }
+    });
+
+    if (activeBookingsCount > 0) {
+      throw ApiError.badRequest('Bu otel üzrə aktiv rezervasiyalar mövcuddur. Silmək əvəzinə oteli deaktiv edin.');
+    }
+
+    await prisma.hotel.update({
+      where: { id: hotelId },
+      data: { deletedAt: new Date(), isActive: false }
+    });
+
+    return { success: true, id: hotelId };
+  }
+
+  /**
    * Vendor: Get my hotels
    */
   async getVendorHotels(companyId) {
+    const where = { deletedAt: null };
+    if (companyId) where.companyId = companyId;
+
     const hotels = await prisma.hotel.findMany({
-      where: { companyId, deletedAt: null },
+      where,
       include: {
+        roomTypes: {
+          where: { deletedAt: null }
+        },
         _count: {
           select: { roomTypes: true, hotelBookings: true }
         }
@@ -515,24 +654,31 @@ class HotelsService {
       orderBy: { createdAt: 'desc' }
     });
 
-    return hotels.map(h => this._formatHotelForClient(h));
+    return hotels.map((h) => {
+      const formatted = this._formatHotelForClient(h);
+      formatted.rooms = (h.roomTypes || []).map((r) => this._formatRoomTypeForClient(r, null, null, h.dynamicPricingActive));
+      formatted.roomTypes = formatted.rooms;
+      return formatted;
+    });
   }
 
   /**
    * Vendor: Create room type
    */
   async createRoomType(hotelId, companyId, data) {
-    const hotel = await prisma.hotel.findFirst({
-      where: { id: hotelId, companyId, deletedAt: null }
-    });
+    const where = { id: hotelId, deletedAt: null };
+    if (companyId) where.companyId = companyId;
 
+    const hotel = await prisma.hotel.findFirst({ where });
     if (!hotel) {
-      const error = new Error('Otel tapılmadı.');
-      error.statusCode = 404;
-      throw error;
+      throw ApiError.notFound('Otel tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
     }
 
-    const id = `RT-${Math.floor(100000 + Math.random() * 900000)}`;
+    if (!data.name) {
+      throw ApiError.badRequest('Otaq növünün adı daxil edilməlidir.');
+    }
+
+    const id = await generateUniqueId('RT', 'roomType');
 
     const room = await prisma.roomType.create({
       data: {
@@ -558,43 +704,126 @@ class HotelsService {
   }
 
   /**
-   * Vendor: Get 30-day room availability and pricing matrix
+   * Vendor: Update room type (with ownership check)
    */
-  async getRoomAvailabilityMatrix(roomTypeId, companyId, startDate, endDate) {
+  async updateRoomType(roomTypeId, companyId, data) {
     const room = await prisma.roomType.findFirst({
       where: { id: roomTypeId, deletedAt: null },
-      include: {
-        hotel: { select: { id: true, name: true, companyId: true, dynamicPricingActive: true } }
+      include: { hotel: { select: { companyId: true, dynamicPricingActive: true } } }
+    });
+
+    if (!room || (companyId && room.hotel.companyId !== companyId)) {
+      throw ApiError.notFound('Otaq növü tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
+    }
+
+    const updateData = {};
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.description !== undefined) updateData.description = data.description;
+    if (data.capacityAdults !== undefined) updateData.capacityAdults = parseInt(data.capacityAdults, 10);
+    if (data.capacityChildren !== undefined) updateData.capacityChildren = parseInt(data.capacityChildren, 10);
+    if (data.maxOccupancy !== undefined) updateData.maxOccupancy = parseInt(data.maxOccupancy, 10);
+    if (data.bedType !== undefined) updateData.bedType = data.bedType;
+    if (data.bedCount !== undefined) updateData.bedCount = parseInt(data.bedCount, 10);
+    if (data.roomSizeSqM !== undefined) updateData.roomSizeSqM = data.roomSizeSqM ? parseInt(data.roomSizeSqM, 10) : null;
+    if (data.mealPlan !== undefined) updateData.mealPlan = data.mealPlan;
+    if (data.basePrice !== undefined) updateData.basePrice = parseFloat(data.basePrice);
+    if (data.totalRoomsCount !== undefined) updateData.totalRoomsCount = parseInt(data.totalRoomsCount, 10);
+    if (data.amenities !== undefined) {
+      updateData.amenities = typeof data.amenities === 'string' ? data.amenities : JSON.stringify(data.amenities);
+    }
+    if (data.images !== undefined) {
+      updateData.images = typeof data.images === 'string' ? data.images : JSON.stringify(data.images);
+    }
+    if (data.isActive !== undefined) updateData.isActive = Boolean(data.isActive);
+
+    const updated = await prisma.roomType.update({
+      where: { id: roomTypeId },
+      data: updateData
+    });
+
+    return this._formatRoomTypeForClient(updated, null, null, room.hotel.dynamicPricingActive);
+  }
+
+  /**
+   * Vendor: Soft-delete room type (with ownership & active booking guard)
+   */
+  async deleteRoomType(roomTypeId, companyId) {
+    const room = await prisma.roomType.findFirst({
+      where: { id: roomTypeId, deletedAt: null },
+      include: { hotel: { select: { companyId: true } } }
+    });
+
+    if (!room || (companyId && room.hotel.companyId !== companyId)) {
+      throw ApiError.notFound('Otaq növü tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
+    }
+
+    const activeBookingsCount = await prisma.hotelBooking.count({
+      where: {
+        roomTypeId,
+        status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'PENDING'] },
+        checkOutDate: { gte: new Date() },
+        deletedAt: null
       }
     });
 
-    if (!room || room.hotel.companyId !== companyId) {
-      const error = new Error('Otaq növü tapılmadı.');
-      error.statusCode = 404;
-      throw error;
+    if (activeBookingsCount > 0) {
+      throw ApiError.badRequest('Bu otaq növü üzrə aktiv rezervasiyalar mövcuddur. Silmək əvəzinə deaktiv edin.');
+    }
+
+    await prisma.roomType.update({
+      where: { id: roomTypeId },
+      data: { deletedAt: new Date(), isActive: false }
+    });
+
+    return { success: true, id: roomTypeId };
+  }
+
+  /**
+   * Public/Vendor: Get 30-day room availability and pricing matrix
+   */
+  async getRoomAvailabilityMatrix(roomTypeId, companyId = null, startDate = null, endDate = null) {
+    const room = await prisma.roomType.findFirst({
+      where: { id: roomTypeId, deletedAt: null },
+      include: {
+        hotel: { select: { id: true, name: true, companyId: true, dynamicPricingActive: true, isActive: true, deletedAt: true } }
+      }
+    });
+
+    if (!room || room.hotel?.deletedAt || (companyId && room.hotel.companyId !== companyId)) {
+      throw ApiError.notFound('Otaq növü tapılmadı.');
     }
 
     const start = startDate ? new Date(startDate) : new Date();
+    if (isNaN(start.getTime())) {
+      throw ApiError.badRequest('Başlama tarixi düzgün deyil.');
+    }
     start.setHours(0, 0, 0, 0);
-    const end = endDate ? new Date(endDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    end.setHours(23, 59, 59, 999);
+
+    const end = endDate ? new Date(endDate) : new Date(start.getTime() + 30 * 24 * 60 * 60 * 1000);
+    if (isNaN(end.getTime()) || end < start) {
+      throw ApiError.badRequest('Bitmə tarixi düzgün deyil.');
+    }
+    // Limit max range to 90 days to prevent runaway loops
+    const maxEnd = new Date(start.getTime() + 90 * 24 * 60 * 60 * 1000);
+    const boundedEnd = end > maxEnd ? maxEnd : end;
+    boundedEnd.setHours(23, 59, 59, 999);
 
     const calendarEntries = await prisma.roomAvailabilityCalendar.findMany({
       where: {
         roomTypeId,
-        date: { gte: start, lte: end }
+        date: { gte: start, lte: boundedEnd }
       }
     });
 
     const entryMap = new Map();
-    calendarEntries.forEach(entry => {
+    calendarEntries.forEach((entry) => {
       const dateKey = entry.date.toISOString().slice(0, 10);
       entryMap.set(dateKey, entry);
     });
 
     const matrix = [];
     const current = new Date(start);
-    while (current <= end) {
+    while (current <= boundedEnd) {
       const dateKey = current.toISOString().slice(0, 10);
       const entry = entryMap.get(dateKey);
 
@@ -650,10 +879,8 @@ class HotelsService {
       include: { hotel: { select: { companyId: true } } }
     });
 
-    if (!room || room.hotel.companyId !== companyId) {
-      const error = new Error('Otaq növü tapılmadı.');
-      error.statusCode = 404;
-      throw error;
+    if (!room || (companyId && room.hotel.companyId !== companyId)) {
+      throw ApiError.notFound('Otaq növü tapılmadı və ya bu əməliyyata icazəniz yoxdur.');
     }
 
     if (Array.isArray(updates) && updates.length > 0) {
@@ -687,7 +914,7 @@ class HotelsService {
               data
             });
           } else {
-            const id = `RAC-${Math.floor(100000 + Math.random() * 900000)}`;
+            const id = await generateUniqueId('RAC', 'roomAvailabilityCalendar');
             return prisma.roomAvailabilityCalendar.create({
               data: { id, ...data }
             });
@@ -702,9 +929,7 @@ class HotelsService {
     }
 
     if (!Array.isArray(dates) || dates.length === 0) {
-      const error = new Error('Zəhmət olmasa ən azı bir tarix və ya yeniləmə siyahısı seçin.');
-      error.statusCode = 400;
-      throw error;
+      throw ApiError.badRequest('Zəhmət olmasa ən azı bir tarix və ya yeniləmə siyahısı seçin.');
     }
 
     const appliedUpdates = await Promise.all(
@@ -737,7 +962,7 @@ class HotelsService {
             data
           });
         } else {
-          const id = `RAC-${Math.floor(100000 + Math.random() * 900000)}`;
+          const id = await generateUniqueId('RAC', 'roomAvailabilityCalendar');
           return prisma.roomAvailabilityCalendar.create({
             data: { id, ...data }
           });

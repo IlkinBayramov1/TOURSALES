@@ -2,34 +2,65 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 
+function enrichFaq(faq) {
+  if (!faq) return faq;
+  return {
+    ...faq,
+    category: 'Ümumi'
+  };
+}
+
+function enrichBlog(blog) {
+  if (!blog) return blog;
+  const plainText = String(blog.content || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const wordCount = plainText ? plainText.split(' ').length : 0;
+  const readTimeMinutes = Math.max(1, Math.ceil(wordCount / 180));
+  const summary = plainText.length > 180 ? `${plainText.slice(0, 177)}...` : plainText;
+
+  return {
+    ...blog,
+    slug: blog.id,
+    summary,
+    readTimeMinutes,
+    tags: ['Səyahət'],
+    coverImage: null
+  };
+}
+
 class CMSService {
   // --- FAQ İdarəetməsi ---
   async getFAQs() {
-    return prisma.fAQ.findMany({ orderBy: { createdAt: 'desc' } });
+    const faqs = await prisma.fAQ.findMany({ orderBy: { createdAt: 'desc' } });
+    return faqs.map(enrichFaq);
   }
 
   async createFAQ(data) {
-    const id = await generateUniqueId('FAQ', 'faq');
-    return prisma.fAQ.create({
+    const id = await generateUniqueId('FAQ', 'fAQ');
+    const faq = await prisma.fAQ.create({
       data: {
         id,
         question: data.question,
         answer: data.answer
       }
     });
+    return enrichFaq(faq);
   }
 
   async updateFAQ(id, data) {
     const faq = await prisma.fAQ.findUnique({ where: { id } });
     if (!faq) throw ApiError.notFound('FAQ tapılmadı.');
 
-    return prisma.fAQ.update({
+    const updated = await prisma.fAQ.update({
       where: { id },
       data: {
         question: data.question,
         answer: data.answer
       }
     });
+    return enrichFaq(updated);
   }
 
   async deleteFAQ(id) {
@@ -42,18 +73,19 @@ class CMSService {
 
   // --- Bloq İdarəetməsi ---
   async getBlogs() {
-    return prisma.blog.findMany({ orderBy: { createdAt: 'desc' } });
+    const blogs = await prisma.blog.findMany({ orderBy: { createdAt: 'desc' } });
+    return blogs.map(enrichBlog);
   }
 
   async getBlogById(id) {
     const blog = await prisma.blog.findUnique({ where: { id } });
     if (!blog) throw ApiError.notFound('Bloq tapılmadı.');
-    return blog;
+    return enrichBlog(blog);
   }
 
   async createBlog(data) {
     const id = await generateUniqueId('B', 'blog');
-    return prisma.blog.create({
+    const blog = await prisma.blog.create({
       data: {
         id,
         title: data.title,
@@ -61,13 +93,14 @@ class CMSService {
         author: data.author || 'Admin'
       }
     });
+    return enrichBlog(blog);
   }
 
   async updateBlog(id, data) {
     const blog = await prisma.blog.findUnique({ where: { id } });
     if (!blog) throw ApiError.notFound('Bloq tapılmadı.');
 
-    return prisma.blog.update({
+    const updated = await prisma.blog.update({
       where: { id },
       data: {
         title: data.title,
@@ -75,6 +108,7 @@ class CMSService {
         author: data.author
       }
     });
+    return enrichBlog(updated);
   }
 
   async deleteBlog(id) {
@@ -114,6 +148,32 @@ class CMSService {
         }
       });
     }
+  }
+
+  // --- İctimai Əlaqə Müraciəti (AuditLog-da saxlanılır) ---
+  async submitContactInquiry(payload) {
+    const id = await generateUniqueId('AUD', 'auditLog');
+    const created = await prisma.auditLog.create({
+      data: {
+        id,
+        entityName: 'CONTACT_INQUIRY',
+        entityId: id,
+        action: 'CREATE',
+        performedBy: payload.email,
+        newValues: JSON.stringify({
+          name: payload.name,
+          email: payload.email,
+          phone: payload.phone,
+          subject: payload.subject,
+          message: payload.message,
+          ipAddress: payload.ipAddress || null
+        })
+      }
+    });
+    return {
+      id: created.id,
+      createdAt: created.createdAt
+    };
   }
 }
 

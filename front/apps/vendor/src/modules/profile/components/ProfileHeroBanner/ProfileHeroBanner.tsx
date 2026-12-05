@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { AlertTriangle, X, Star, Award, FileText, Compass, Camera } from 'lucide-react';
 import { Company, CompanyProfileStats } from '@toursales/types';
 import './ProfileHeroBanner.css';
 
@@ -34,10 +35,7 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
     setPreviewCover(null);
   }, [company.coverUrl]);
 
-  const defaultCover =
-    previewCover ||
-    company.coverUrl ||
-    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80';
+  const customCover = previewCover || company.coverUrl || null;
   const defaultLogo =
     previewLogo ||
     company.logoUrl ||
@@ -72,6 +70,8 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
         setPreviewLogo(null);
         setUploadError('Loqo yüklənərkən xəta baş verdi. Yenidən cəhd edin.');
         setTimeout(() => setUploadError(null), 5000);
+      } finally {
+        URL.revokeObjectURL(localUrl);
       }
     }
   };
@@ -94,6 +94,8 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
         setPreviewCover(null);
         setUploadError('Örtük şəkli yüklənərkən xəta baş verdi. Yenidən cəhd edin.');
         setTimeout(() => setUploadError(null), 5000);
+      } finally {
+        URL.revokeObjectURL(localUrl);
       }
     }
   };
@@ -110,15 +112,22 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
       {/* Upload Error Banner */}
       {uploadError && (
         <div className="banner-upload-error-pill">
-          <span>⚠️ {uploadError}</span>
-          <button type="button" onClick={() => setUploadError(null)}>✕</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AlertTriangle size={14} strokeWidth={1.75} />
+            {uploadError}
+          </span>
+          <button type="button" onClick={() => setUploadError(null)}><X size={14} strokeWidth={1.75} /></button>
         </div>
       )}
 
       {/* Cover Image */}
       <div
         className="profile-hero-cover"
-        style={{ backgroundImage: `url(${defaultCover})` }}
+        style={
+          customCover
+            ? { backgroundImage: `url(${customCover})` }
+            : { background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' }
+        }
       >
         <div className="profile-hero-cover-overlay" />
         <input
@@ -138,10 +147,7 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
             'Yüklənir...'
           ) : (
             <>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                <circle cx="12" cy="13" r="4" />
-              </svg>
+              <Camera size={15} strokeWidth={1.75} />
               <span>Örtüyü Dəyiş</span>
             </>
           )}
@@ -173,10 +179,7 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
             {uploadingLogo ? (
               <span className="mini-spinner" />
             ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                <circle cx="12" cy="13" r="4" />
-              </svg>
+              <Camera size={14} strokeWidth={1.75} />
             )}
           </button>
         </div>
@@ -185,10 +188,7 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
           <div className="profile-title-header">
             <h1 className="profile-company-name">{company.name}</h1>
             <span className="profile-verified-badge" title="Rəsmi qeydiyyatdan keçmiş lisenziyalı turizm tərəfdaşı">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-              </svg>
-              <span>Rəsmi Tərəfdaş</span>
+              Rəsmi Tərəfdaş
             </span>
           </div>
           <div className="profile-company-sub">
@@ -202,35 +202,35 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
       {/* 4 Mini Stat Pills */}
       <div className="profile-stats-grid">
         <div className="profile-stat-pill">
-          <div className="stat-pill-icon star-icon">★</div>
-          <div className="stat-pill-content">
-            <span className="stat-pill-val">{company.rating ? `${Number(company.rating).toFixed(1)}` : '4.9'} / 5.0</span>
+          <div className="stat-pill-top">
             <span className="stat-pill-lbl">Müştəri Reytinqi</span>
+            <div className="stat-pill-icon"><Star size={14} strokeWidth={1.75} /></div>
           </div>
+          <span className="stat-pill-val">{company.rating ? `${Number(company.rating).toFixed(1)} / 5.0` : '—'}</span>
         </div>
 
         <div className="profile-stat-pill">
-          <div className="stat-pill-icon plan-icon">👑</div>
-          <div className="stat-pill-content">
-            <span className="stat-pill-val">{company.plan?.name || stats?.planName || 'Peşəkar (Pro)'}</span>
+          <div className="stat-pill-top">
             <span className="stat-pill-lbl">Aktiv Abunəlik</span>
+            <div className="stat-pill-icon"><Award size={14} strokeWidth={1.75} /></div>
           </div>
+          <span className="stat-pill-val">{company.plan?.name || stats?.planName || 'Standart'}</span>
         </div>
 
         <div className="profile-stat-pill">
-          <div className="stat-pill-icon voen-icon">📋</div>
-          <div className="stat-pill-content">
-            <span className="stat-pill-val">{company.voen || '1702948591'}</span>
+          <div className="stat-pill-top">
             <span className="stat-pill-lbl">Rəsmi VÖEN</span>
+            <div className="stat-pill-icon"><FileText size={14} strokeWidth={1.75} /></div>
           </div>
+          <span className="stat-pill-val">{company.voen || '—'}</span>
         </div>
 
         <div className="profile-stat-pill">
-          <div className="stat-pill-icon tour-icon">🏕️</div>
-          <div className="stat-pill-content">
-            <span className="stat-pill-val">{stats?.activeTours !== undefined ? stats.activeTours : 5} Tur</span>
+          <div className="stat-pill-top">
             <span className="stat-pill-lbl">Canlı Satışda</span>
+            <div className="stat-pill-icon"><Compass size={14} strokeWidth={1.75} /></div>
           </div>
+          <span className="stat-pill-val">{stats?.activeTours ?? 0} Tur</span>
         </div>
       </div>
     </div>

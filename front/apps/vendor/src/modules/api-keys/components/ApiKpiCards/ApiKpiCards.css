@@ -6,50 +6,38 @@
 }
 
 .api-kpi-card {
-  background: var(--color-bg-surface, #ffffff);
-  border: 1px solid var(--color-border-subtle, #e5e7eb);
-  border-radius: var(--radius-xl, 16px);
-  padding: 1.25rem 1.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px 20px;
   display: flex;
-  align-items: flex-start;
-  gap: 1.125rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease;
 }
 
 .api-kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.07);
+  border-color: #cbd5e1;
+}
+
+.api-kpi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .api-kpi-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-.api-kpi-icon.keys {
-  background: rgba(37, 99, 235, 0.1);
-  color: #2563eb;
-}
-
-.api-kpi-icon.requests {
-  background: rgba(16, 185, 129, 0.1);
-  color: #059669;
-}
-
-.api-kpi-icon.latency {
-  background: rgba(245, 158, 11, 0.1);
-  color: #d97706;
-}
-
-.api-kpi-icon.webhooks {
-  background: rgba(139, 92, 246, 0.1);
-  color: #7c3aed;
 }
 
 .api-kpi-content {
@@ -57,18 +45,17 @@
 }
 
 .api-kpi-title {
-  font-size: 0.8125rem;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--color-text-secondary, #6b7280);
-  margin-bottom: 0.35rem;
+  color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
 }
 
 .api-kpi-value {
-  font-size: 1.625rem;
+  font-size: 1.5rem;
   font-weight: 700;
-  color: var(--color-text-primary, #111827);
+  color: #0f172a;
   line-height: 1.2;
 }
 
@@ -96,6 +83,7 @@
 }
 
 .api-kpi-badge.test {
-  background: #f5f3ff;
-  color: #7c3aed;
+  background: #f8fafc;
+  color: #475569;
+  border: 1px solid #e2e8f0;
 }

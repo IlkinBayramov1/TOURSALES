@@ -32,6 +32,20 @@ export const TourFilter: React.FC<TourFilterProps> = ({
 }) => {
   const { currency } = useCurrency();
   const [companies, setCompanies] = useState<CompanyPublic[]>([]);
+  const [searchInput, setSearchInput] = useState(filters.search || '');
+
+  useEffect(() => {
+    setSearchInput(filters.search || '');
+  }, [filters.search]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if ((filters.search || '') !== searchInput) {
+        onChange({ ...filters, search: searchInput.trim() || undefined, page: 1 });
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
     let isMounted = true;
@@ -73,8 +87,8 @@ export const TourFilter: React.FC<TourFilterProps> = ({
             type="text"
             className="web-filter-text-input"
             placeholder="Tur adı, məkan və ya şirkət..."
-            value={filters.search || ''}
-            onChange={(e) => onChange({ ...filters, search: e.target.value, page: 1 })}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
       </div>
@@ -102,6 +116,30 @@ export const TourFilter: React.FC<TourFilterProps> = ({
         </div>
       </div>
 
+      {/* Transport Vehicle Type Filter */}
+      <div className="web-filter-group">
+        <label className="web-filter-label">Nəqliyyat Növü</label>
+        <div className="web-filter-select-wrap">
+          <select
+            className="web-filter-select"
+            value={filters.transportType || ''}
+            onChange={(e) =>
+              onChange({
+                ...filters,
+                transportType: e.target.value || undefined,
+                page: 1,
+              })
+            }
+          >
+            <option value="">Bütün Nəqliyyat</option>
+            <option value="SPRINTER">Sprinter VIP (15-20 Yer)</option>
+            <option value="STANDARD_48">Böyük Komfort Avtobus (48 Yer)</option>
+            <option value="FLIGHT">Təyyarə / Aviabiletli</option>
+          </select>
+          <ChevronDown size={14} className="web-filter-select-arrow" />
+        </div>
+      </div>
+
       {/* Partner Agencies Filter */}
       <div className="web-filter-group">
         <label className="web-filter-label">Partnyor Agentlik</label>
@@ -120,7 +158,7 @@ export const TourFilter: React.FC<TourFilterProps> = ({
             <option value="">Bütün Agentliklər</option>
             {companies.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} {c.isVerified ? '✓' : ''}
+                {c.name} {c.isVerified ? '(Lisenziyalı)' : ''}
               </option>
             ))}
           </select>

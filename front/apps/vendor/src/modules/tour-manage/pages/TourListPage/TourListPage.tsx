@@ -25,6 +25,7 @@ import { Tour } from '@toursales/types';
 import { DataTable, Column } from '@/shared/components';
 import { tourManageApi } from '../../api/tourManageApi';
 import { SeatMatrixModal } from '../../components/SeatMatrixModal/SeatMatrixModal';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './TourListPage.css';
 
 // Az-AZ formatında tarixi zərif göstərən köməkçi (ICU 2026 M04 10 xətasını aradan qaldırır)
@@ -51,11 +52,13 @@ const getImageUrl = (url?: string) => {
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
   const baseUrl = import.meta.env.VITE_API_URL
     ? import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '')
-    : 'http://localhost:5000';
+    : '';
   return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
 export const TourListPage: React.FC = () => {
+  const { activeAgencyRole } = useVendorAuth();
+  const canMutateTours = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
   const [tours, setTours] = useState<Tour[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'DOMESTIC' | 'FOREIGN'>('ALL');
@@ -369,9 +372,9 @@ export const TourListPage: React.FC = () => {
             <div className="vendor-tour-info-col">
               <div className="vendor-tour-tag-row">
                 {isForeign ? (
-                  <Badge variant="info" pill>✈️ Xarici Tur</Badge>
+                  <Badge variant="info" pill>Xarici Tur</Badge>
                 ) : (
-                  <Badge variant="success" pill>🇦🇿 Daxili Tur</Badge>
+                  <Badge variant="success" pill>Daxili Tur</Badge>
                 )}
                 {t.isKarabakh && <Badge variant="warning" pill>Qarabağ</Badge>}
                 {isForeign && t.flightIncluded && <Badge variant="neutral" pill>Uçuş daxildir</Badge>}
@@ -382,7 +385,7 @@ export const TourListPage: React.FC = () => {
                 <span>{t.destinationCountry ? `${t.destinationCountry} - ${t.region}` : t.region}</span>
                 {isForeign && t.hotelName && (
                   <span className="vendor-tour-hotel-tag">
-                    🏨 {t.hotelName} {t.hotelCategory ? `(${t.hotelCategory})` : ''}
+                    {t.hotelName} {t.hotelCategory ? `(${t.hotelCategory})` : ''}
                   </span>
                 )}
               </div>
@@ -506,14 +509,16 @@ export const TourListPage: React.FC = () => {
             </Button>
 
             {/* Clone / Duplicate Button */}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={(e) => handleOpenCloneModal(t, e)}
-              title="Turu Nüsxələ (Klonla)"
-            >
-              <Copy size={15} color="#8b5cf6" />
-            </Button>
+            {canMutateTours && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(e) => handleOpenCloneModal(t, e)}
+                title="Turu Nüsxələ (Klonla)"
+              >
+                <Copy size={15} color="#8b5cf6" />
+              </Button>
+            )}
 
             {/* Passenger Roster */}
             <Link to={`/bookings?tourId=${t.id}`} title="Sərnişin Siyahısı (Roster)">
@@ -535,22 +540,26 @@ export const TourListPage: React.FC = () => {
             )}
 
             {/* Edit */}
-            <Link to={`/tours/edit/${t.id}`} title="Redaktə Et">
-              <Button variant="ghost" size="sm">
-                <Edit3 size={15} color="#d97706" />
-              </Button>
-            </Link>
+            {canMutateTours && (
+              <Link to={`/tours/edit/${t.id}`} title="Redaktə Et">
+                <Button variant="ghost" size="sm">
+                  <Edit3 size={15} color="#d97706" />
+                </Button>
+              </Link>
+            )}
 
             {/* Delete */}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={(e) => handleOpenDeleteModal(t, e)}
-              className="vendor-delete-btn"
-              title="Sil"
-            >
-              <Trash2 size={15} color="#dc2626" />
-            </Button>
+            {canMutateTours && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(e) => handleOpenDeleteModal(t, e)}
+                className="vendor-delete-btn"
+                title="Sil"
+              >
+                <Trash2 size={15} color="#dc2626" />
+              </Button>
+            )}
           </div>
         );
       },
@@ -588,10 +597,12 @@ export const TourListPage: React.FC = () => {
             <Download size={16} />
             <span>Excel İxrac</span>
           </Button>
-          <Button variant="primary" onClick={() => navigate('/tours/create')}>
-            <Plus size={16} />
-            <span>Yeni Tur Yarat</span>
-          </Button>
+          {canMutateTours && (
+            <Button variant="primary" onClick={() => navigate('/tours/create')}>
+              <Plus size={16} />
+              <span>Yeni Tur Yarat</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -620,7 +631,7 @@ export const TourListPage: React.FC = () => {
             <span className="kpi-label">Aktiv Satışda Olanlar</span>
             <div className="kpi-val-row">
               <strong className="kpi-value">{activeToursCount}</strong>
-              <span className="kpi-sub-badge live">🟢 Canlı Satış</span>
+              <span className="kpi-sub-badge live">Canlı Satış</span>
             </div>
           </div>
         </div>
@@ -666,14 +677,14 @@ export const TourListPage: React.FC = () => {
           className={`vendor-filter-tab ${categoryFilter === 'DOMESTIC' ? 'active' : ''}`}
           onClick={() => setCategoryFilter('DOMESTIC')}
         >
-          🇦🇿 Daxili Turlar ({domesticCount})
+          Daxili Turlar ({domesticCount})
         </button>
         <button
           type="button"
           className={`vendor-filter-tab ${categoryFilter === 'FOREIGN' ? 'active' : ''}`}
           onClick={() => setCategoryFilter('FOREIGN')}
         >
-          ✈️ Xarici Turlar ({foreignCount})
+          Xarici Turlar ({foreignCount})
         </button>
       </div>
 
@@ -692,21 +703,21 @@ export const TourListPage: React.FC = () => {
             className={`status-filter-btn active-btn ${statusFilter === 'ACTIVE' ? 'active' : ''}`}
             onClick={() => setStatusFilter('ACTIVE')}
           >
-            🟢 Satışda ({activeToursCount})
+            Satışda ({activeToursCount})
           </button>
           <button
             type="button"
             className={`status-filter-btn deactive-btn ${statusFilter === 'DEACTIVE' ? 'active' : ''}`}
             onClick={() => setStatusFilter('DEACTIVE')}
           >
-            ⚪ Deaktiv ({deactiveToursCount})
+            Deaktiv ({deactiveToursCount})
           </button>
           <button
             type="button"
             className={`status-filter-btn flame-btn ${statusFilter === 'NEAR_FULL' ? 'active' : ''}`}
             onClick={() => setStatusFilter('NEAR_FULL')}
           >
-            🔥 Dolmaq Üzrə ({nearFullCount})
+            Dolmaq Üzrə ({nearFullCount})
           </button>
         </div>
       </div>
@@ -787,7 +798,7 @@ export const TourListPage: React.FC = () => {
             <div className="preview-modal-header">
               <div className="preview-title-wrap">
                 <Badge variant={previewTour.type === 'FOREIGN' ? 'info' : 'success'} pill>
-                  {previewTour.type === 'FOREIGN' ? '✈️ Xarici Tur' : '🇦🇿 Daxili Tur'}
+                  {previewTour.type === 'FOREIGN' ? 'Xarici Tur' : 'Daxili Tur'}
                 </Badge>
                 <h3>{previewTour.title}</h3>
               </div>
@@ -842,7 +853,7 @@ export const TourListPage: React.FC = () => {
                   <CheckCheck size={16} color="#10b981" />
                   <div>
                     <strong>Satış Statusu:</strong>
-                    <p>{previewTour.status === 'ACTIVE' || previewTour.status === 'Active' ? '🟢 Satışda' : '⚪ Deaktiv'}</p>
+                    <p>{previewTour.status === 'ACTIVE' || previewTour.status === 'Active' ? 'Satışda' : 'Deaktiv'}</p>
                   </div>
                 </div>
               </div>
@@ -859,7 +870,7 @@ export const TourListPage: React.FC = () => {
                   <strong>Qiymətə Daxildir:</strong>
                   <ul>
                     {previewTour.inclusions.map((inc, i) => (
-                      <li key={i}>✓ {inc}</li>
+                      <li key={i}>{inc}</li>
                     ))}
                   </ul>
                 </div>
@@ -870,17 +881,19 @@ export const TourListPage: React.FC = () => {
               <Button variant="secondary" onClick={() => setPreviewTour(null)}>
                 Bağla
               </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  const id = previewTour.id;
-                  setPreviewTour(null);
-                  navigate(`/tours/edit/${id}`);
-                }}
-              >
-                <Edit3 size={15} />
-                <span>Turu Redaktə Et</span>
-              </Button>
+              {canMutateTours && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const id = previewTour.id;
+                    setPreviewTour(null);
+                    navigate(`/tours/edit/${id}`);
+                  }}
+                >
+                  <Edit3 size={15} />
+                  <span>Turu Redaktə Et</span>
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -925,7 +938,7 @@ export const TourListPage: React.FC = () => {
               </div>
 
               <p className="clone-notice-note">
-                💡 Qeyd: Yeni tur avtomatik olaraq 'Active' statusunda yaradılacaq və təkrar proqram doldurmağa ehtiyac qalmayacaq.
+                Qeyd: Yeni tur avtomatik olaraq 'Active' statusunda yaradılacaq və təkrar proqram doldurmağa ehtiyac qalmayacaq.
               </p>
             </div>
 

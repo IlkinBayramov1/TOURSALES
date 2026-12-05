@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Sparkles,
   MapPin,
@@ -20,6 +20,9 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { customTourApi } from '../../api/customTourApi';
+import { useToast } from '@/shared/context/ToastContext';
+import { parseApiError } from '@/shared/api/errorHandler';
+import { useCurrency } from '@/shared/context/CurrencyContext';
 import {
   CustomTourType,
   CustomTourVehicleType,
@@ -124,11 +127,17 @@ const ATTRACTIONS = [
 
 export const CustomTourWizardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { error: toastError } = useToast();
+  const { formatPrice } = useCurrency();
   const [currentStep, setCurrentStep] = useState(1);
 
   // Form State
   const [tourType, setTourType] = useState<CustomTourType>('FAMILY');
-  const [selectedDestinations, setSelectedDestinations] = useState<string[]>(['Qəbələ']);
+  const [selectedDestinations, setSelectedDestinations] = useState<string[]>(() => {
+    const d = searchParams.get('destination');
+    return d ? [d] : ['Qəbələ'];
+  });
   const [startDate, setStartDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
@@ -140,7 +149,10 @@ export const CustomTourWizardPage: React.FC = () => {
     return d.toISOString().split('T')[0];
   });
 
-  const [adultsCount, setAdultsCount] = useState(4);
+  const [adultsCount, setAdultsCount] = useState<number>(() => {
+    const p = searchParams.get('pax');
+    return p ? Math.max(1, parseInt(p, 10)) : 4;
+  });
   const [childrenCount, setChildrenCount] = useState(1);
   const [vehicleType, setVehicleType] = useState<CustomTourVehicleType>('MINIVAN_MERCEDES_VITO_7');
 
@@ -155,7 +167,9 @@ export const CustomTourWizardPage: React.FC = () => {
 
   const [title, setTitle] = useState('');
   const [budgetMin, setBudgetMin] = useState<string>('600');
-  const [budgetMax, setBudgetMax] = useState<string>('1200');
+  const [budgetMax, setBudgetMax] = useState<string>(() => {
+    return searchParams.get('budget') || '1200';
+  });
   const [specialNotes, setSpecialNotes] = useState('');
   const [expiresHours, setExpiresHours] = useState(48);
 
@@ -245,8 +259,8 @@ export const CustomTourWizardPage: React.FC = () => {
         expiresHours,
       });
       navigate(`/custom-tour/${created.id}`);
-    } catch (err: any) {
-      alert(err?.response?.data?.message || 'Sorğu göndərilərkən xəta baş verdi.');
+    } catch (err: unknown) {
+      toastError(parseApiError(err, 'Sorğu göndərilərkən xəta baş verdi.'));
     } finally {
       setSubmitting(false);
     }
@@ -528,9 +542,9 @@ export const CustomTourWizardPage: React.FC = () => {
               <div className="custom-options-grid">
                 {[
                   { key: 'NONE', label: 'Qonaqlamasız (1 Günlük)' },
-                  { key: 'HOTEL_3_STAR', label: '3★ Rahat Otel' },
-                  { key: 'HOTEL_4_STAR', label: '4★ Premium Otel & Spa' },
-                  { key: 'HOTEL_5_STAR', label: '5★ Lüks Resort' },
+                  { key: 'HOTEL_3_STAR', label: '3 Ulduzlu Rahat Otel' },
+                  { key: 'HOTEL_4_STAR', label: '4 Ulduzlu Premium Otel & Spa' },
+                  { key: 'HOTEL_5_STAR', label: '5 Ulduzlu Lüks Resort' },
                   { key: 'COTTAGES', label: 'A-Frame Kotteclər' },
                   { key: 'BOUTIQUE', label: 'Butik Dağ Evi' },
                 ].map(opt => (
@@ -738,7 +752,7 @@ export const CustomTourWizardPage: React.FC = () => {
                 <textarea
                   rows={3}
                   className="custom-input-field"
-                  placeholder="Məsələn: Ad günü münasibətilə tort təşkili, dağ mənzərəli otaqlar, vegeterian menyu..."
+                  placeholder="Məsələn: Ad günü münasibətilə tort təşkili, dağ mənzərəli otaqlar, vegetarian menyu..."
                   value={specialNotes}
                   onChange={e => setSpecialNotes(e.target.value)}
                   style={{ resize: 'vertical' }}
@@ -794,14 +808,14 @@ export const CustomTourWizardPage: React.FC = () => {
             ) : estimate ? (
               <div>
                 <div className="custom-estimator-price">
-                  {estimate.estimatedMin} — {estimate.estimatedMax} ₼
+                  {formatPrice(estimate.estimatedMin)} — {formatPrice(estimate.estimatedMax)}
                 </div>
                 <div className="custom-estimator-sub">
                   Təxmini ümumi büdcə ({estimate.totalPassengers} nəfər / {estimate.durationDays} gün)
                 </div>
               </div>
             ) : (
-              <div style={{ color: '#94a3b8' }}>Məlumat toplanır...</div>
+              <div className="custom-estimator-collecting">Məlumat toplanır...</div>
             )}
           </div>
 
@@ -809,26 +823,26 @@ export const CustomTourWizardPage: React.FC = () => {
             <div className="custom-estimator-breakdown">
               <div className="custom-est-row">
                 <span>Nəqliyyat ({estimate.durationDays} gün):</span>
-                <strong>{estimate.breakdown.vehicle} ₼</strong>
+                <strong>{formatPrice(estimate.breakdown.vehicle)}</strong>
               </div>
               <div className="custom-est-row">
                 <span>Qonaqlama ({estimate.nights} gecə):</span>
-                <strong>{estimate.breakdown.hotel} ₼</strong>
+                <strong>{formatPrice(estimate.breakdown.hotel)}</strong>
               </div>
               <div className="custom-est-row">
                 <span>Qidalanma:</span>
-                <strong>{estimate.breakdown.meal} ₼</strong>
+                <strong>{formatPrice(estimate.breakdown.meal)}</strong>
               </div>
               {estimate.breakdown.guide > 0 && (
                 <div className="custom-est-row">
                   <span>Peşəkar Bələdçi:</span>
-                  <strong>{estimate.breakdown.guide} ₼</strong>
+                  <strong>{formatPrice(estimate.breakdown.guide)}</strong>
                 </div>
               )}
               {estimate.breakdown.attractions > 0 && (
                 <div className="custom-est-row">
                   <span>Attraksion Biletləri:</span>
-                  <strong>{estimate.breakdown.attractions} ₼</strong>
+                  <strong>{formatPrice(estimate.breakdown.attractions)}</strong>
                 </div>
               )}
             </div>

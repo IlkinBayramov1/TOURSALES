@@ -1,15 +1,26 @@
-.web-domestic-page {
-  padding: 2rem 0 5rem;
+/* ==========================================================================
+   CORPORATE LIGHT MARKETPLACE - DOMESTIC TOURS CATALOG PAGE
+   ========================================================================== */
+
+.web-domestic-catalog-page {
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 32px 32px 100px 32px;
+  color: #0f172a;
 }
 
-.web-domestic-catalog-section {
-  margin-bottom: 3rem;
+.web-domestic-layout-grid {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 36px;
+  align-items: flex-start;
 }
 
-.web-domestic-section-heading {
-  font-size: 1.65rem;
-  font-weight: 800;
-  margin-bottom: 1.25rem;
+.web-domestic-results-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .web-domestic-loading {
@@ -17,15 +28,38 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 4rem;
-  gap: 1rem;
-  color: var(--text-muted);
+  padding: 80px 24px;
+  gap: 14px;
+  color: #64748b;
+  font-size: 0.95rem;
 }
 
-.web-domestic-error {
-  background: var(--error-bg);
-  color: var(--error-400);
-  padding: 1.5rem;
-  border-radius: var(--radius-md);
+.web-domestic-error-state {
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 24px;
+  border-radius: 12px;
   text-align: center;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.web-domestic-pagination-wrap {
+  margin-top: 32px;
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 1024px) {
+  .web-domestic-layout-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  .web-domestic-catalog-page {
+    padding: 16px 16px 60px 16px;
+  }
 }

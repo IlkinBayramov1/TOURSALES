@@ -7,17 +7,40 @@ import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
 
+const resolveScopedCompanyId = (req) => {
+  if (req.user.role === ROLES.SUPERADMIN) {
+    return req.query.companyId || req.user.companyId || null;
+  }
+  return req.user.companyId || null;
+};
+
+const verifyBookingInvoiceAccess = (user, booking) => {
+  if (user.role === ROLES.SUPERADMIN) return true;
+  if (user.role === ROLES.VENDOR) {
+    return Boolean(user.companyId && booking.companyId === user.companyId);
+  }
+  return Boolean(
+    user.email &&
+    booking.contactEmail &&
+    user.email.toLowerCase() === booking.contactEmail.toLowerCase()
+  );
+};
+
 class FinanceController {
   getBalances = asyncHandler(async (req, res) => {
-    if (!req.user.companyId) {
+    const companyId = resolveScopedCompanyId(req);
+    if (!companyId) {
       throw ApiError.badRequest('Bu istifadəçiyə bağlı hər hansı şirkət yoxdur.');
     }
-    const result = await financeService.getBalances(req.user.companyId);
+    const result = await financeService.getBalances(companyId);
     return res.json({ status: 'success', msg: 'Balans məlumatları gətirildi', data: result });
   });
 
   getTransactions = asyncHandler(async (req, res) => {
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const companyId = req.user.role === ROLES.SUPERADMIN ? (req.query.companyId || null) : req.user.companyId;
+    if (req.user.role !== ROLES.SUPERADMIN && !companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
     const result = await financeService.getTransactions(req.query, companyId);
     return res.json({ status: 'success', msg: 'Tranzaksiyalar gətirildi', data: result });
   });
@@ -34,10 +57,23 @@ class FinanceController {
 
   processPayout = asyncHandler(async (req, res) => {
     const { payoutId } = req.params;
-    const { status } = req.body;
+    const { status, reason } = req.body;
     if (!status) throw ApiError.badRequest('Status daxil edilməlidir.');
-    const result = await financeService.processPayout(payoutId, status);
+    const result = await financeService.processPayout(payoutId, status, reason);
     return res.json({ status: 'success', msg: 'Çıxarış sorğusu emal edildi', data: result });
+  });
+
+  approvePayout = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const result = await financeService.processPayout(id, 'Completed');
+    return res.json({ status: 'success', msg: 'Çıxarış sorğusu təsdiqləndi', data: result });
+  });
+
+  rejectPayout = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+    const result = await financeService.processPayout(id, 'Failed', reason);
+    return res.json({ status: 'success', msg: 'Çıxarış sorğusu rədd edildi', data: result });
   });
 
   getAllPayouts = asyncHandler(async (req, res) => {
@@ -45,18 +81,47 @@ class FinanceController {
     return res.json({ status: 'success', msg: 'Bütün çıxarış sorğuları gətirildi', data: result });
   });
 
+  getPlatformStats = asyncHandler(async (req, res) => {
+    const result = await financeService.getPlatformStats();
+    return res.json({ status: 'success', msg: 'Platforma maliyyə statistikası gətirildi', data: result });
+  });
+
+  getLedger = asyncHandler(async (req, res) => {
+    const { items, meta } = await ledgerService.getLedgerEntries(req.query);
+    return res.json({
+      status: 'success',
+      msg: 'Baş kitab (Ledger) qeydləri gətirildi',
+      data: items,
+      meta
+    });
+  });
+
   exportTransactions = asyncHandler(async (req, res) => {
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const companyId = req.user.role === ROLES.SUPERADMIN ? (req.query.companyId || null) : req.user.companyId;
+    if (req.user.role !== ROLES.SUPERADMIN && !companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
     const buffer = await financeService.exportTransactionsToExcel(req.query, companyId);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=transactions.xlsx');
     return res.send(buffer);
   });
 
-  // Azərbaycan DVX e-Qaimə XML Generator
+  // Azərbaycan DVX e-Qaimə XML Generator (mülkiyyət və rol yoxlamalı)
   getEQaimeXML = asyncHandler(async (req, res) => {
     const { bookingId } = req.params;
-    const result = await taxEngine.generateInvoiceForBooking(bookingId);
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: { tour: true, company: true }
+    });
+    if (!booking || booking.deletedAt) {
+      throw ApiError.notFound('Rezervasiya tapılmadı.');
+    }
+    if (!verifyBookingInvoiceAccess(req.user, booking)) {
+      throw ApiError.forbidden('Bu rezervasiyanın e-Qaimə sənədinə giriş icazəniz yoxdur.');
+    }
+
+    const result = await taxEngine.generateInvoiceForBooking(bookingId, booking);
     return res.json({
       status: 'success',
       msg: 'e-Qaimə XML sənədi uğurla generasiya edildi',
@@ -64,14 +129,19 @@ class FinanceController {
     });
   });
 
-  // Kommersiya Faktura PDF Endirilməsi
+  // Kommersiya Faktura PDF Endirilməsi (mülkiyyət yoxlamalı və tour daxil)
   getInvoicePDF = asyncHandler(async (req, res) => {
     const { bookingId } = req.params;
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { company: true }
+      include: { company: true, tour: true }
     });
-    if (!booking) throw ApiError.notFound('Rezervasiya tapılmadı.');
+    if (!booking || booking.deletedAt) {
+      throw ApiError.notFound('Rezervasiya tapılmadı.');
+    }
+    if (!verifyBookingInvoiceAccess(req.user, booking)) {
+      throw ApiError.forbidden('Bu rezervasiyanın fakturasına giriş icazəniz yoxdur.');
+    }
 
     const pdfBuffer = await PDFGenerator.generateInvoicePDF(booking, booking.company);
     res.setHeader('Content-Type', 'application/pdf');
@@ -79,9 +149,9 @@ class FinanceController {
     return res.send(pdfBuffer);
   });
 
-  // İkiqat Yazılışlı Maliyyə Baş Kitabı (Ledger) Auditi
+  // İkiqat Yazılışlı Maliyyə Baş Kitabı (Ledger) Auditi (SuperAdmin)
   getLedgerAudit = asyncHandler(async (req, res) => {
-    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const companyId = req.query.companyId || null;
     const result = await ledgerService.getAuditEntries(companyId);
     return res.json({
       status: 'success',
@@ -93,7 +163,7 @@ class FinanceController {
   // --- VENDOR ENDPOINTS ---
 
   getVendorOverview = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveScopedCompanyId(req);
     if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
 
     const result = await financeService.getVendorOverview(companyId);
@@ -101,7 +171,7 @@ class FinanceController {
   });
 
   getVendorTransactions = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveScopedCompanyId(req);
     if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
 
     const result = await financeService.getVendorTransactions(companyId, req.query);
@@ -109,7 +179,7 @@ class FinanceController {
   });
 
   getVendorPayouts = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveScopedCompanyId(req);
     if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
 
     const result = await financeService.getVendorPayouts(companyId);
@@ -128,7 +198,7 @@ class FinanceController {
   });
 
   getVendorEscrowDetails = asyncHandler(async (req, res) => {
-    const companyId = req.user.companyId || req.query.companyId;
+    const companyId = resolveScopedCompanyId(req);
     if (!companyId) throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
 
     const result = await financeService.getVendorEscrowDetails(companyId);

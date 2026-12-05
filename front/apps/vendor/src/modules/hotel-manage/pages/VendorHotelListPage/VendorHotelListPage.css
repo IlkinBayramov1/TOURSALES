@@ -90,57 +90,62 @@
 .vendor-hotel-kpi-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 18px 20px;
   display: flex;
-  align-items: center;
-  position: relative;
-  gap: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
-  transition: all 0.2s ease;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease;
 }
 
 .vendor-hotel-kpi-card:hover {
   border-color: #cbd5e1;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+
+.vendor-hotel-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .vendor-hotel-kpi-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.vendor-hotel-kpi-info {
-  display: flex;
-  flex-direction: column;
-}
-
 .vendor-hotel-kpi-value {
-  font-size: 1.45rem;
-  font-weight: 800;
+  font-size: 1.5rem;
+  font-weight: 700;
   color: #0f172a;
   letter-spacing: -0.02em;
 }
 
 .vendor-hotel-kpi-label {
-  font-size: 0.8rem;
+  font-size: 11px;
   font-weight: 600;
   color: #64748b;
-  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .vendor-hotel-kpi-badge {
-  position: absolute;
-  top: 14px;
-  right: 14px;
+  display: inline-block;
+  align-self: flex-start;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 8px;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 6px;
 }
 
@@ -204,11 +209,10 @@
 }
 
 .vendor-hotel-tab-btn.active {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
   color: #ffffff;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+  font-weight: 600;
 }
 
 /* ==========================================================================

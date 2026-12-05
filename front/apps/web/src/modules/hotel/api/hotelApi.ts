@@ -11,21 +11,43 @@ import {
 } from '@toursales/types';
 
 export const hotelApi = {
-  searchHotels: async (params?: HotelSearchParams): Promise<HotelListResponse> => {
-    const res = await axiosClient.get<{ success: boolean; data: HotelListResponse }>(
+  searchHotels: async (params?: HotelSearchParams & Record<string, any>): Promise<HotelListResponse> => {
+    const res = await axiosClient.get<any>(
       API_ENDPOINTS.HOTELS.SEARCH,
       { params }
     );
-    return res.data?.data;
+    const rawData = res.data?.data;
+    if (rawData && Array.isArray(rawData.hotels)) {
+      return rawData;
+    }
+    if (Array.isArray(rawData)) {
+      return {
+        hotels: rawData,
+        pagination: res.data?.meta || { total: rawData.length, page: 1, limit: 20, totalPages: 1 }
+      };
+    }
+    if (Array.isArray(res.data?.hotels)) {
+      return {
+        hotels: res.data.hotels,
+        pagination: res.data?.meta || { total: res.data.hotels.length, page: 1, limit: 20, totalPages: 1 }
+      };
+    }
+    return { hotels: [], pagination: { total: 0, page: 1, limit: 20, totalPages: 1 } };
   },
 
   getHotelDetails: async (
     id: string,
-    params?: { checkInDate?: string; checkOutDate?: string }
+    params?: { checkIn?: string; checkOut?: string; checkInDate?: string; checkOutDate?: string }
   ): Promise<Hotel> => {
+    const normalizedParams: Record<string, string> = {};
+    const checkIn = params?.checkIn || params?.checkInDate;
+    const checkOut = params?.checkOut || params?.checkOutDate;
+    if (checkIn) normalizedParams.checkIn = checkIn;
+    if (checkOut) normalizedParams.checkOut = checkOut;
+
     const res = await axiosClient.get<{ success: boolean; data: Hotel }>(
       API_ENDPOINTS.HOTELS.DETAIL(id),
-      { params }
+      { params: normalizedParams }
     );
     return res.data?.data;
   },
@@ -73,11 +95,21 @@ export const hotelApi = {
 
   payHotelBalance: async (
     id: string,
-    payload: { balanceToken: string; provider?: string }
+    payload: {
+      balanceToken?: string;
+      token?: string;
+      provider?: string;
+      paymentMethod?: string;
+      installmentMonths?: number;
+    }
   ): Promise<HotelBooking> => {
     const res = await axiosClient.post<{ success: boolean; data: HotelBooking }>(
       API_ENDPOINTS.HOTELS.PAY_BALANCE(id),
-      payload
+      {
+        token: payload.token || payload.balanceToken,
+        paymentMethod: payload.paymentMethod || payload.provider,
+        installmentMonths: payload.installmentMonths,
+      }
     );
     return res.data?.data;
   },

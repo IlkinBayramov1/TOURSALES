@@ -84,6 +84,36 @@
   color: var(--text-primary, #0f172a);
 }
 
+.web-voucher-date-val,
+.web-voucher-map-val {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.web-voucher-quick-action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.725rem;
+  font-weight: 600;
+  color: #0284c7;
+  background: rgba(2, 132, 199, 0.08);
+  border: 1px solid rgba(2, 132, 199, 0.25);
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.web-voucher-quick-action-link:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
 .web-voucher-seats {
   display: flex;
   gap: 0.375rem;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { TourReview } from '@toursales/types';
 import { ReviewList } from '@/modules/tour/components/ReviewList/ReviewList';
 import { AddReviewModal } from '@/modules/tour/components/AddReviewModal/AddReviewModal';
@@ -6,6 +7,7 @@ import { Button, StarRating } from '@toursales/ui';
 import { MessageSquarePlus } from 'lucide-react';
 import { useTourReviews } from '@/modules/tour/hooks/useTourReviews';
 import { tourApi } from '@/modules/tour/api/tourApi';
+import { useAuth } from '@/shared/context/AuthContext';
 import './TourReviewsSection.css';
 
 interface TourReviewsSectionProps {
@@ -23,6 +25,9 @@ export const TourReviewsSection: React.FC<TourReviewsSectionProps> = ({
   reviews = [],
   onReviewAdded,
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
   const [liveReviews, setLiveReviews] = useState<TourReview[]>(reviews);
   const [liveRating, setLiveRating] = useState<number>(rating);
@@ -71,7 +76,13 @@ export const TourReviewsSection: React.FC<TourReviewsSectionProps> = ({
         <Button
           variant="primary"
           leftIcon={<MessageSquarePlus size={18} />}
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            if (!isAuthenticated) {
+              navigate('/login', { state: { from: location } });
+              return;
+            }
+            setModalOpen(true);
+          }}
         >
           Rəy Yaz
         </Button>

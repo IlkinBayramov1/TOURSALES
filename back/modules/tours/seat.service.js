@@ -2,9 +2,15 @@ import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import notificationsService from '../notifications/notifications.service.js';
 
+function clampDuration(seconds, fallback = 600) {
+  const num = Number(seconds);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(600, Math.max(60, Math.floor(num)));
+}
+
 class SeatService {
   constructor() {
-    // In-memory seat locks storage: { "TOUR_ID:SEAT_NUM": { userId, expiresAt } }
+    // In-memory seat locks storage: { "TOUR_ID:SEAT_NUM": { userId, expiresAt, isVendorHold, reason } }
     this.seatLocks = new Map();
 
     // Start background auto-sweeper for expired locks every 10 seconds
@@ -12,7 +18,7 @@ class SeatService {
       this.cleanupExpiredLocks();
     }, 10000);
     if (this.sweeperInterval.unref) {
-      this.sweeperInterval.unref(); // Don't hold node process open on exit
+      this.sweeperInterval.unref();
     }
   }
 
@@ -21,7 +27,7 @@ class SeatService {
    */
   cleanupExpiredLocks() {
     const now = Date.now();
-    const expiredByTour = new Map(); // tourId -> [seatNumbers]
+    const expiredByTour = new Map();
 
     for (const [lockKey, lock] of this.seatLocks.entries()) {
       if (lock.expiresAt <= now) {
@@ -35,7 +41,6 @@ class SeatService {
       }
     }
 
-    // Broadcast expired seats release to room subscribers
     for (const [tourId, seats] of expiredByTour.entries()) {
       if (seats.length > 0) {
         notificationsService.broadcastSeatReleased(tourId, seats);
@@ -43,10 +48,10 @@ class SeatService {
     }
   }
 
-  // 1. Tur üçün avtobus oturacaq matrisinin alınması
-  async getSeatMatrix(tourId) {
-    const tour = await prisma.tour.findUnique({
-      where: { id: tourId },
+  // 1. Tur üçün avtobus oturacaq matrisinin alınması (raw userId/IP heç vaxt ifşa olunmur)
+  async getSeatMatrix(tourId, currentUserId = null) {
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null },
       include: { bookings: { where: { status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null } } }
     });
 
@@ -54,7 +59,6 @@ class SeatService {
 
     const totalSeats = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
 
-    // Satılmış / Bron edilmiş oturacaqlar
     const bookedSeats = new Set();
     tour.bookings.forEach((b) => {
       if (b.busSeatNumber) {
@@ -73,6 +77,7 @@ class SeatService {
       const lock = this.seatLocks.get(lockKey);
 
       let status = 'AVAILABLE';
+      let isMine = false;
       let lockedBy = null;
       let isVendorHold = false;
       let holdReason = null;
@@ -81,11 +86,12 @@ class SeatService {
         status = 'BOOKED';
       } else if (lock && lock.expiresAt > now) {
         status = 'LOCKED';
-        lockedBy = lock.userId;
+        isMine = Boolean(currentUserId && lock.userId === currentUserId);
         isVendorHold = !!lock.isVendorHold;
+        lockedBy = isMine ? 'ME' : (isVendorHold ? 'VENDOR' : 'OTHER');
         holdReason = lock.reason || null;
       } else if (lock && lock.expiresAt <= now) {
-        this.seatLocks.delete(lockKey); // Müddəti bitmiş kilidi dərhal silirik
+        this.seatLocks.delete(lockKey);
       }
 
       matrix.push({
@@ -93,6 +99,7 @@ class SeatService {
         row: Math.ceil(i / 4),
         column: ((i - 1) % 4) + 1,
         status,
+        isMine,
         lockedBy,
         isVendorHold,
         holdReason
@@ -115,19 +122,19 @@ class SeatService {
 
   /**
    * 2. Qrup / Toplu Oturacaqların Atomik Kilidlənməsi (Batch Atomic Locking)
-   * Bütün seçilmiş yerlər ya tam kilidlənir, ya da biri belə məşğuldursa heç biri kilidlənmir.
+   * durationSeconds: minimum 60s, maksimum 600s (default 600s = 10 dəqiqə)
    */
-  async lockSeats(tourId, seatNumbers, userId, durationSeconds = 300) {
+  async lockSeats(tourId, seatNumbers, userId, durationSeconds = 600) {
     if (!Array.isArray(seatNumbers) || seatNumbers.length === 0) {
       throw ApiError.badRequest('Oturacaq nömrələri massiv şəklində daxil edilməlidir.');
     }
 
+    const safeDuration = clampDuration(durationSeconds, 600);
     const parsedSeats = seatNumbers.map((s) => parseInt(s, 10)).filter((n) => !isNaN(n) && n > 0);
     if (parsedSeats.length === 0) {
       throw ApiError.badRequest('Etibarlı oturacaq nömrəsi tapılmadı.');
     }
 
-    // 1. Öncə Verilənlər Bazasında artıq bron olunmuş yerləri yoxlayırıq
     const existingBookings = await prisma.booking.findMany({
       where: {
         tourId,
@@ -168,38 +175,34 @@ class SeatService {
       throw ApiError.conflict(`Seçilmiş oturacaqlardan bəziləri artıq məşğuldur: ${conflictNums}`);
     }
 
-    // 2. Atomik kilidləmə: Bütün yerləri eyni vaxtda qeydə alırıq
-    const expiresAt = new Date(now + durationSeconds * 1000);
-    const lockedRecords = [];
+    const expiresAt = new Date(now + safeDuration * 1000);
 
     for (const seatNum of parsedSeats) {
       const lockKey = `${tourId}:${seatNum}`;
       this.seatLocks.set(lockKey, { userId, expiresAt: expiresAt.getTime() });
-      lockedRecords.push({ seatNumber: seatNum, status: 'LOCKED', userId, expiresAt });
     }
 
-    // 3. WebSocket vasitəsilə otaq iştirakçılarına anlıq elan edirik
-    notificationsService.broadcastSeatLocked(tourId, parsedSeats, userId, expiresAt);
+    notificationsService.broadcastSeatLocked(tourId, parsedSeats, 'LOCKED', expiresAt);
 
     return {
       tourId,
       seatNumbers: parsedSeats,
       status: 'LOCKED',
-      userId,
+      isMine: true,
       expiresAt,
-      lockTimeRemaining: durationSeconds
+      lockTimeRemaining: safeDuration
     };
   }
 
-  // Tək oturacaq üçün geriyə uyğunluq (Backward compatible)
-  async lockSeat(tourId, seatNumber, userId, durationSeconds = 300) {
+  async lockSeat(tourId, seatNumber, userId, durationSeconds = 600) {
     const res = await this.lockSeats(tourId, [seatNumber], userId, durationSeconds);
     return {
       tourId,
       seatNumber: res.seatNumbers[0],
       status: 'LOCKED',
-      userId,
-      expiresAt: res.expiresAt
+      isMine: true,
+      expiresAt: res.expiresAt,
+      lockTimeRemaining: res.lockTimeRemaining
     };
   }
 
@@ -218,8 +221,7 @@ class SeatService {
       const lockKey = `${tourId}:${seatNum}`;
       const lock = this.seatLocks.get(lockKey);
 
-      // Yalnız öz kilidlədiyi və ya müddəti bitmiş kilidi aça bilər
-      if (lock && (lock.userId === userId || lock.expiresAt <= Date.now() || !userId)) {
+      if (lock && !lock.isVendorHold && (lock.userId === userId || lock.expiresAt <= Date.now())) {
         this.seatLocks.delete(lockKey);
         released.push(seatNum);
       }
@@ -236,7 +238,6 @@ class SeatService {
     };
   }
 
-  // Tək oturacaq üçün geriyə uyğunluq
   async releaseSeat(tourId, seatNumber, userId) {
     const res = await this.releaseSeats(tourId, [seatNumber], userId);
     return {
@@ -248,15 +249,15 @@ class SeatService {
 
   /**
    * 4. Kilid Müddətini Uzatma (Heartbeat / Extend Lock)
-   * Müştəri sifariş formasını doldurarkən taymeri yeniləmək üçün
    */
-  async extendSeatLock(tourId, seatNumbers, userId, extensionSeconds = 300) {
+  async extendSeatLock(tourId, seatNumbers, userId, extensionSeconds = 600) {
+    const safeExtension = clampDuration(extensionSeconds, 600);
     const parsedSeats = (Array.isArray(seatNumbers) ? seatNumbers : [seatNumbers])
       .map((s) => parseInt(s, 10))
       .filter((n) => !isNaN(n) && n > 0);
 
     const now = Date.now();
-    const newExpiresAt = new Date(now + extensionSeconds * 1000);
+    const newExpiresAt = new Date(now + safeExtension * 1000);
     const extendedSeats = [];
 
     for (const seatNum of parsedSeats) {
@@ -269,21 +270,35 @@ class SeatService {
     }
 
     if (extendedSeats.length > 0) {
-      notificationsService.broadcastSeatLocked(tourId, extendedSeats, userId, newExpiresAt);
+      notificationsService.broadcastSeatLocked(tourId, extendedSeats, 'LOCKED', newExpiresAt);
     }
 
     return {
       tourId,
       extendedSeats,
       expiresAt: newExpiresAt,
+      lockTimeRemaining: safeExtension,
       status: extendedSeats.length > 0 ? 'EXTENDED' : 'NOT_FOUND'
     };
   }
 
   /**
-   * 5. Vendor Xidməti Yer Kilidləmə / Açma (Service / VIP Hold Toggle)
+   * 5. Vendor Xidməti Yer Kilidləmə / Açma (Strict tour.companyId ownership verification)
    */
   async toggleVendorSeatLock(tourId, seatNumber, reason = 'Xidməti Yer', user = {}) {
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null },
+      select: { id: true, companyId: true }
+    });
+
+    if (!tour) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+
+    if (user?.role !== 'SuperAdmin' && (!user?.companyId || tour.companyId !== user.companyId)) {
+      throw ApiError.forbidden('Bu turun oturacaqlarını kilidləmək üçün icazəniz yoxdur.');
+    }
+
     const parsedSeat = parseInt(seatNumber, 10);
     if (isNaN(parsedSeat) || parsedSeat <= 0) {
       throw ApiError.badRequest('Etibarlı oturacaq nömrəsi daxil edilməlidir.');
@@ -293,7 +308,6 @@ class SeatService {
     const lock = this.seatLocks.get(lockKey);
     const now = Date.now();
 
-    // Əgər artıq vendor tərəfindən kilidlənibsə, kilidi açırıq (Release)
     if (lock && lock.expiresAt > now && lock.isVendorHold) {
       this.seatLocks.delete(lockKey);
       notificationsService.broadcastSeatReleased(tourId, [parsedSeat]);
@@ -306,7 +320,6 @@ class SeatService {
       };
     }
 
-    // Əgər yer bazada artıq satılıbsa (Booked), kilidləmək olmaz
     const existingBookings = await prisma.booking.findMany({
       where: {
         tourId,
@@ -325,7 +338,6 @@ class SeatService {
       throw ApiError.conflict(`#${parsedSeat} nömrəli yer artıq sərnişin tərəfindən bron edilib, xidməti kilidləmə mümkün deyil.`);
     }
 
-    // Xidməti kilidləmə (məs. 30 günlük vendor bloklaması)
     const expiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000);
     this.seatLocks.set(lockKey, {
       userId: user.id || 'vendor',
@@ -334,7 +346,7 @@ class SeatService {
       reason
     });
 
-    notificationsService.broadcastSeatLocked(tourId, [parsedSeat], user.id || 'vendor', expiresAt);
+    notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt);
     return {
       tourId,
       seatNumber: parsedSeat,

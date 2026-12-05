@@ -2,42 +2,43 @@ import express from 'express';
 import { financeController } from './finance.controller.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
 import { roleMiddleware } from '../../middlewares/role.middleware.js';
-import { ROLES } from '../../config/constants.js';
-
 import { requireAgencyRole } from '../../middlewares/agency-role.middleware.js';
+import { ROLES } from '../../config/constants.js';
 
 const router = express.Router();
 
-// Bütün maliyyə marşrutları üçün auth vacibdir
+// Bütün maliyyə marşrutları üçün autentifikasiya məcburidir
 router.use(authMiddleware());
 
-// Balans məlumatları və çıxarış tələbləri (Vendor üçün)
-router.get('/balance', roleMiddleware(ROLES.VENDOR), financeController.getBalances);
-router.post('/payout', roleMiddleware(ROLES.VENDOR), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
+// Balans məlumatları və çıxarış tələbləri (Vendor & SuperAdmin)
+router.get('/balance', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getBalances);
+router.post('/payout', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
 
 // Vendor Paneli üçün spesifik marşrutlar
-router.get('/vendor/overview', financeController.getVendorOverview);
-router.get('/vendor/transactions', financeController.getVendorTransactions);
-router.get('/vendor/payouts', financeController.getVendorPayouts);
-router.post('/vendor/payout-request', requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
-router.post('/vendor/payouts/:payoutId/cancel', requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.cancelPayout);
-router.get('/vendor/escrow-details', financeController.getVendorEscrowDetails);
-router.put('/vendor/bank-details', requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.updateBankDetails);
-router.get('/vendor/export', financeController.exportTransactions);
+router.get('/vendor/overview', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorOverview);
+router.get('/vendor/transactions', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorTransactions);
+router.get('/vendor/payouts', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorPayouts);
+router.post('/vendor/payout-request', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
+router.post('/vendor/payouts/:payoutId/cancel', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.cancelPayout);
+router.get('/vendor/escrow-details', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorEscrowDetails);
+router.put('/vendor/bank-details', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.updateBankDetails);
+router.get('/vendor/export', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.exportTransactions);
 
-// Tranzaksiyalar və Excel ixracı (Vendor və Admin)
-router.get('/transactions', financeController.getTransactions);
-router.get('/transactions/export', financeController.exportTransactions);
+// Tranzaksiyalar və Excel ixracı (Vendor və SuperAdmin)
+router.get('/transactions', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getTransactions);
+router.get('/transactions/export', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.exportTransactions);
 
-// Payout sorğularının siyahısı və təsdiq/rədd edilməsi (SuperAdmin üçün)
+// SuperAdmin Platforma Maliyyə, Baş Kitab (Ledger) və Payout marşrutları
+router.get('/stats', roleMiddleware(ROLES.SUPERADMIN), financeController.getPlatformStats);
+router.get('/ledger', roleMiddleware(ROLES.SUPERADMIN), financeController.getLedger);
+router.get('/ledger/audit', roleMiddleware(ROLES.SUPERADMIN), financeController.getLedgerAudit);
 router.get('/payouts', roleMiddleware(ROLES.SUPERADMIN), financeController.getAllPayouts);
 router.patch('/payouts/:payoutId', roleMiddleware(ROLES.SUPERADMIN), financeController.processPayout);
+router.post('/payouts/:id/approve', roleMiddleware(ROLES.SUPERADMIN), financeController.approvePayout);
+router.post('/payouts/:id/reject', roleMiddleware(ROLES.SUPERADMIN), financeController.rejectPayout);
 
-// Azərbaycan e-Qaimə XML və Rəsmi Kommersiya Fakturası
+// Azərbaycan e-Qaimə XML və Rəsmi Kommersiya Fakturası (controller səviyyəsində mülkiyyət yoxlamalı)
 router.get('/invoices/:bookingId/eqaime', financeController.getEQaimeXML);
 router.get('/invoices/:bookingId/pdf', financeController.getInvoicePDF);
-
-// İkiqat Yazılışlı Maliyyə Baş Kitabı (Ledger) Auditi
-router.get('/ledger/audit', financeController.getLedgerAudit);
 
 export default router;

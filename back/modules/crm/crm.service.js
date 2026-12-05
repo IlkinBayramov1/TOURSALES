@@ -48,8 +48,9 @@ class CrmService {
 
     const abandonedBookings = await prisma.booking.findMany({
       where: {
-        paymentStatus: 'UNPAID',
+        paymentStatus: 'PENDING',
         status: 'PENDING',
+        deletedAt: null,
         createdAt: { lte: halfHourAgo }
       },
       include: { tour: true }
@@ -58,8 +59,8 @@ class CrmService {
     const remindersSent = [];
 
     for (const b of abandonedBookings) {
-      console.log(`[Cart Recovery Automated Alert] Email/WhatsApp sent to: ${b.contactEmail}. Title: Biletinizi tamamlamağı unutmayın! Tour: ${b.tour.title}`);
-      remindersSent.push({ bookingId: b.id, email: b.contactEmail, tour: b.tour.title });
+      const tourTitle = b.tour?.title || 'Tur';
+      remindersSent.push({ bookingId: b.id, email: b.contactEmail, tour: tourTitle });
     }
 
     return { processedCount: abandonedBookings.length, remindersSent };

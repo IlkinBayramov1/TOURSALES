@@ -166,25 +166,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             title={soundEnabled ? 'Səsi söndür' : 'Səsi aç'}
           >
             {soundEnabled ? (
-              <span className="flex items-center gap-1 text-emerald-600 text-xs font-semibold">
-                <Volume2 size={15} />
+              <span className="vsq-sound-pill vsq-sound-on">
+                <Volume2 size={15} strokeWidth={1.75} />
                 <span>Səs Açıq</span>
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-gray-400 text-xs font-semibold">
-                <VolumeX size={15} />
+              <span className="vsq-sound-pill vsq-sound-off">
+                <VolumeX size={15} strokeWidth={1.75} />
                 <span>Səssiz</span>
               </span>
             )}
           </button>
         </div>
 
-        {/* Visual Camera Scan Target Frame */}
+        {/* Clean Honest Manual Verification Frame */}
         <div className="vendor-scanner-camera-frame">
-          <div className="vendor-scanner-laser" />
-          <QrCode size={120} className="vendor-scanner-qr-backdrop" />
+          <QrCode size={72} strokeWidth={1.5} className="vendor-scanner-qr-backdrop" />
           <span className="vendor-scanner-hint">
-            Kamera və ya ştrix-kod oxuyucunu sərnişinin QR koduna yaxınlaşdırın
+            Ştrix-kod oxuyucu cihazla oxudun və ya bilet kodunu aşağıdakı xanaya daxil edin.
+            Mobil kamera skaneri üçün Bələdçi Portalından istifadə edin.
           </span>
         </div>
 

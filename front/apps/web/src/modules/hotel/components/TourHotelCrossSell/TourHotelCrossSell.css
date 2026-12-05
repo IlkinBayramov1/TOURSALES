@@ -1,14 +1,14 @@
 /* ==========================================================================
-   2026 SAAS MARKETPLACE - TOUR HOTEL CROSS SELL COMPONENT STYLES
+   TOURSALES CORPORATE - TOUR HOTEL CROSS SELL COMPONENT STYLES
    ========================================================================== */
 
 .tour-hotel-cross-sell-section {
   margin-top: 36px;
-  background: linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 100%);
-  border: 1px solid #bae6fd;
-  border-radius: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--primary-200);
+  border-radius: var(--radius-xl);
   padding: 28px;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-sm);
 }
 
 .tour-cross-sell-header {
@@ -29,63 +29,67 @@
 .tour-cross-sell-icon {
   width: 44px;
   height: 44px;
-  background: #ffffff;
-  border-radius: 12px;
+  background: var(--primary-50);
+  border: 1px solid var(--primary-200);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #0284c7;
-  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.15);
+  color: var(--brand-primary);
+  flex-shrink: 0;
 }
 
 .tour-cross-sell-title {
+  font-family: var(--font-heading);
   font-size: 1.25rem;
   font-weight: 800;
-  color: #0f172a;
+  color: var(--text-primary);
+  margin: 0 0 2px;
 }
 
 .tour-cross-sell-subtitle {
-  font-size: 0.85rem;
-  color: #475569;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  margin: 0;
 }
 
 .tour-cross-sell-badge {
-  background: #22c55e;
-  color: #ffffff;
+  background: var(--navy-900);
+  color: var(--text-inverse);
   font-size: 0.75rem;
-  font-weight: 800;
+  font-weight: 700;
   padding: 6px 12px;
-  border-radius: 20px;
+  border-radius: var(--radius-full);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .tour-cross-sell-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 20px;
 }
 
 .tour-cross-sell-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: all 0.2s ease;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
 }
 
 .tour-cross-sell-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.06);
-  border-color: #38bdf8;
+  box-shadow: var(--shadow-md);
+  border-color: var(--brand-primary);
 }
 
 .tour-cross-sell-img-wrap {
-  height: 140px;
+  height: 150px;
   position: relative;
-  background: #f1f5f9;
+  background: var(--bg-surface-subtle);
 }
 
 .tour-cross-sell-img {
@@ -101,19 +105,38 @@
   flex: 1;
 }
 
+.tour-cross-sell-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.tour-cross-sell-star {
+  fill: var(--accent-gold-500);
+  color: var(--accent-gold-500);
+}
+
+.tour-cross-sell-discount-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+  margin-left: 6px;
+}
+
 .tour-cross-sell-hotel-name {
   font-size: 1.05rem;
   font-weight: 800;
-  color: #0f172a;
-  margin-bottom: 6px;
+  color: var(--text-primary);
+  margin: 0 0 6px;
 }
 
 .tour-cross-sell-location {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.8rem;
-  color: #64748b;
+  font-size: 0.82rem;
+  color: var(--text-muted);
   margin-bottom: 12px;
 }
 
@@ -122,8 +145,9 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   padding-top: 12px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .tour-cross-sell-prices {
@@ -132,31 +156,47 @@
 }
 
 .tour-cross-sell-old-price {
-  font-size: 0.75rem;
-  color: #94a3b8;
+  font-size: 0.76rem;
+  color: var(--text-muted);
   text-decoration: line-through;
 }
 
 .tour-cross-sell-new-price {
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   font-weight: 800;
-  color: #15803d;
+  color: var(--navy-900);
 }
 
 .tour-cross-sell-add-btn {
-  background: #0284c7;
-  color: #ffffff;
+  background: var(--brand-primary);
+  color: var(--text-inverse);
   padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 0.85rem;
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
   font-weight: 700;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background 0.2s ease;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast);
 }
 
 .tour-cross-sell-add-btn:hover {
-  background: #0369a1;
+  background: var(--brand-primary-hover);
+}
+
+@media (max-width: 640px) {
+  .tour-hotel-cross-sell-section {
+    padding: 20px 16px;
+  }
+
+  .tour-cross-sell-pricing-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tour-cross-sell-add-btn {
+    justify-content: center;
+  }
 }

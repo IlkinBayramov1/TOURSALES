@@ -3,7 +3,7 @@ import { Star } from 'lucide-react';
 import './StarRating.css';
 
 export interface StarRatingProps {
-  rating: number; // 0 to 5
+  rating: number;
   maxStars?: number;
   size?: number;
   interactive?: boolean;
@@ -40,6 +40,7 @@ export const StarRating: React.FC<StarRatingProps> = ({
             >
               <Star
                 size={size}
+                strokeWidth={1.75}
                 className={`ui-star-icon ${isFilled ? 'ui-star-filled' : isHalf ? 'ui-star-half' : 'ui-star-empty'}`}
               />
             </button>

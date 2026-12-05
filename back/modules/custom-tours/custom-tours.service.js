@@ -1,7 +1,10 @@
 import prisma from '../../config/db.js';
+import env from '../../config/env.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+import { generateUniqueId } from '../../utils/id-generator.js';
 import { notificationsService } from '../notifications/notifications.service.js';
 
-// Attraction pricing catalog in AZN per person (or per group where noted)
 const ATTRACTION_PRICES = {
   'Tufandağ Kanat': 22,
   'Şahdağ Roller Coaster': 25,
@@ -13,6 +16,35 @@ const ATTRACTION_PRICES = {
   'Qobustan Qoruğu': 10,
   'Lənkəran Çay Plantasiyası': 12,
   'Şuşa Cıdır Düzü Ekskursiyası': 25,
+};
+
+const SAFE_COMPANY_SELECT = {
+  id: true,
+  name: true,
+  logoUrl: true,
+  rating: true,
+  phoneNumber: true,
+};
+
+const safeJsonArray = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const formatBudgetFields = (r) => {
+  const budgetMin = r.budgetMin !== null && r.budgetMin !== undefined ? Number(r.budgetMin) : null;
+  const budgetMax = r.budgetMax !== null && r.budgetMax !== undefined ? Number(r.budgetMax) : null;
+  return {
+    budgetMin,
+    budgetMax,
+    budget: budgetMax ?? budgetMin ?? null,
+  };
 };
 
 export const customToursService = {
@@ -31,7 +63,7 @@ export const customToursService = {
       guideRequired = false,
       guideLanguage = 'AZ',
       attractions = [],
-    } = payload;
+    } = payload || {};
 
     const start = startDate ? new Date(startDate) : new Date();
     const end = endDate ? new Date(endDate) : new Date(start.getTime() + 24 * 60 * 60 * 1000);
@@ -41,7 +73,6 @@ export const customToursService = {
     const totalPassengers = Math.max(1, Number(adultsCount) + Number(childrenCount));
     const roomsCount = Math.max(1, Math.ceil((Number(adultsCount) + Math.ceil(Number(childrenCount) / 2)) / 2));
 
-    // 1. Vehicle Daily Rate
     let vehicleDaily = 150;
     switch (vehicleType) {
       case 'SEDAN_4':
@@ -64,8 +95,7 @@ export const customToursService = {
     }
     const vehicleCost = vehicleDaily * durationDays;
 
-    // 2. Hotel Cost
-    let roomNightRate = 130;
+    let roomNightRate = 135;
     switch (hotelPreference) {
       case 'NONE':
         roomNightRate = 0;
@@ -90,12 +120,11 @@ export const customToursService = {
     }
     const hotelCost = roomNightRate * roomsCount * nights;
 
-    // 3. Meal Plan Cost
     let mealCostPerPersonPerDay = 0;
     switch (mealPreference) {
       case 'NONE':
       case 'BREAKFAST_ONLY':
-        mealCostPerPersonPerDay = 0; // Included in hotel
+        mealCostPerPersonPerDay = 0;
         break;
       case 'HALF_BOARD':
         mealCostPerPersonPerDay = 25;
@@ -111,7 +140,6 @@ export const customToursService = {
     }
     const mealCost = mealCostPerPersonPerDay * totalPassengers * durationDays;
 
-    // 4. Guide Cost
     let guideCost = 0;
     if (guideRequired) {
       const isForeignLang = ['EN', 'RU', 'AR', 'TR'].includes(guideLanguage);
@@ -119,20 +147,13 @@ export const customToursService = {
       guideCost = guideDaily * durationDays;
     }
 
-    // 5. Attractions Cost
     let attractionsCost = 0;
-    const attractionList = Array.isArray(attractions)
-      ? attractions
-      : typeof attractions === 'string'
-      ? JSON.parse(attractions || '[]')
-      : [];
-
+    const attractionList = safeJsonArray(attractions);
     for (const attr of attractionList) {
       const unitPrice = ATTRACTION_PRICES[attr] || 15;
       attractionsCost += unitPrice * totalPassengers;
     }
 
-    // Subtotal and ranges
     const subtotal = vehicleCost + hotelCost + mealCost + guideCost + attractionsCost;
     const minEstimated = Math.round(subtotal * 0.9);
     const maxEstimated = Math.round(subtotal * 1.15);
@@ -177,41 +198,52 @@ export const customToursService = {
       budgetMax,
       specialNotes,
       expiresHours = 48,
-    } = payload;
+    } = payload || {};
+
+    if (!startDate || !endDate) {
+      throw ApiError.badRequest('Başlanğıc və bitiş tarixləri daxil edilməlidir.');
+    }
 
     const start = new Date(startDate);
     const end = new Date(endDate);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) {
+      throw ApiError.badRequest('Keçərli tarix aralığı daxil edin.');
+    }
+
     const diffMs = Math.max(0, end.getTime() - start.getTime());
     const durationDays = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-    const totalPassengers = Number(adultsCount) + Number(childrenCount);
+    const adults = Math.max(1, Number(adultsCount) || 1);
+    const children = Math.max(0, Number(childrenCount) || 0);
+    const totalPassengers = adults + children;
 
-    const randomSix = Math.floor(100000 + Math.random() * 900000);
-    const requestNumber = `CTR-${randomSix}`;
-    const expiresAt = new Date(Date.now() + Number(expiresHours) * 60 * 60 * 1000);
+    const requestId = await generateUniqueId('CTR', 'customTourRequest');
+    const expiresAt = new Date(Date.now() + Math.max(1, Number(expiresHours) || 48) * 60 * 60 * 1000);
+    const destArray = Array.isArray(destinations) ? destinations : safeJsonArray(destinations);
+    const attrArray = Array.isArray(attractions) ? attractions : safeJsonArray(attractions);
 
     const record = await prisma.customTourRequest.create({
       data: {
-        id: `CTR-${randomSix}`,
-        requestNumber,
+        id: requestId,
+        requestNumber: requestId,
         userId,
         type,
-        title: title || `${destinations[0] || 'Azərbaycan'} Fərdi Tur`,
-        destinations: JSON.stringify(destinations),
+        title: title?.trim() || `${destArray[0] || 'Azərbaycan'} Fərdi Tur`,
+        destinations: JSON.stringify(destArray),
         startDate: start,
         endDate: end,
         durationDays,
-        adultsCount: Number(adultsCount),
-        childrenCount: Number(childrenCount),
+        adultsCount: adults,
+        childrenCount: children,
         totalPassengers,
         vehicleType,
         hotelPreference,
         mealPreference,
         guideRequired: Boolean(guideRequired),
         guideLanguage,
-        attractions: JSON.stringify(attractions),
-        budgetMin: budgetMin ? Number(budgetMin) : null,
-        budgetMax: budgetMax ? Number(budgetMax) : null,
-        specialNotes,
+        attractions: JSON.stringify(attrArray),
+        budgetMin: budgetMin !== undefined && budgetMin !== null && budgetMin !== '' ? Number(budgetMin) : null,
+        budgetMax: budgetMax !== undefined && budgetMax !== null && budgetMax !== '' ? Number(budgetMax) : null,
+        specialNotes: specialNotes || null,
         status: 'OPEN_FOR_BIDS',
         expiresAt,
       },
@@ -222,18 +254,18 @@ export const customToursService = {
       },
     });
 
-    console.log(
-      `[Notification Simulator] Tərəfdaş agentliklərə yeni fərdi tur elanı göndərildi: ${requestNumber} - "${record.title}"`
-    );
-
-    // Real-vaxt WebSocket vasitəsilə bütün tərəfdaşlara elan yayımlanır
     try {
       notificationsService.broadcastTenderNewRequest(record);
     } catch (e) {
       console.warn('Tender WebSocket emit warning:', e.message);
     }
 
-    return record;
+    return {
+      ...record,
+      ...formatBudgetFields(record),
+      destinations: destArray,
+      attractions: attrArray,
+    };
   },
 
   /**
@@ -245,9 +277,7 @@ export const customToursService = {
       include: {
         bids: {
           include: {
-            company: {
-              select: { id: true, name: true, logoUrl: true, rating: true, phoneNumber: true },
-            },
+            company: { select: SAFE_COMPANY_SELECT },
           },
           orderBy: { createdAt: 'desc' },
         },
@@ -258,15 +288,23 @@ export const customToursService = {
 
     return requests.map((r) => ({
       ...r,
-      destinations: JSON.parse(r.destinations || '[]'),
-      attractions: JSON.parse(r.attractions || '[]'),
+      ...formatBudgetFields(r),
+      destinations: safeJsonArray(r.destinations),
+      attractions: safeJsonArray(r.attractions),
+      bids: r.bids.map((b) => ({
+        ...b,
+        offeredPrice: Number(b.offeredPrice),
+        pricePerPerson: Number(b.pricePerPerson),
+        includedServices: safeJsonArray(b.includedServices),
+        excludedServices: safeJsonArray(b.excludedServices),
+      })),
     }));
   },
 
   /**
-   * Get single request details
+   * Get single request details (strict ownership & vendor isolation)
    */
-  getRequestDetails: async (requestId, currentUserId = null) => {
+  getRequestDetails: async (requestId, currentUser) => {
     const request = await prisma.customTourRequest.findUnique({
       where: { id: requestId },
       include: {
@@ -275,9 +313,7 @@ export const customToursService = {
         },
         bids: {
           include: {
-            company: {
-              select: { id: true, name: true, logoUrl: true, rating: true, phoneNumber: true },
-            },
+            company: { select: SAFE_COMPANY_SELECT },
           },
           orderBy: { offeredPrice: 'asc' },
         },
@@ -287,14 +323,39 @@ export const customToursService = {
 
     if (!request) return null;
 
+    const isSuperAdmin = currentUser?.role === ROLES.SUPERADMIN;
+    const isOwner = currentUser?.id && request.userId === currentUser.id;
+    const isVendor = currentUser?.role === ROLES.VENDOR && Boolean(currentUser?.companyId);
+
+    if (!isSuperAdmin && !isOwner) {
+      if (!isVendor) {
+        throw ApiError.forbidden('Bu fərdi tur sorğusuna baxmaq üçün icazəniz yoxdur.');
+      }
+
+      const vendorHasBid = request.bids.some((b) => b.companyId === currentUser.companyId);
+      const isOpenTender = request.status === 'OPEN_FOR_BIDS' || request.status === 'BIDS_REVIEW';
+      if (!isOpenTender && !vendorHasBid) {
+        throw ApiError.forbidden('Bu tender sorğusuna giriş icazəniz yoxdur.');
+      }
+    }
+
+    // Vendor digər agentliklərin təkliflərini görməməlidir (yalnız öz şirkətinin təkliflərini görür)
+    const visibleBids =
+      isSuperAdmin || isOwner
+        ? request.bids
+        : request.bids.filter((b) => b.companyId === currentUser.companyId);
+
     return {
       ...request,
-      destinations: JSON.parse(request.destinations || '[]'),
-      attractions: JSON.parse(request.attractions || '[]'),
-      bids: request.bids.map((b) => ({
+      ...formatBudgetFields(request),
+      destinations: safeJsonArray(request.destinations),
+      attractions: safeJsonArray(request.attractions),
+      bids: visibleBids.map((b) => ({
         ...b,
-        includedServices: JSON.parse(b.includedServices || '[]'),
-        excludedServices: JSON.parse(b.excludedServices || '[]'),
+        offeredPrice: Number(b.offeredPrice),
+        pricePerPerson: Number(b.pricePerPerson),
+        includedServices: safeJsonArray(b.includedServices),
+        excludedServices: safeJsonArray(b.excludedServices),
       })),
     };
   },
@@ -302,20 +363,24 @@ export const customToursService = {
   /**
    * Customer: Cancel request
    */
-  cancelRequest: async (requestId, userId) => {
+  cancelRequest: async (requestId, currentUser) => {
     const existing = await prisma.customTourRequest.findUnique({
       where: { id: requestId },
     });
 
-    if (!existing || existing.userId !== userId) {
-      throw new Error('Sorğu tapılmadı və ya sizə aid deyil.');
+    if (!existing) {
+      throw ApiError.notFound('Sorğu tapılmadı.');
+    }
+
+    if (currentUser.role !== ROLES.SUPERADMIN && existing.userId !== currentUser.id) {
+      throw ApiError.forbidden('Bu sorğunu ləğv etməyə icazəniz yoxdur.');
     }
 
     if (existing.status === 'PAID_CONFIRMED' || existing.status === 'COMPLETED') {
-      throw new Error('Artıq təsdiqlənmiş və ödənilmiş sorğu ləğv edilə bilməz.');
+      throw ApiError.badRequest('Artıq təsdiqlənmiş və ödənilmiş sorğu ləğv edilə bilməz.');
     }
 
-    return await prisma.customTourRequest.update({
+    return prisma.customTourRequest.update({
       where: { id: requestId },
       data: { status: 'CANCELLED' },
     });
@@ -352,10 +417,9 @@ export const customToursService = {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Client-side or array filter for destination in JSON text or title
     let filtered = requests;
-    if (destination && destination.trim()) {
-      const q = destination.toLowerCase();
+    if (destination && String(destination).trim()) {
+      const q = String(destination).trim().toLowerCase();
       filtered = requests.filter((r) => {
         const destStr = typeof r.destinations === 'string' ? r.destinations : JSON.stringify(r.destinations || []);
         const titleStr = r.title || '';
@@ -365,14 +429,17 @@ export const customToursService = {
 
     return filtered.map((r) => ({
       ...r,
-      budget: Number(r.budget),
-      destinations: typeof r.destinations === 'string' ? JSON.parse(r.destinations || '[]') : (r.destinations || []),
-      attractions: typeof r.attractions === 'string' ? JSON.parse(r.attractions || '[]') : (r.attractions || []),
+      ...formatBudgetFields(r),
+      destinations: safeJsonArray(r.destinations),
+      attractions: safeJsonArray(r.attractions),
       hasMyBid: Boolean(r.bids && r.bids.length > 0),
-      myBid: r.bids && r.bids.length > 0 ? {
-        ...r.bids[0],
-        offeredPrice: Number(r.bids[0].offeredPrice)
-      } : null,
+      myBid:
+        r.bids && r.bids.length > 0
+          ? {
+              ...r.bids[0],
+              offeredPrice: Number(r.bids[0].offeredPrice),
+            }
+          : null,
     }));
   },
 
@@ -381,7 +448,7 @@ export const customToursService = {
    */
   getVendorTenderStats: async (companyId) => {
     const totalOpenTenders = await prisma.customTourRequest.count({
-      where: { status: { in: ['OPEN_FOR_BIDS', 'BIDS_REVIEW'] } }
+      where: { status: { in: ['OPEN_FOR_BIDS', 'BIDS_REVIEW'] } },
     });
 
     let mySubmittedBids = 0;
@@ -393,11 +460,11 @@ export const customToursService = {
     if (companyId) {
       const bids = await prisma.customTourBid.findMany({
         where: { companyId },
-        select: { status: true, offeredPrice: true, request: { select: { status: true } } }
+        select: { status: true, offeredPrice: true, request: { select: { status: true } } },
       });
 
       mySubmittedBids = bids.length;
-      bids.forEach(b => {
+      bids.forEach((b) => {
         if (b.status === 'ACCEPTED' || b.request?.status === 'PAID_CONFIRMED' || b.request?.status === 'ACCEPTED') {
           myWonBids++;
           totalWonAmount += Number(b.offeredPrice) || 0;
@@ -415,7 +482,7 @@ export const customToursService = {
       myWonBids,
       myPendingBids,
       myRejectedBids,
-      totalWonAmount
+      totalWonAmount: Number(totalWonAmount.toFixed(2)),
     };
   },
 
@@ -425,19 +492,19 @@ export const customToursService = {
   updateBid: async (companyId, bidId, payload) => {
     const bid = await prisma.customTourBid.findUnique({
       where: { id: bidId },
-      include: { request: true }
+      include: { request: true },
     });
 
     if (!bid) {
-      throw new Error('Təklif tapılmadı.');
+      throw ApiError.notFound('Təklif tapılmadı.');
     }
 
     if (bid.companyId !== companyId) {
-      throw new Error('Bu təklifi redaktə etməyə icazəniz yoxdur.');
+      throw ApiError.forbidden('Bu təklifi redaktə etməyə icazəniz yoxdur.');
     }
 
     if (bid.status !== 'PENDING') {
-      throw new Error('Yalnız müştəri baxışında olan (gözləmədəki) təkliflər redaktə edilə bilər.');
+      throw ApiError.badRequest('Yalnız müştəri baxışında olan (gözləmədəki) təkliflər redaktə edilə bilər.');
     }
 
     const {
@@ -448,12 +515,15 @@ export const customToursService = {
       vehicleDetails,
       hotelDetails,
       vendorNotes,
-      validDays
-    } = payload;
+      validDays,
+    } = payload || {};
 
     const dataToUpdate = {};
     if (offeredPrice !== undefined) {
       const p = Number(offeredPrice);
+      if (!Number.isFinite(p) || p <= 0) {
+        throw ApiError.badRequest('Təklif qiyməti 0-dan böyük rəqəm olmalıdır.');
+      }
       dataToUpdate.offeredPrice = p;
       dataToUpdate.pricePerPerson = bid.request?.totalPassengers > 0 ? p / bid.request.totalPassengers : p;
     }
@@ -464,23 +534,23 @@ export const customToursService = {
     if (hotelDetails !== undefined) dataToUpdate.hotelDetails = hotelDetails;
     if (vendorNotes !== undefined) dataToUpdate.vendorNotes = vendorNotes;
     if (validDays !== undefined) {
-      dataToUpdate.validUntil = new Date(Date.now() + Number(validDays) * 24 * 60 * 60 * 1000);
+      dataToUpdate.validUntil = new Date(Date.now() + Math.max(1, Number(validDays) || 3) * 24 * 60 * 60 * 1000);
     }
 
     const updated = await prisma.customTourBid.update({
       where: { id: bidId },
       data: dataToUpdate,
       include: {
-        company: { select: { id: true, name: true, logoUrl: true, rating: true, phoneNumber: true } }
-      }
+        company: { select: SAFE_COMPANY_SELECT },
+      },
     });
 
     return {
       ...updated,
       offeredPrice: Number(updated.offeredPrice),
       pricePerPerson: Number(updated.pricePerPerson),
-      includedServices: JSON.parse(updated.includedServices || '[]'),
-      excludedServices: JSON.parse(updated.excludedServices || '[]'),
+      includedServices: safeJsonArray(updated.includedServices),
+      excludedServices: safeJsonArray(updated.excludedServices),
     };
   },
 
@@ -489,29 +559,28 @@ export const customToursService = {
    */
   withdrawBid: async (companyId, bidId) => {
     const bid = await prisma.customTourBid.findUnique({
-      where: { id: bidId }
+      where: { id: bidId },
     });
 
     if (!bid) {
-      throw new Error('Təklif tapılmadı.');
+      throw ApiError.notFound('Təklif tapılmadı.');
     }
 
     if (bid.companyId !== companyId) {
-      throw new Error('Bu təklifi geri çəkməyə icazəniz yoxdur.');
+      throw ApiError.forbidden('Bu təklifi geri çəkməyə icazəniz yoxdur.');
     }
 
     if (bid.status !== 'PENDING') {
-      throw new Error('Artıq qəbul edilmiş və ya baxılmış təklifi geri çəkmək mümkün deyil.');
+      throw ApiError.badRequest('Artıq qəbul edilmiş və ya baxılmış təklifi geri çəkmək mümkün deyil.');
     }
 
     await prisma.customTourBid.delete({
-      where: { id: bidId }
+      where: { id: bidId },
     });
 
-    // Update request bidsCount
     const req = await prisma.customTourRequest.findUnique({
       where: { id: bid.requestId },
-      include: { bids: true }
+      include: { bids: true },
     });
 
     if (req) {
@@ -520,8 +589,8 @@ export const customToursService = {
         where: { id: bid.requestId },
         data: {
           bidsCount: remainingCount,
-          status: remainingCount === 0 ? 'OPEN_FOR_BIDS' : req.status
-        }
+          status: remainingCount === 0 ? 'OPEN_FOR_BIDS' : req.status,
+        },
       });
     }
 
@@ -537,11 +606,11 @@ export const customToursService = {
     });
 
     if (!request) {
-      throw new Error('Sorğu tapılmadı.');
+      throw ApiError.notFound('Sorğu tapılmadı.');
     }
 
     if (request.status !== 'OPEN_FOR_BIDS' && request.status !== 'BIDS_REVIEW') {
-      throw new Error('Bu tender artıq təklif qəbulu üçün açıq deyil.');
+      throw ApiError.badRequest('Bu tender artıq təklif qəbulu üçün açıq deyil.');
     }
 
     const {
@@ -553,39 +622,39 @@ export const customToursService = {
       hotelDetails,
       vendorNotes,
       validDays = 3,
-    } = payload;
+    } = payload || {};
 
-    const randomSix = Math.floor(100000 + Math.random() * 900000);
-    const bidNumber = `BID-${randomSix}`;
     const priceNum = Number(offeredPrice);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      throw ApiError.badRequest('Təklif qiyməti 0-dan böyük rəqəm olmalıdır.');
+    }
+
+    const bidId = await generateUniqueId('BID', 'customTourBid');
     const pricePerPerson = request.totalPassengers > 0 ? priceNum / request.totalPassengers : priceNum;
-    const validUntil = new Date(Date.now() + Number(validDays) * 24 * 60 * 60 * 1000);
+    const validUntil = new Date(Date.now() + Math.max(1, Number(validDays) || 3) * 24 * 60 * 60 * 1000);
 
     const bid = await prisma.customTourBid.create({
       data: {
-        id: `BID-${randomSix}`,
-        bidNumber,
+        id: bidId,
+        bidNumber: bidId,
         requestId,
         companyId,
         offeredPrice: priceNum,
         pricePerPerson,
         itineraryProgram: itineraryProgram || 'Tur proqramı razılaşdırılacaq.',
-        includedServices: JSON.stringify(includedServices),
-        excludedServices: JSON.stringify(excludedServices),
-        vehicleDetails,
-        hotelDetails,
-        vendorNotes,
+        includedServices: JSON.stringify(Array.isArray(includedServices) ? includedServices : []),
+        excludedServices: JSON.stringify(Array.isArray(excludedServices) ? excludedServices : []),
+        vehicleDetails: vehicleDetails || null,
+        hotelDetails: hotelDetails || null,
+        vendorNotes: vendorNotes || null,
         status: 'PENDING',
         validUntil,
       },
       include: {
-        company: {
-          select: { id: true, name: true, rating: true, logoUrl: true, phoneNumber: true },
-        },
+        company: { select: SAFE_COMPANY_SELECT },
       },
     });
 
-    // Update request: increment bidsCount and set status BIDS_REVIEW if OPEN_FOR_BIDS
     await prisma.customTourRequest.update({
       where: { id: requestId },
       data: {
@@ -594,17 +663,21 @@ export const customToursService = {
       },
     });
 
-    console.log(
-      `[Notification Simulator] Müştəriyə yeni təklif göndərildi: Sorğu ${request.requestNumber}, Təklif ${bidNumber} (${priceNum} AZN)`
-    );
-
-    return {
+    const formattedBid = {
       ...bid,
       offeredPrice: Number(bid.offeredPrice),
       pricePerPerson: Number(bid.pricePerPerson),
-      includedServices: JSON.parse(bid.includedServices || '[]'),
-      excludedServices: JSON.parse(bid.excludedServices || '[]'),
+      includedServices: safeJsonArray(bid.includedServices),
+      excludedServices: safeJsonArray(bid.excludedServices),
     };
+
+    try {
+      notificationsService.broadcastTenderNewBid(request.id, request.userId, formattedBid);
+    } catch (e) {
+      console.warn('Tender new bid WebSocket emit warning:', e.message);
+    }
+
+    return formattedBid;
   },
 
   /**
@@ -628,25 +701,29 @@ export const customToursService = {
       ...b,
       offeredPrice: Number(b.offeredPrice),
       pricePerPerson: Number(b.pricePerPerson),
-      includedServices: JSON.parse(b.includedServices || '[]'),
-      excludedServices: JSON.parse(b.excludedServices || '[]'),
+      includedServices: safeJsonArray(b.includedServices),
+      excludedServices: safeJsonArray(b.excludedServices),
       request: {
         ...b.request,
-        budget: Number(b.request.budget),
-        destinations: JSON.parse(b.request.destinations || '[]'),
-        attractions: JSON.parse(b.request.attractions || '[]'),
+        ...formatBudgetFields(b.request),
+        destinations: safeJsonArray(b.request.destinations),
+        attractions: safeJsonArray(b.request.attractions),
       },
     }));
   },
 
   /**
-   * Customer: Accept winning bid
+   * Customer: Accept winning bid (strips sensitive company bank/IBAN/balance fields)
    */
   acceptBid: async (requestId, bidId, userId) => {
-    let reqId = requestId;
-    if (!reqId) {
-      const b = await prisma.customTourBid.findUnique({ where: { id: bidId } });
-      if (b) reqId = b.requestId;
+    const bidRecord = await prisma.customTourBid.findUnique({ where: { id: bidId } });
+    if (!bidRecord) {
+      throw ApiError.notFound('Seçilmiş təklif tapılmadı.');
+    }
+
+    const reqId = requestId || bidRecord.requestId;
+    if (bidRecord.requestId !== reqId) {
+      throw ApiError.badRequest('Təklif bu sorğuya aid deyil.');
     }
 
     const request = await prisma.customTourRequest.findUnique({
@@ -654,80 +731,120 @@ export const customToursService = {
       include: { bids: true },
     });
 
-    if (!request || request.userId !== userId) {
-      throw new Error('Sorğu tapılmadı və ya sizə aid deyil.');
+    if (!request) {
+      throw ApiError.notFound('Sorğu tapılmadı.');
     }
 
-    const selectedBid = request.bids.find((b) => b.id === bidId);
-    if (!selectedBid) {
-      throw new Error('Seçilmiş təklif tapılmadı.');
+    if (request.userId !== userId) {
+      throw ApiError.forbidden('Bu sorğunun təklifini qəbul etməyə icazəniz yoxdur.');
     }
 
-    // Set selected bid to ACCEPTED
-    await prisma.customTourBid.update({
-      where: { id: bidId },
-      data: { status: 'ACCEPTED' },
-    });
+    if (request.status === 'PAID_CONFIRMED' || request.status === 'COMPLETED' || request.status === 'CANCELLED') {
+      throw ApiError.badRequest('Bu sorğu üzrə təklif qəbulu artıq bağlıdır.');
+    }
 
-    // Set all other bids for this request to REJECTED
-    await prisma.customTourBid.updateMany({
-      where: {
-        requestId: reqId,
-        id: { not: bidId },
-      },
-      data: { status: 'REJECTED' },
-    });
+    const updatedRequest = await prisma.$transaction(async (tx) => {
+      await tx.customTourBid.update({
+        where: { id: bidId },
+        data: { status: 'ACCEPTED' },
+      });
 
-    // Update request
-    const updatedRequest = await prisma.customTourRequest.update({
-      where: { id: reqId },
-      data: {
-        acceptedBidId: bidId,
-        status: 'ACCEPTED',
-      },
-      include: {
-        bids: {
-          include: {
-            company: true,
+      await tx.customTourBid.updateMany({
+        where: {
+          requestId: reqId,
+          id: { not: bidId },
+        },
+        data: { status: 'REJECTED' },
+      });
+
+      return tx.customTourRequest.update({
+        where: { id: reqId },
+        data: {
+          acceptedBidId: bidId,
+          status: 'ACCEPTED',
+        },
+        include: {
+          bids: {
+            include: {
+              company: { select: SAFE_COMPANY_SELECT },
+            },
           },
         },
-      },
+      });
     });
 
-    // Real-time broadcast to vendor
-    notificationsService.broadcastTenderBidAccepted({
-      requestId: reqId,
-      bidId,
-      companyId: selectedBid.companyId,
-      offeredPrice: Number(selectedBid.offeredPrice),
-    });
+    try {
+      notificationsService.broadcastTenderBidAccepted({
+        requestId: reqId,
+        bidId,
+        companyId: bidRecord.companyId,
+        offeredPrice: Number(bidRecord.offeredPrice),
+      });
+    } catch (e) {
+      console.warn('Tender bid accepted WebSocket emit warning:', e.message);
+    }
 
-    return updatedRequest;
+    return {
+      ...updatedRequest,
+      ...formatBudgetFields(updatedRequest),
+      destinations: safeJsonArray(updatedRequest.destinations),
+      attractions: safeJsonArray(updatedRequest.attractions),
+      bids: updatedRequest.bids.map((b) => ({
+        ...b,
+        offeredPrice: Number(b.offeredPrice),
+        pricePerPerson: Number(b.pricePerPerson),
+        includedServices: safeJsonArray(b.includedServices),
+        excludedServices: safeJsonArray(b.excludedServices),
+      })),
+    };
   },
 
   /**
    * Customer / Checkout: Pay & confirm custom tour booking
    */
   checkoutBooking: async (requestId, bidId, userId, paymentPayload = {}) => {
-    const { paymentType = 'FULL', installmentMonths, cardLast4 } = paymentPayload;
+    const { paymentType = 'FULL', paymentReference } = paymentPayload;
 
-    let reqId = requestId;
-    if (!reqId) {
-      const b = await prisma.customTourBid.findUnique({ where: { id: bidId } });
-      if (b) reqId = b.requestId;
+    const bid = await prisma.customTourBid.findUnique({
+      where: { id: bidId },
+      include: { company: { select: SAFE_COMPANY_SELECT } },
+    });
+
+    if (!bid) {
+      throw ApiError.notFound('Təklif tapılmadı.');
+    }
+
+    const reqId = requestId || bid.requestId;
+    if (bid.requestId !== reqId) {
+      throw ApiError.badRequest('Təklif bu sorğuya aid deyil.');
     }
 
     const request = await prisma.customTourRequest.findUnique({
       where: { id: reqId },
+      include: { booking: true },
     });
 
-    const bid = await prisma.customTourBid.findUnique({
-      where: { id: bidId },
-      include: { company: true },
-    });
+    if (!request) {
+      throw ApiError.notFound('Sorğu tapılmadı.');
+    }
 
-    if (!request || !bid) {
-      throw new Error('Sorğu və ya təklif tapılmadı.');
+    if (request.userId !== userId) {
+      throw ApiError.forbidden('Bu təklif üzrə ödəniş etməyə icazəniz yoxdur.');
+    }
+
+    if (bid.status !== 'ACCEPTED') {
+      throw ApiError.badRequest('Yalnız qəbul edilmiş (ACCEPTED) təklif üzrə ödəniş edilə bilər.');
+    }
+
+    if (request.booking || request.status === 'PAID_CONFIRMED') {
+      throw ApiError.conflict('Bu fərdi tur sorğusu artıq bron edilib və ödənilib.');
+    }
+
+    // Production mühitində təsdiqlənmiş ödəniş referansı olmadan birbaşa təsdiqlənməyə icazə verilmir
+    if (env.NODE_ENV === 'production' && !paymentReference) {
+      throw ApiError.badRequest(
+        'Ödəniş şlüzündən təsdiqlənmiş ödəniş əməliyyatı (paymentReference) olmadan rezervasiya təsdiqlənə bilməz.'
+      );
     }
 
     const total = Number(bid.offeredPrice);
@@ -741,38 +858,41 @@ export const customToursService = {
       pStatus = 'PARTIALLY_PAID';
     }
 
-    const randomSix = Math.floor(100000 + Math.random() * 900000);
-    const bookingNumber = `CTB-${randomSix}`;
-    const voucherCode = `VOUCHER-${bookingNumber}`;
+    const bookingId = await generateUniqueId('CTB', 'customTourBooking');
+    const voucherCode = `VOUCHER-${bookingId}`;
 
-    const booking = await prisma.customTourBooking.create({
-      data: {
-        id: `CTB-${randomSix}`,
-        bookingNumber,
-        requestId: reqId,
-        bidId,
-        userId,
-        companyId: bid.companyId,
-        totalAmount: total,
-        paidAmount: paid,
-        balanceAmount: balance,
-        paymentType,
-        paymentStatus: pStatus,
-        voucherCode,
-        status: 'CONFIRMED',
-      },
+    const booking = await prisma.$transaction(async (tx) => {
+      const created = await tx.customTourBooking.create({
+        data: {
+          id: bookingId,
+          bookingNumber: bookingId,
+          requestId: reqId,
+          bidId,
+          userId,
+          companyId: bid.companyId,
+          totalAmount: total,
+          paidAmount: paid,
+          balanceAmount: balance,
+          paymentType,
+          paymentStatus: pStatus,
+          voucherCode,
+          status: 'CONFIRMED',
+        },
+      });
+
+      await tx.customTourRequest.update({
+        where: { id: reqId },
+        data: { status: 'PAID_CONFIRMED' },
+      });
+
+      return created;
     });
 
-    // Mark request as PAID_CONFIRMED
-    await prisma.customTourRequest.update({
-      where: { id: reqId },
-      data: { status: 'PAID_CONFIRMED' },
-    });
-
-    console.log(
-      `[Notification Simulator] Müştəri və tərəfdaşa fərdi tur vəçeri göndərildi: ${bookingNumber}, Vauçer: ${voucherCode}`
-    );
-
-    return booking;
+    return {
+      ...booking,
+      totalAmount: Number(booking.totalAmount),
+      paidAmount: Number(booking.paidAmount),
+      balanceAmount: Number(booking.balanceAmount),
+    };
   },
 };

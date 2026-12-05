@@ -16,6 +16,9 @@ router.use(authMiddleware());
 router.post('/', reviewsController.create);
 
 // Vendor-lar öz müştəri məmnuniyyəti indeksini görə bilərlər
-router.get('/satisfaction-index', roleMiddleware(ROLES.VENDOR), reviewsController.getMySatisfactionIndex);
+router.get('/satisfaction-index', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), reviewsController.getMySatisfactionIndex);
+
+// SuperAdmin rəy moderasiyası (rəyin silinməsi)
+router.delete('/:id', roleMiddleware(ROLES.SUPERADMIN), reviewsController.deleteReview);
 
 export default router;

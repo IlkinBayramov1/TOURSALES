@@ -1,0 +1,41 @@
+.ui-confirm-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.ui-confirm-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ui-confirm-icon-primary {
+  background: var(--primary-50);
+  color: var(--brand-primary);
+  border: 1px solid var(--primary-200);
+}
+
+.ui-confirm-icon-danger {
+  background: var(--danger-50);
+  color: var(--danger-500);
+  border: 1px solid var(--danger-200);
+}
+
+.ui-confirm-icon-warning {
+  background: var(--warning-50);
+  color: var(--warning-500);
+  border: 1px solid var(--warning-200);
+}
+
+.ui-confirm-message {
+  flex: 1;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  padding-top: 0.125rem;
+}

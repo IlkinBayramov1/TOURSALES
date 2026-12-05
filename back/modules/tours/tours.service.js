@@ -1,9 +1,105 @@
-import ExcelJS from 'exceljs';
+ import ExcelJS from 'exceljs';
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
 import cacheService from '../../utils/cache.js';
+
+const REGION_SYNONYMS = {
+  // Sheki / Şəki
+  sheki: ['Şəki', 'Sheki', 'Seki', 'Kiş'],
+  şəki: ['Şəki', 'Sheki', 'Seki', 'Kiş'],
+  seki: ['Şəki', 'Sheki', 'Seki'],
+
+  // Shusha / Qarabağ
+  shusha: ['Şuşa', 'Shusha', 'Susa', 'Cıdır Düzü', 'Qarabağ'],
+  şuşa: ['Şuşa', 'Shusha', 'Susa', 'Cıdır Düzü', 'Qarabağ'],
+  susa: ['Şuşa', 'Shusha', 'Susa', 'Qarabağ'],
+  karabakh: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
+  qarabağ: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
+  qarabag: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
+
+  // Qusar / Şahdağ
+  qusar: ['Qusar', 'Gusar', 'Şahdağ', 'Shahdag', 'Laza'],
+  gusar: ['Qusar', 'Gusar', 'Şahdağ', 'Shahdag'],
+  shahdag: ['Şahdağ', 'Shahdag', 'Qusar', 'Gusar'],
+  şahdağ: ['Şahdağ', 'Shahdag', 'Qusar', 'Gusar'],
+
+  // Quba / Xınalıq
+  quba: ['Quba', 'Guba', 'Xınalıq', 'Xaltan', 'Qəçrəş'],
+  guba: ['Quba', 'Guba', 'Xınalıq'],
+  khinalug: ['Xınalıq', 'Khinalug', 'Quba'],
+  xınalıq: ['Xınalıq', 'Khinalug', 'Quba'],
+
+  // Gabala / Qəbələ
+  gabala: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
+  qəbələ: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
+  qebele: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
+
+  // Lankaran / Lənkəran / Lerik
+  lankaran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik', 'Astara'],
+  lənkəran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik', 'Astara'],
+  lenkeran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik'],
+  lerik: ['Lerik', 'Lənkəran', 'Lankaran'],
+
+  // Shamakhi / Şamaxı / İsmayıllı
+  shamakhi: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı', 'Ismayilli', 'Lahıc'],
+  şamaxı: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı', 'Ismayilli', 'Lahıc'],
+  samaxi: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı'],
+  ismayilli: ['İsmayıllı', 'Ismayilli', 'Lahıc', 'Şamaxı'],
+  ismayıllı: ['İsmayıllı', 'Ismayilli', 'Lahıc', 'Şamaxı'],
+
+  // Goygol / Göygöl / Ganja / Gəncə
+  goygol: ['Göygöl', 'Goygol', 'Gəncə', 'Ganja', 'Murovdağ', 'Maralgöl'],
+  göygöl: ['Göygöl', 'Goygol', 'Gəncə', 'Ganja'],
+  ganja: ['Gəncə', 'Ganja', 'Göygöl', 'Goygol'],
+  gəncə: ['Gəncə', 'Ganja', 'Göygöl', 'Goygol'],
+
+  // Beynəlxalq / Xarici Ölkələr və Kurortlar
+  // Türkiyə / Turkey
+  turkey: ['Türkiyə', 'Turkey', 'Turkiye', 'Antalya', 'İstanbul', 'Istanbul', 'Kapadokya', 'Trabzon', 'Bodrum', 'İzmir', 'Alanya', 'Marmaris', 'Bursa'],
+  türkiyə: ['Türkiyə', 'Turkey', 'Turkiye', 'Antalya', 'İstanbul', 'Istanbul', 'Kapadokya', 'Trabzon', 'Bodrum', 'İzmir', 'Alanya', 'Marmaris', 'Bursa'],
+  turkiye: ['Türkiyə', 'Turkey', 'Turkiye', 'Antalya', 'İstanbul', 'Istanbul', 'Kapadokya', 'Trabzon', 'Bodrum', 'İzmir', 'Alanya'],
+  antalya: ['Antalya', 'Türkiyə', 'Turkey'],
+  istanbul: ['İstanbul', 'Istanbul', 'Türkiyə', 'Turkey'],
+  kapadokya: ['Kapadokya', 'Cappadocia', 'Türkiyə', 'Turkey'],
+
+  // Gürcüstan / Georgia
+  georgia: ['Gürcüstan', 'Georgia', 'Gurcustan', 'Tbilisi', 'Batumi', 'Kazbegi', 'Bakuriani', 'Qudauri', 'Gudauri'],
+  gürcüstan: ['Gürcüstan', 'Georgia', 'Gurcustan', 'Tbilisi', 'Batumi', 'Kazbegi', 'Bakuriani', 'Qudauri', 'Gudauri'],
+  gurcustan: ['Gürcüstan', 'Georgia', 'Gurcustan', 'Tbilisi', 'Batumi'],
+  tbilisi: ['Tbilisi', 'Gürcüstan', 'Georgia'],
+  batumi: ['Batumi', 'Gürcüstan', 'Georgia'],
+
+  // BƏƏ (Dubay) / UAE
+  uae: ['BƏƏ', 'UAE', 'Dubay', 'Dubai', 'Abu Dabi', 'Abu Dhabi', 'Şarja', 'Sharjah'],
+  dubai: ['Dubay', 'Dubai', 'BƏƏ', 'UAE'],
+  dubay: ['Dubay', 'Dubai', 'BƏƏ', 'UAE'],
+  'bəə': ['BƏƏ', 'UAE', 'Dubay', 'Dubai', 'Abu Dabi', 'Abu Dhabi'],
+  bee: ['BƏƏ', 'UAE', 'Dubay', 'Dubai'],
+
+  // Avropa / Europe
+  europe: ['Avropa', 'Europe', 'İtaliya', 'Italy', 'Fransa', 'France', 'Çexiya', 'Czech', 'Almaniya', 'Germany', 'Praqa', 'Prague', 'Roma', 'Rome', 'Paris', 'Budapeşt', 'Budapest'],
+  avropa: ['Avropa', 'Europe', 'İtaliya', 'Italy', 'Fransa', 'France', 'Çexiya', 'Czech', 'Almaniya', 'Germany', 'Praqa', 'Roma', 'Paris'],
+  italy: ['İtaliya', 'Italy', 'Roma', 'Rome', 'Milan', 'Milano', 'Venesiya'],
+  'italiya': ['İtaliya', 'Italy', 'Roma', 'Rome', 'Milan'],
+  france: ['Fransa', 'France', 'Paris'],
+  fransa: ['Fransa', 'France', 'Paris'],
+  czech: ['Çexiya', 'Czech', 'Praqa', 'Prague'],
+  'çexiya': ['Çexiya', 'Czech', 'Praqa', 'Prague'],
+
+  // Misir / Egypt
+  egypt: ['Misir', 'Egypt', 'Şarm əl-Şeyx', 'Sharm el Sheikh', 'Qahirə', 'Cairo', 'Hurgada', 'Hurghada'],
+  misir: ['Misir', 'Egypt', 'Şarm əl-Şeyx', 'Sharm', 'Qahirə', 'Hurgada'],
+  sharm: ['Şarm əl-Şeyx', 'Sharm el Sheikh', 'Misir', 'Egypt'],
+
+  // Rusiya / Russia
+  russia: ['Rusiya', 'Russia', 'Moskva', 'Moscow', 'Sankt-Peterburq', 'Saint Petersburg', 'Soçi', 'Sochi'],
+  rusiya: ['Rusiya', 'Russia', 'Moskva', 'Sankt-Peterburq'],
+
+  // Asiya / Asia
+  asia: ['Asiya', 'Asia', 'Tailand', 'Thailand', 'Maldiv', 'Maldives', 'Bali', 'İndoneziya', 'Dubay']
+};
 
 class ToursService {
   calculateDynamicPrice(tour, soldSeats) {
@@ -27,21 +123,46 @@ class ToursService {
     return basePrice;
   }
 
-  async getAll(filters = {}, companyId = null) {
-    const cacheKey = `tours_all_${JSON.stringify(filters)}_${companyId || 'all'}`;
+  async getAll(filters = {}, companyId = null, options = {}) {
+    const reqUser = options.reqUser || null;
+    const withMeta = Boolean(options.withMeta);
+    const isPrivileged = Boolean(
+      companyId || (reqUser && (reqUser.role === 'Vendor' || reqUser.role === 'SuperAdmin'))
+    );
+
+    const cacheKey = `tours_all_${JSON.stringify(filters)}_${companyId || 'all'}_${isPrivileged ? 'priv' : 'pub'}_${withMeta ? 'meta' : 'arr'}`;
     const cached = cacheService.get(cacheKey);
     if (cached) return cached;
 
-    const { 
-      search, 
-      status, 
-      type, 
-      category, 
-      minPrice, 
-      maxPrice, 
-      region, 
+    const {
+      search,
+      status,
+      type,
+      category,
+      minPrice,
+      maxPrice,
+      region,
+      regions,
       companyId: queryCompanyId,
-      sortBy 
+      transportType,
+      transportTypes,
+      sortBy,
+      startDate,
+      duration,
+      durations,
+      flightOnly,
+      hasFlight,
+      hotelOnly,
+      hotelCategory,
+      hotelCategories,
+      allowDeposit,
+      allowInstallments,
+      visaFree,
+      isKarabakh,
+      rating,
+      minRating,
+      page,
+      limit
     } = filters;
 
     const where = {
@@ -51,32 +172,194 @@ class ToursService {
     if (targetCompanyId) {
       where.companyId = targetCompanyId;
     }
-    if (status) {
+
+    if (!isPrivileged) {
+      // İctimai və adi istifadəçi sorğuları üçün həmişə yalnız Active turlar göstərilir
+      where.status = 'Active';
+    } else if (status && status !== 'all' && status !== 'ALL') {
       where.status = status;
     }
+
     const targetType = type || category;
-    if (targetType) {
+    if (targetType && targetType !== 'all' && targetType !== 'ALL') {
       where.type = targetType;
     }
-    if (minPrice !== undefined || maxPrice !== undefined) {
-      where.price = {};
-      if (minPrice !== undefined && minPrice !== '') where.price.gte = Number(minPrice);
-      if (maxPrice !== undefined && maxPrice !== '') where.price.lte = Number(maxPrice);
+
+    if (allowDeposit === true || allowDeposit === 'true') {
+      where.allowDeposit = true;
     }
-    if (region) {
-      where.OR = [
-        ...(where.OR || []),
-        { destinationCountry: { contains: region } },
-        { regions: { some: { name: { contains: region } } } }
-      ];
+
+    if (allowInstallments === true || allowInstallments === 'true') {
+      where.allowInstallments = true;
     }
-    if (search) {
-      where.OR = [
-        ...(where.OR || []),
-        { title: { contains: search } },
-        { id: { contains: search } },
-        { description: { contains: search } }
+
+    if (visaFree === true || visaFree === 'true') {
+      where.passportVisaRequired = false;
+    }
+
+    const andConditions = [];
+
+    // Qarabağ və Zəfər marşrutları filtri
+    if (isKarabakh === true || isKarabakh === 'true') {
+      const karabakhTerms = [
+        'Şuşa', 'Xankəndi', 'Laçın', 'Qarabağ', 'Ağdam',
+        'Füzuli', 'Kəlbəcər', 'Zəngilan', 'Cəbrayıl', 'Qubadlı'
       ];
+      andConditions.push({
+        OR: [
+          { regions: { some: { name: { in: karabakhTerms } } } },
+          ...karabakhTerms.map((term) => ({ title: { contains: term } }))
+        ]
+      });
+    }
+
+    // Nəqliyyat növü filtri (tək və ya vergüllə ayrılmış çoxlu seçim)
+    const transportInputs = [];
+    if (transportTypes && transportTypes !== 'all' && transportTypes !== 'ALL') {
+      const list = Array.isArray(transportTypes) ? transportTypes : String(transportTypes).split(',');
+      transportInputs.push(...list);
+    }
+    if (transportType && transportType !== 'all' && transportType !== 'ALL') {
+      const list = Array.isArray(transportType) ? transportType : String(transportType).split(',');
+      transportInputs.push(...list);
+    }
+    const uniqueTransports = [...new Set(transportInputs.map((t) => String(t).trim()).filter(Boolean))];
+    if (uniqueTransports.length > 0) {
+      const transportOrs = uniqueTransports.map((tType) => {
+        if (tType === 'FLIGHT') {
+          return { flightIncluded: true };
+        }
+        if (tType === 'SPRINTER') {
+          return {
+            OR: [
+              { transportType: { contains: 'Sprinter' } },
+              { busCapacity: { lte: 20 } }
+            ]
+          };
+        }
+        if (tType === 'STANDARD_48') {
+          return {
+            OR: [
+              { transportType: { contains: 'Bus' } },
+              { busCapacity: { gte: 35 } }
+            ]
+          };
+        }
+        if (tType === 'VIP_30') {
+          return {
+            OR: [
+              { transportType: { contains: 'VIP' } },
+              { busCapacity: { gt: 20, lte: 34 } }
+            ]
+          };
+        }
+        return { transportType: { contains: tType } };
+      });
+      andConditions.push({ OR: transportOrs });
+    }
+
+    // Aviabilet daxil filtri
+    if (flightOnly === true || flightOnly === 'true' || hasFlight === true || hasFlight === 'true') {
+      andConditions.push({ flightIncluded: true });
+    }
+
+    // 4-5 ulduz otel yerləşməsi filtri
+    if (hotelOnly === true || hotelOnly === 'true') {
+      andConditions.push({
+        OR: [
+          { hotelCategory: { in: ['4*', '5*', 'Resort', '4* - 5*'] } },
+          { hotelName: { contains: '4*' } },
+          { hotelName: { contains: '5*' } },
+          { hotelName: { contains: 'Plaza' } },
+          { hotelName: { contains: 'Resort' } },
+          { hotelName: { contains: 'Hotel' } }
+        ]
+      });
+    }
+
+    // Xüsusi otel kateqoriyası filtri (tək və ya vergüllə ayrılmış çoxlu seçim)
+    const hotelCatInputs = [];
+    if (hotelCategories && hotelCategories !== 'all' && hotelCategories !== 'ALL') {
+      const list = Array.isArray(hotelCategories) ? hotelCategories : String(hotelCategories).split(',');
+      hotelCatInputs.push(...list);
+    }
+    if (hotelCategory && hotelCategory !== 'all' && hotelCategory !== 'ALL') {
+      const list = Array.isArray(hotelCategory) ? hotelCategory : String(hotelCategory).split(',');
+      hotelCatInputs.push(...list);
+    }
+    const uniqueHotelCats = [...new Set(hotelCatInputs.map((c) => String(c).trim()).filter(Boolean))];
+    if (uniqueHotelCats.length > 0) {
+      const catOrs = [];
+      for (const cat of uniqueHotelCats) {
+        const digitMatch = cat.match(/[345]/);
+        if (digitMatch) {
+          catOrs.push({ hotelCategory: { contains: digitMatch[0] } });
+          catOrs.push({ hotelCategory: `${digitMatch[0]}*` });
+        } else {
+          catOrs.push({ hotelCategory: { contains: cat } });
+        }
+      }
+      if (catOrs.length > 0) {
+        andConditions.push({ OR: catOrs });
+      }
+    }
+
+    // Ağıllı Region və Sinonim Axtarışı (tək region və ya vergüllə ayrılmış regions)
+    const regionInputs = [];
+    if (regions && regions !== 'all' && regions !== 'All' && regions !== 'ALL') {
+      const list = Array.isArray(regions) ? regions : String(regions).split(',');
+      regionInputs.push(...list);
+    }
+    if (region && region !== 'all' && region !== 'All' && region !== 'ALL') {
+      const list = Array.isArray(region) ? region : String(region).split(',');
+      regionInputs.push(...list);
+    }
+    const uniqueRegionItems = [...new Set(regionInputs.map((r) => String(r).trim()).filter(Boolean))];
+    if (uniqueRegionItems.length > 0) {
+      const regionOrs = [];
+      for (const item of uniqueRegionItems) {
+        const regionClean = item.toLowerCase();
+        const terms = REGION_SYNONYMS[regionClean] || [item];
+        for (const term of terms) {
+          regionOrs.push({ regions: { some: { name: { contains: term } } } });
+          regionOrs.push({ destinationCountry: { contains: term } });
+          regionOrs.push({ title: { contains: term } });
+          regionOrs.push({ description: { contains: term } });
+          regionOrs.push({ hotelName: { contains: term } });
+        }
+      }
+      if (regionOrs.length > 0) {
+        andConditions.push({ OR: regionOrs });
+      }
+    }
+
+    // Açar sözlə axtarış
+    if (search && search.trim()) {
+      const q = search.trim();
+      andConditions.push({
+        OR: [
+          { title: { contains: q } },
+          { id: { contains: q } },
+          { description: { contains: q } },
+          { destinationCountry: { contains: q } },
+          { hotelName: { contains: q } },
+          { regions: { some: { name: { contains: q } } } }
+        ]
+      });
+    }
+
+    // Başlanğıc tarixi filtri
+    if (startDate) {
+      const startObj = new Date(startDate);
+      if (!isNaN(startObj.getTime())) {
+        andConditions.push({
+          startDate: { gte: startObj }
+        });
+      }
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     let orderBy = { createdAt: 'desc' };
@@ -86,6 +369,12 @@ class ToursService {
       orderBy = { price: 'desc' };
     } else if (sortBy === 'newest') {
       orderBy = { createdAt: 'desc' };
+    } else if (sortBy === 'popular') {
+      orderBy = { viewCount: 'desc' };
+    } else if (sortBy === 'rating') {
+      orderBy = { company: { rating: 'desc' } };
+    } else if (sortBy === 'date_asc' || sortBy === 'soonest') {
+      orderBy = { startDate: 'asc' };
     }
 
     const tours = await prisma.tour.findMany({
@@ -93,7 +382,10 @@ class ToursService {
       include: {
         regions: true,
         bookings: {
-          where: { status: 'CONFIRMED' }
+          where: { status: 'CONFIRMED', deletedAt: null }
+        },
+        reviews: {
+          select: { rating: true }
         },
         company: {
           select: {
@@ -111,18 +403,83 @@ class ToursService {
       orderBy
     });
 
-    const result = tours.map((tour) => {
+    let result = tours.map((tour) => {
       const soldSeats = tour.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
       const dynamicPrice = this.calculateDynamicPrice(tour, soldSeats);
       return this._formatTourForClient(tour, soldSeats, dynamicPrice);
     });
 
-    cacheService.set(cacheKey, result, 300); // 5 dəqiqəlik keş
-    return result;
+    // Dinamik qiymətə əsaslanan büdcə filtri (TourCard qiyməti ilə tam uyğun)
+    if (minPrice !== undefined && minPrice !== '') {
+      const minP = Number(minPrice);
+      if (Number.isFinite(minP)) {
+        result = result.filter((t) => Number(t.dynamicPrice ?? t.price) >= minP);
+      }
+    }
+    if (maxPrice !== undefined && maxPrice !== '') {
+      const maxP = Number(maxPrice);
+      if (Number.isFinite(maxP)) {
+        result = result.filter((t) => Number(t.dynamicPrice ?? t.price) <= maxP);
+      }
+    }
+
+    // Müddət filtri (tək duration və ya vergüllə ayrılmış durations)
+    const durationInputs = [];
+    if (durations && durations !== 'all' && durations !== 'ALL') {
+      const list = Array.isArray(durations) ? durations : String(durations).split(',');
+      durationInputs.push(...list);
+    }
+    if (duration && duration !== 'all' && duration !== 'ALL') {
+      const list = Array.isArray(duration) ? duration : String(duration).split(',');
+      durationInputs.push(...list);
+    }
+    const uniqueDurations = [...new Set(durationInputs.map((d) => String(d).trim()).filter(Boolean))];
+    if (uniqueDurations.length > 0) {
+      const matchesDurationToken = (t, token) => {
+        if (token === '1' || token === 'day') return t.durationDays === 1;
+        if (token === 'weekend') return Boolean(t.isWeekend || t.durationDays <= 2);
+        if (token === 'multi') return t.durationDays >= 3;
+        if (token === '2-3') return t.durationDays >= 2 && t.durationDays <= 3;
+        if (token === '4-7') return t.durationDays >= 4 && t.durationDays <= 7;
+        if (token === '7+') return t.durationDays >= 7;
+        return true;
+      };
+      result = result.filter((t) => uniqueDurations.some((token) => matchesDurationToken(t, token)));
+    }
+
+    // Reytinq filtri (minRating / rating)
+    const rawMinRating = minRating !== undefined && minRating !== '' ? minRating : rating;
+    if (rawMinRating !== undefined && rawMinRating !== '' && rawMinRating !== 'all' && rawMinRating !== 'ALL') {
+      const minRatingNum = parseFloat(rawMinRating);
+      if (Number.isFinite(minRatingNum) && minRatingNum > 0) {
+        result = result.filter((t) => {
+          const effectiveRating = Math.max(Number(t.rating) || 0, Number(t.company?.rating) || 0);
+          return effectiveRating >= minRatingNum;
+        });
+      }
+    }
+
+    // Real pagination (page / limit)
+    const hasPagination = (page !== undefined && page !== '') || (limit !== undefined && limit !== '');
+    let output;
+    if (hasPagination) {
+      const pageNum = Math.max(1, parseInt(page, 10) || 1);
+      const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+      const total = result.length;
+      const totalPages = Math.max(1, Math.ceil(total / limitNum));
+      const paginatedData = result.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+      const meta = { total, page: pageNum, limit: limitNum, totalPages };
+      output = withMeta ? { data: paginatedData, meta } : paginatedData;
+    } else {
+      output = withMeta ? { data: result, meta: null } : result;
+    }
+
+    cacheService.set(cacheKey, output, 300); // 5 dəqiqəlik keş
+    return output;
   }
 
   _formatTourForClient(tour, soldSeats = 0, dynamicPrice = null) {
-    const { bookings, ...tourData } = tour;
+    const { bookings, reviews, ...tourData } = tour;
 
     let parsedImages = [];
     try {
@@ -152,13 +509,74 @@ class ToursService {
       parsedItinerary = [];
     }
 
-    const primaryRegion = tour.regions?.[0]?.name || tour.destinationCountry || tour.hotelName || 'Qarabağ';
+    // Xarici turlar üçün destinationCountry və primaryRegion intellektual təyini
+    let destCountry = tour.destinationCountry || '';
+    if (!destCountry && tour.type === 'FOREIGN') {
+      const titleLowerForCountry = (tour.title || '').toLowerCase();
+      if (titleLowerForCountry.includes('türkiyə') || titleLowerForCountry.includes('turkey') || titleLowerForCountry.includes('antalya') || titleLowerForCountry.includes('istanbul')) {
+        destCountry = 'Türkiyə';
+      } else if (titleLowerForCountry.includes('gürcüstan') || titleLowerForCountry.includes('georgia') || titleLowerForCountry.includes('tbilisi') || titleLowerForCountry.includes('batumi')) {
+        destCountry = 'Gürcüstan';
+      } else if (titleLowerForCountry.includes('dubay') || titleLowerForCountry.includes('dubai') || titleLowerForCountry.includes('bəə') || titleLowerForCountry.includes('uae')) {
+        destCountry = 'BƏƏ (Dubay)';
+      } else if (titleLowerForCountry.includes('misir') || titleLowerForCountry.includes('egypt') || titleLowerForCountry.includes('şarm')) {
+        destCountry = 'Misir';
+      } else if (titleLowerForCountry.includes('avropa') || titleLowerForCountry.includes('italy') || titleLowerForCountry.includes('roma') || titleLowerForCountry.includes('paris')) {
+        destCountry = 'Avropa';
+      } else if (titleLowerForCountry.includes('rusiya') || titleLowerForCountry.includes('moskva')) {
+        destCountry = 'Rusiya';
+      }
+    }
+
+    const primaryRegion = tour.regions?.[0]?.name || destCountry || tour.hotelName || (tour.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
     const capacity = tour.busCapacity || tour.maxParticipants || 48;
     const availableSeats = Math.max(0, capacity - soldSeats);
     const numericPrice = parseFloat(tour.price) || 0;
 
+    // Qarabağ və Zəfər marşrutları intellektual yoxlaması
+    const KARABAKH_KEYWORDS = [
+      'şuşa', 'shusha', 'susa', 'xankəndi', 'khankendi', 'laçın', 'lachin', 
+      'ağdam', 'aghdam', 'kəlbəcər', 'kalbajar', 'füzuli', 'fuzuli', 
+      'zəngilan', 'zangilan', 'cəbrayıl', 'jabrayil', 'qubadlı', 'gubadly', 
+      'xocavənd', 'khojavend', 'xocalı', 'khojaly', 'qarabağ', 'karabakh'
+    ];
+    const regionNames = (tour.regions || []).map(r => (r.name || '').toLowerCase());
+    const titleLower = (tour.title || '').toLowerCase();
+    const descLower = (tour.description || '').toLowerCase();
+    const isKarabakh = regionNames.some(rn => KARABAKH_KEYWORDS.some(k => rn.includes(k))) ||
+                       KARABAKH_KEYWORDS.some(k => titleLower.includes(k) || descLower.includes(k));
+
+    // Turun gün müddəti
+    let durationDays = 1;
+    if (tour.startDate && tour.endDate) {
+      const start = new Date(tour.startDate);
+      const end = new Date(tour.endDate);
+      const diffDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      durationDays = Math.max(1, diffDays);
+    }
+
+    // Həftəsonu çıxışı olub-olmaması
+    let isWeekend = false;
+    if (tour.startDate) {
+      const d = new Date(tour.startDate);
+      const day = d.getDay(); // 0: Bazar, 5: Cümə, 6: Şənbə
+      isWeekend = (day === 0 || day === 5 || day === 6);
+    }
+
+    const reviewList = Array.isArray(reviews) ? reviews : [];
+    const reviewCount = reviewList.length;
+    const companyRating = Number(tour.company?.rating) || 0;
+    const computedTourRating = reviewCount > 0
+      ? parseFloat((reviewList.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1))
+      : companyRating;
+
     return {
       ...tourData,
+      isKarabakh,
+      durationDays,
+      isWeekend,
+      rating: computedTourRating,
+      reviewCount,
       guideId: tour.guideId || null,
       guide: tour.guide ? {
         id: tour.guide.id,
@@ -186,7 +604,7 @@ class ToursService {
       meetingPoint: tour.meetingPointAddress || '',
       region: primaryRegion,
       regions: tour.regions ? tour.regions.map(r => r.name) : [],
-      destinationCountry: tour.destinationCountry || '',
+      destinationCountry: destCountry || tour.destinationCountry || '',
       category: tour.type,
       endDate: tour.endDate || null,
       images: parsedImages,
@@ -200,13 +618,15 @@ class ToursService {
       passportVisaRequired: !!tour.passportVisaRequired,
       hasFlight: !!tour.flightIncluded,
       hasVisaSupport: !!tour.passportVisaRequired,
+      busType: tour.busCapacity && tour.busCapacity <= 20 ? 'SPRINTER' : tour.busCapacity && tour.busCapacity <= 32 ? 'VIP_30' : 'STANDARD_48',
+      transportType: tour.transportType || (tour.flightIncluded ? 'Flight' : 'Bus'),
       company: tour.company
         ? {
             id: tour.company.id,
             name: tour.company.name,
             legalName: tour.company.legalName || tour.company.name,
             logoUrl: tour.company.logoUrl || null,
-            rating: Number(tour.company.rating) || 5.0,
+            rating: companyRating,
             phoneNumber: tour.company.phoneNumber || '',
             city: tour.company.city || 'Bakı',
             isVerified: tour.company.status === 'Active'
@@ -216,31 +636,8 @@ class ToursService {
     };
   }
 
-  async getById(id) {
-    const tour = await prisma.tour.update({
-      where: { id },
-      data: {
-        viewCount: { increment: 1 }
-      },
-      include: {
-        regions: true,
-        bookings: {
-          where: { status: 'CONFIRMED' }
-        },
-        company: true,
-        guide: {
-          select: { id: true, name: true, email: true, phoneNumber: true, agencyRole: true }
-        }
-      }
-    });
-
-    const soldSeats = tour.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
-    const dynamicPrice = this.calculateDynamicPrice(tour, soldSeats);
-    return this._formatTourForClient(tour, soldSeats, dynamicPrice);
-  }
-
-  async create(data, companyId) {
-    // 1. Abunəlik planı üzrə aktiv tur limitinin yoxlanılması (SaaS Quota Guard)
+  async _enforceTourQuota(companyId) {
+    if (!companyId) return;
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       include: { plan: true }
@@ -264,6 +661,57 @@ class ToursService {
         }
       }
     }
+  }
+
+  async getById(id) {
+    const existing = await prisma.tour.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true }
+    });
+
+    if (!existing) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+
+    const tour = await prisma.tour.update({
+      where: { id },
+      data: {
+        viewCount: { increment: 1 }
+      },
+      include: {
+        regions: true,
+        bookings: {
+          where: { status: 'CONFIRMED', deletedAt: null }
+        },
+        reviews: {
+          select: { rating: true }
+        },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            legalName: true,
+            logoUrl: true,
+            rating: true,
+            phoneNumber: true,
+            city: true,
+            status: true
+          }
+        },
+        guide: {
+          select: { id: true, name: true, email: true, phoneNumber: true, agencyRole: true }
+        }
+      }
+    });
+
+    const soldSeats = tour.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
+    const dynamicPrice = this.calculateDynamicPrice(tour, soldSeats);
+    return this._formatTourForClient(tour, soldSeats, dynamicPrice);
+  }
+
+  async create(data, companyId) {
+    // 1. Abunəlik planı üzrə aktiv tur limitinin yoxlanılması (SaaS Quota Guard)
+    await this._enforceTourQuota(companyId);
 
     const id = await generateUniqueId('T', 'tour');
 
@@ -472,14 +920,17 @@ class ToursService {
   }
 
   async cloneTour(id, newStartDate, newEndDate = null, newTitle = null, companyId = null) {
-    const tour = await prisma.tour.findUnique({
-      where: { id },
+    const tour = await prisma.tour.findFirst({
+      where: { id, deletedAt: null },
       include: { regions: true }
     });
     if (!tour) throw ApiError.notFound('Klonlanacaq tur tapılmadı.');
     if (companyId && tour.companyId !== companyId) {
       throw ApiError.forbidden('Bu turu klonlamaq üçün icazəniz yoxdur.');
     }
+
+    // SaaS Quota Guard: klonlama zamanı da aktiv tur limiti yoxlanılır
+    await this._enforceTourQuota(tour.companyId);
 
     const newId = await generateUniqueId('T', 'tour');
     const startDate = newStartDate ? new Date(newStartDate) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -610,7 +1061,11 @@ class ToursService {
         tourId,
         userId
       },
-      include: { user: true }
+      include: {
+        user: {
+          select: { id: true, name: true, email: true }
+        }
+      }
     });
   }
 
@@ -659,12 +1114,14 @@ class ToursService {
       const soldSeats = tour.bookings.reduce((sum, b) => sum + b.seats, 0);
       const remainingSeats = tour.maxParticipants - soldSeats;
       const occupancyRate = tour.maxParticipants > 0 ? (soldSeats / tour.maxParticipants) * 100 : 0;
-      const totalEarnings = tour.bookings.reduce((sum, b) => sum + b.paidAmount, 0);
+      const totalEarnings = Math.round(
+        tour.bookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0) * 100
+      ) / 100;
 
       return {
         tourId: tour.id,
         title: tour.title,
-        price: tour.price,
+        price: Number(tour.price),
         totalEarnings,
         soldSeats,
         remainingSeats,
@@ -684,7 +1141,10 @@ class ToursService {
   }
 
   async exportToursToExcel(filters = {}, companyId = null) {
-    const tours = await this.getAll(filters, companyId);
+    const exportFilters = { ...filters };
+    delete exportFilters.page;
+    delete exportFilters.limit;
+    const tours = await this.getAll(exportFilters, companyId, { reqUser: { role: companyId ? 'Vendor' : 'SuperAdmin' } });
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'TourSales Vendor Portal';
@@ -792,7 +1252,7 @@ class ToursService {
       row.values = [
         t.id,
         t.title,
-        t.type === 'DOMESTIC' ? '🇦🇿 Daxili' : '✈️ Xarici',
+        t.type === 'DOMESTIC' ? 'Daxili' : 'Xarici',
         t.destinationCountry ? `${t.destinationCountry} - ${t.region}` : (t.region || '-'),
         `${t.basePrice || t.price || 0} ${t.currency || 'AZN'}`,
         startFormatted,
@@ -834,6 +1294,78 @@ class ToursService {
 
     const buffer = await workbook.xlsx.writeBuffer();
     return buffer;
+  }
+
+  // Real database-driven trending destinations with live tour counts
+  async getTrendingDestinations() {
+    const cacheKey = 'tours_trending_destinations';
+    const cached = cacheService.get(cacheKey);
+    if (cached) return cached;
+
+    const activeTours = await prisma.tour.findMany({
+      where: {
+        status: 'Active',
+        deletedAt: null
+      },
+      select: {
+        id: true,
+        type: true,
+        destinationCountry: true,
+        regions: { select: { name: true } },
+        images: true
+      }
+    });
+
+    const regionCounts = {};
+    const countryCounts = {};
+
+    activeTours.forEach((tour) => {
+      if (tour.type === 'DOMESTIC') {
+        if (tour.regions && tour.regions.length > 0) {
+          tour.regions.forEach((r) => {
+            const name = (r.name || '').trim();
+            if (name) regionCounts[name] = (regionCounts[name] || 0) + 1;
+          });
+        }
+      } else if (tour.type === 'FOREIGN' && tour.destinationCountry) {
+        const country = (tour.destinationCountry || '').trim();
+        if (country) countryCounts[country] = (countryCounts[country] || 0) + 1;
+      }
+    });
+
+    const curatedDestinations = [
+      {
+        id: 'dest-istanbul',
+        name: 'İstanbul, Türkiyə',
+        count: (countryCounts['Türkiyə'] || countryCounts['Turkey']) ? `${countryCounts['Türkiyə'] || countryCounts['Turkey']} Aktiv Tur` : 'Populyar İstiqamət',
+        image: 'https://images.unsplash.com/photo-1524231757912-21f4fe3a7200?auto=format&fit=crop&q=80&w=600',
+        link: '/tours?type=FOREIGN&q=Istanbul'
+      },
+      {
+        id: 'dest-quba',
+        name: 'Quba & Şahdağ',
+        count: ((regionCounts['Quba'] || 0) + (regionCounts['Qusar'] || 0)) > 0 ? `${(regionCounts['Quba'] || 0) + (regionCounts['Qusar'] || 0)} Aktiv Tur` : 'Həftəsonu Turları',
+        image: 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=600',
+        link: '/tours?type=DOMESTIC&q=Quba'
+      },
+      {
+        id: 'dest-dubai',
+        name: 'Dubay, BƏƏ',
+        count: (countryCounts['BƏƏ'] || countryCounts['UAE'] || countryCounts['Dubay']) ? `${countryCounts['BƏƏ'] || countryCounts['UAE'] || countryCounts['Dubay']} Aktiv Tur` : 'Lüks İstirahət',
+        image: 'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&q=80&w=600',
+        link: '/tours?type=FOREIGN&q=Dubay'
+      },
+      {
+        id: 'dest-qebele',
+        name: 'Qəbələ & İsmayıllı',
+        count: ((regionCounts['Qəbələ'] || 0) + (regionCounts['İsmayıllı'] || 0)) > 0 ? `${(regionCounts['Qəbələ'] || 0) + (regionCounts['İsmayıllı'] || 0)} Aktiv Tur` : 'Təbiət Qoynunda',
+        image: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&q=80&w=600',
+        link: '/tours?type=DOMESTIC&q=Qebele'
+      }
+    ];
+
+    cacheService.set(cacheKey, curatedDestinations, 300);
+    return curatedDestinations;
   }
 }
 

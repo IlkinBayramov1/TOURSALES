@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Check, AlertTriangle } from 'lucide-react';
 import { Company, CompanyNotificationSettings } from '@toursales/types';
 import { Button } from '@toursales/ui';
 import './NotificationsTab.css';
@@ -106,7 +107,7 @@ export const NotificationsTab: React.FC<NotificationsTabProps> = ({
       {notification && (
         <div className={`tab-notification ${notification.type}`}>
           <div className="notification-icon">
-            {notification.type === 'success' ? '✓' : '⚠️'}
+            {notification.type === 'success' ? <Check size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
           </div>
           <span>{notification.text}</span>
         </div>

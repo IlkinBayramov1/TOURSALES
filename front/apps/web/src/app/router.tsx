@@ -1,6 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
+import { NotFoundPage } from './NotFoundPage';
 
 // Home
 import { HomePage } from '../pages/HomePage/HomePage';
@@ -49,12 +50,16 @@ import { BlogDetailPage } from '../modules/cms/pages/BlogDetailPage/BlogDetailPa
 import { FAQPage } from '../modules/cms/pages/FAQPage/FAQPage';
 import { TermsPage } from '../modules/cms/pages/TermsPage/TermsPage';
 import { PrivacyPage } from '../modules/cms/pages/PrivacyPage/PrivacyPage';
+import { AboutPage } from '../modules/cms/pages/AboutPage/AboutPage';
+import { ContactPage } from '../modules/cms/pages/ContactPage/ContactPage';
 
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
       {/* Public Pages */}
       <Route path="/" element={<HomePage />} />
+      <Route path="/about" element={<AboutPage />} />
+      <Route path="/contact" element={<ContactPage />} />
       <Route path="/catalog" element={<TourCatalogPage />} />
       <Route path="/tours" element={<TourCatalogPage />} />
       <Route path="/tours/:id" element={<TourDetailsPage />} />
@@ -67,11 +72,56 @@ export const AppRoutes: React.FC = () => {
       {/* Hotels & Accommodation (Faza 3) */}
       <Route path="/hotels" element={<HotelCatalogPage />} />
       <Route path="/hotels/:id" element={<HotelDetailsPage />} />
-      <Route path="/hotels/checkout/:roomTypeId" element={<HotelCheckoutPage />} />
+      <Route
+        path="/hotels/checkout/:roomTypeId"
+        element={
+          <ProtectedRoute>
+            <HotelCheckoutPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Custom Private & Corporate Tour Builder (Faza 5) */}
-      <Route path="/custom-tour" element={<CustomTourWizardPage />} />
-      <Route path="/custom-tour/:id" element={<CustomTourBidsPage />} />
+      <Route
+        path="/custom-tour"
+        element={
+          <ProtectedRoute>
+            <CustomTourWizardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/custom-tour/:id"
+        element={
+          <ProtectedRoute>
+            <CustomTourBidsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/custom-tours"
+        element={
+          <ProtectedRoute>
+            <MyCustomToursPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/custom-tours/my"
+        element={
+          <ProtectedRoute>
+            <MyCustomToursPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/my-custom-tours"
+        element={
+          <ProtectedRoute>
+            <MyCustomToursPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Auth */}
       <Route path="/login" element={<LoginPage />} />
@@ -102,7 +152,15 @@ export const AppRoutes: React.FC = () => {
         }
       />
       <Route
-        path="/checkout/:bookingId"
+        path="/checkout/:tourId"
+        element={
+          <ProtectedRoute>
+            <CheckoutPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/checkout"
         element={
           <ProtectedRoute>
             <CheckoutPage />
@@ -126,6 +184,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute>
             <BookingHistoryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/account/custom-tours"
+        element={
+          <ProtectedRoute>
+            <MyCustomToursPage />
           </ProtectedRoute>
         }
       />
@@ -172,18 +238,8 @@ export const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Customer Custom Tours & Bids */}
-      <Route
-        path="/account/custom-tours"
-        element={
-          <ProtectedRoute>
-            <MyCustomToursPage />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Catch-all redirect */}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      {/* 404 Page */}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 };

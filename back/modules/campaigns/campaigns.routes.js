@@ -15,8 +15,8 @@ router.post('/validate', authMiddleware({ isPublic: true }), campaignsController
 // Bütün daxili kampaniya marşrutları üçün auth tələb olunur
 router.use(authMiddleware());
 
-router.get('/', requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), campaignsController.getAll);
-router.get('/kpi', requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), campaignsController.getKPI);
+router.get('/', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), campaignsController.getAll);
+router.get('/kpi', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), campaignsController.getKPI);
 router.post('/', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), validateCampaign, campaignsController.create);
 router.patch('/:id/status', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), campaignsController.toggleStatus);
 router.delete('/:id', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), campaignsController.delete);

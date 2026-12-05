@@ -1,5 +1,5 @@
 import React from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useTourDetail } from '@/modules/tour/hooks/useTourDetail';
 import { useBookingFlow } from '@/modules/booking/hooks/useBookingFlow';
 import { useSeatSelection } from '@/modules/booking/hooks/useSeatSelection';
@@ -7,6 +7,7 @@ import { BookingStepIndicator } from './components/BookingStepIndicator/BookingS
 import { SeatSelectionStep } from './components/SeatSelectionStep/SeatSelectionStep';
 import { PassengerDetailsStep } from './components/PassengerDetailsStep/PassengerDetailsStep';
 import { BookingSummaryCard } from '@/modules/booking/components/BookingSummaryCard/BookingSummaryCard';
+import { PromoInput } from '@/modules/booking/components/PromoInput/PromoInput';
 import { Button, Spinner } from '@toursales/ui';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useToast } from '@/shared/context/ToastContext';
@@ -14,16 +15,26 @@ import './BookingPage.css';
 
 export const BookingPage: React.FC = () => {
   const { tourId } = useParams<{ tourId: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { tour, loading: tourLoading } = useTourDetail(tourId);
   const { addToast } = useToast();
 
+  const isForeign = tour?.type === 'FOREIGN';
+  const urlPax = parseInt(searchParams.get('pax') || '1', 10);
+  const initialPaxCount = !isNaN(urlPax) && urlPax > 0 ? urlPax : 1;
+  const initialPromoCode = (searchParams.get('promo') || '').trim().toUpperCase();
+
+  // For foreign tours, avoid bus seat locking sockets
+  const seatTourId = isForeign ? '' : (tourId || '');
   const {
     seatMatrix,
     selectedSeats,
     toggleSeat,
+    extendLock,
+    isSocketConnected,
     lockTimeRemaining,
-  } = useSeatSelection(tourId || '');
+  } = useSeatSelection(seatTourId);
 
   const {
     step,
@@ -31,10 +42,14 @@ export const BookingPage: React.FC = () => {
     passengers,
     updatePassenger,
     copyPassengerDetailsToAll,
+    addPassenger,
+    removePassenger,
     promoCode,
     setPromoCode,
+    promoError,
+    clearPromo,
     priceBreakdown,
-  } = useBookingFlow(tour, selectedSeats);
+  } = useBookingFlow(tour, isForeign ? undefined : selectedSeats, initialPaxCount, initialPromoCode);
 
   if (tourLoading || !tour) {
     return (
@@ -65,7 +80,7 @@ export const BookingPage: React.FC = () => {
     // Validate each passenger individually with explicit feedback
     for (let i = 0; i < passengers.length; i++) {
       const p = passengers[i];
-      const pLabel = `Sərnişin #${i + 1} (Oturacaq ${p.seatNumber})`;
+      const pLabel = isForeign ? `Sərnişin #${i + 1}` : `Sərnişin #${i + 1} (Oturacaq ${p.seatNumber})`;
 
       if (!p.fullName || p.fullName.trim().split(/\s+/).length < 2) {
         addToast({
@@ -134,7 +149,7 @@ export const BookingPage: React.FC = () => {
       JSON.stringify({
         tourId: tour.id,
         tour,
-        selectedSeats,
+        selectedSeats: isForeign ? [] : selectedSeats,
         passengers: normalizedPassengers,
         promoCode,
         priceBreakdown,
@@ -148,22 +163,32 @@ export const BookingPage: React.FC = () => {
     <div className="web-booking-page">
       <div className="web-container">
         {/* Step Indicator */}
-        <BookingStepIndicator currentStep={step} />
+        <BookingStepIndicator currentStep={step} isForeignTour={isForeign} />
 
         <div className="web-booking-layout">
           {/* Main Content Step */}
           <main className="web-booking-main">
-            {step === 1 && (
+            {isForeign ? (
+              /* Foreign Tour: Direct Passenger Details Flow (No Bus Seat Map) */
               <>
-                <SeatSelectionStep
-                  seatMatrix={seatMatrix}
-                  selectedSeats={selectedSeats}
-                  onToggleSeat={toggleSeat}
-                  lockTimeRemaining={lockTimeRemaining}
-                  promoCode={promoCode}
-                  onApplyPromo={setPromoCode}
-                  promoDiscount={priceBreakdown?.promoDiscount}
+                <PassengerDetailsStep
+                  passengers={passengers}
+                  onUpdatePassenger={updatePassenger}
+                  onCopyDetailsToAll={copyPassengerDetailsToAll}
+                  isForeignTour={true}
+                  onAddPassenger={addPassenger}
+                  onRemovePassenger={removePassenger}
                 />
+
+                <div className="web-seat-step-promo-box" style={{ marginTop: 16 }}>
+                  <PromoInput
+                    onApplyPromo={setPromoCode}
+                    onRemovePromo={clearPromo}
+                    appliedPromo={promoCode}
+                    discountAmount={priceBreakdown?.promoDiscount}
+                    promoError={promoError}
+                  />
+                </div>
 
                 <div className="web-booking-step-actions">
                   <Link to={`/tours/${tour.id}`}>
@@ -174,42 +199,79 @@ export const BookingPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    disabled={selectedSeats.length === 0}
-                    onClick={handleProceedToStep2}
-                    rightIcon={<ArrowRight size={16} />}
-                  >
-                    Sərnişin Məlumatlarına Keç ({selectedSeats.length} yer)
-                  </Button>
-                </div>
-              </>
-            )}
-
-            {step === 2 && (
-              <>
-                <PassengerDetailsStep
-                  passengers={passengers}
-                  onUpdatePassenger={updatePassenger}
-                  onCopyDetailsToAll={copyPassengerDetailsToAll}
-                  isForeignTour={tour.type === 'FOREIGN'}
-                />
-
-                <div className="web-booking-step-actions">
-                  <Button
-                    variant="ghost"
-                    leftIcon={<ArrowLeft size={16} />}
-                    onClick={() => setStep(1)}
-                  >
-                    Oturacaq Seçiminə Qayıt
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="lg"
                     onClick={handleProceedToCheckout}
                     rightIcon={<ArrowRight size={16} />}
                   >
-                    Ödəniş Mərhələsinə Keç
+                    Ödəniş Mərhələsinə Keç ({passengers.length} sərnişin)
                   </Button>
                 </div>
+              </>
+            ) : (
+              /* Domestic Tour: Standard 2-Step Flow (Seats -> Passengers) */
+              <>
+                {step === 1 && (
+                  <>
+                    <SeatSelectionStep
+                      seatMatrix={seatMatrix}
+                      selectedSeats={selectedSeats}
+                      onToggleSeat={toggleSeat}
+                      lockTimeRemaining={lockTimeRemaining}
+                      promoCode={promoCode}
+                      onApplyPromo={setPromoCode}
+                      onRemovePromo={clearPromo}
+                      promoDiscount={priceBreakdown?.promoDiscount}
+                      promoError={promoError}
+                      onExtendLock={extendLock}
+                      isSocketConnected={isSocketConnected}
+                    />
+
+                    <div className="web-booking-step-actions">
+                      <Link to={`/tours/${tour.id}`}>
+                        <Button variant="ghost" leftIcon={<ArrowLeft size={16} />}>
+                          Tura Qayıt
+                        </Button>
+                      </Link>
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        disabled={selectedSeats.length === 0}
+                        onClick={handleProceedToStep2}
+                        rightIcon={<ArrowRight size={16} />}
+                      >
+                        Sərnişin Məlumatlarına Keç ({selectedSeats.length} yer)
+                      </Button>
+                    </div>
+                  </>
+                )}
+
+                {step === 2 && (
+                  <>
+                    <PassengerDetailsStep
+                      passengers={passengers}
+                      onUpdatePassenger={updatePassenger}
+                      onCopyDetailsToAll={copyPassengerDetailsToAll}
+                      isForeignTour={false}
+                    />
+
+                    <div className="web-booking-step-actions">
+                      <Button
+                        variant="ghost"
+                        leftIcon={<ArrowLeft size={16} />}
+                        onClick={() => setStep(1)}
+                      >
+                        Oturacaq Seçiminə Qayıt
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        onClick={handleProceedToCheckout}
+                        rightIcon={<ArrowRight size={16} />}
+                      >
+                        Ödəniş Mərhələsinə Keç
+                      </Button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </main>
@@ -220,6 +282,7 @@ export const BookingPage: React.FC = () => {
               tour={tour}
               selectedSeats={selectedSeats}
               priceBreakdown={priceBreakdown}
+              passengersCount={passengers.length}
             />
           </aside>
         </div>

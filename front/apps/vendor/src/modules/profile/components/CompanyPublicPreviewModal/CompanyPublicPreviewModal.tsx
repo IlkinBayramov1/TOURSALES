@@ -1,4 +1,20 @@
 import React, { useState } from 'react';
+import {
+  Eye,
+  Check,
+  Link2,
+  X,
+  Star,
+  MapPin,
+  Building2,
+  FileText,
+  Phone,
+  AlertCircle,
+  Mail,
+  Clock,
+  Globe,
+  Share2
+} from 'lucide-react';
 import { Company, CompanySocialLinks } from '@toursales/types';
 import './CompanyPublicPreviewModal.css';
 
@@ -36,37 +52,13 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
     'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=300&auto=format&fit=crop&q=80';
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/agencies/${company.id}`;
+    const webBaseUrl = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
+    const url = `${webBaseUrl}/agencies/${company.id}`;
     navigator.clipboard.writeText(url).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     });
   };
-
-  // Nümunəvi tur kartları (müştəri vitrini üçün)
-  const sampleTours = [
-    {
-      id: 'tour-sample-1',
-      title: 'Quba - Qusar - Şahdağ Dağ İstirahəti',
-      price: 45,
-      duration: '1 gün',
-      image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600&auto=format&fit=crop&q=80'
-    },
-    {
-      id: 'tour-sample-2',
-      title: 'Qəbələ - Şəki Xan Sarayı Mədəni Turu',
-      price: 85,
-      duration: '2 gün / 1 gecə',
-      image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&auto=format&fit=crop&q=80'
-    },
-    {
-      id: 'tour-sample-3',
-      title: 'Lənkəran - Lerik Təbiət və Çay Turu',
-      price: 55,
-      duration: '1 gün',
-      image: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600&auto=format&fit=crop&q=80'
-    }
-  ];
 
   return (
     <div className="preview-modal-overlay" onClick={onClose}>
@@ -74,7 +66,10 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
         {/* Modal Top Bar */}
         <div className="preview-modal-topbar">
           <div className="preview-badge-group">
-            <span className="live-preview-tag">👁️ Müştəri Gözü ilə Canlı Baxış</span>
+            <span className="live-preview-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Eye size={14} strokeWidth={1.75} />
+              Müştəri Gözü ilə Canlı Baxış
+            </span>
             <span className="preview-mode-tag">İctimai Profil Vitrini</span>
           </div>
           <div className="preview-actions-group">
@@ -83,8 +78,10 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
               className="copy-public-link-btn"
               onClick={handleCopyLink}
               title="Müştərilərlə paylaşmaq üçün ictimai linki kopyala"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              {copied ? '✓ Link Kopyalandı' : '🔗 Linki Kopyala'}
+              {copied ? <Check size={14} strokeWidth={1.75} /> : <Link2 size={14} strokeWidth={1.75} />}
+              <span>{copied ? 'Link Kopyalandı' : 'Linki Kopyala'}</span>
             </button>
             <button
               type="button"
@@ -92,7 +89,7 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
               onClick={onClose}
               aria-label="Bağla"
             >
-              ✕
+              <X size={16} strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -111,56 +108,44 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
                 <div className="public-agency-title-row">
                   <h2 className="public-agency-name">{company.name}</h2>
                   <span className="public-verified-pill">
-                    ✓ Lisenziyalı Turoperator
+                    Lisenziyalı Turoperator
                   </span>
                 </div>
                 <p className="public-agency-legal">{company.legalName || 'Rəsmi Turizm və Səyahət Agentliyi'}</p>
                 <div className="public-meta-chips">
-                  <span className="meta-chip">★ {company.rating ? Number(company.rating).toFixed(1) : '4.9'} (140+ Rəy)</span>
-                  <span className="meta-chip">📍 {company.city || 'Bakı, Azərbaycan'}</span>
-                  {social.dtaRegistry && <span className="meta-chip">🏛️ {social.dtaRegistry}</span>}
-                  <span className="meta-chip">📋 VÖEN: {company.voen}</span>
+                  <span className="meta-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Star size={13} strokeWidth={1.75} />
+                    {company.rating ? `${Number(company.rating).toFixed(1)} / 5.0` : 'Yeni Tərəfdaş'}
+                  </span>
+                  <span className="meta-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <MapPin size={13} strokeWidth={1.75} />
+                    {company.city || 'Bakı, Azərbaycan'}
+                  </span>
+                  {social.dtaRegistry && (
+                    <span className="meta-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Building2 size={13} strokeWidth={1.75} />
+                      {social.dtaRegistry}
+                    </span>
+                  )}
+                  <span className="meta-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <FileText size={13} strokeWidth={1.75} />
+                    VÖEN: {company.voen || '—'}
+                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Main Grid: Info + Contact + Tours */}
+          {/* Main Grid: Info + Contact */}
           <div className="public-preview-grid">
-            {/* Left Column: Bio & Active Tours */}
+            {/* Left Column: Bio */}
             <div className="public-left-col">
               <div className="public-card">
                 <h3 className="public-card-title">Agentlik Haqqında</h3>
                 <p className="public-bio-text">
                   {company.description ||
-                    'Azərbaycanın dilbər guşələrinə yüksək komfortlu və peşəkar turlar təşkil edən aparıcı turizm şirkəti. Müştərilərimizə unudulmaz təcrübə, təhlükəsiz nəqliyyat və sertifikatlı bələdçi xidməti təqdim edirik.'}
+                    'Azərbaycanın dilbər guşələrinə yüksək komfortlu və peşəkar turlar təşkil edən rəsmi turizm şirkəti.'}
                 </p>
-              </div>
-
-              <div className="public-card">
-                <div className="card-header-between">
-                  <h3 className="public-card-title">Aktiv Satışda Olan Turlar</h3>
-                  <span className="tour-count-badge">3 Populyar Tur</span>
-                </div>
-
-                <div className="preview-tours-list">
-                  {sampleTours.map((t) => (
-                    <div key={t.id} className="preview-tour-item">
-                      <img src={t.image} alt={t.title} className="preview-tour-thumb" />
-                      <div className="preview-tour-details">
-                        <h4 className="preview-tour-name">{t.title}</h4>
-                        <div className="preview-tour-meta">
-                          <span>⏱️ {t.duration}</span>
-                          <span>•</span>
-                          <span className="preview-tour-price">{t.price} ₼ / nəfər</span>
-                        </div>
-                      </div>
-                      <button type="button" className="preview-book-mock-btn" disabled>
-                        Bilet Al
-                      </button>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
 
@@ -171,16 +156,16 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
                 
                 <div className="contact-list">
                   <div className="contact-entry">
-                    <span className="entry-icon">📞</span>
+                    <span className="entry-icon"><Phone size={15} strokeWidth={1.75} /></span>
                     <div>
                       <span className="entry-label">Əsas Telefon</span>
-                      <strong className="entry-val">{company.phone || company.phoneNumber || '+994 50 123 45 67'}</strong>
+                      <strong className="entry-val">{company.phone || company.phoneNumber || '—'}</strong>
                     </div>
                   </div>
 
                   {social.hotline && (
                     <div className="contact-entry">
-                      <span className="entry-icon">🚨</span>
+                      <span className="entry-icon"><AlertCircle size={15} strokeWidth={1.75} /></span>
                       <div>
                         <span className="entry-label">24/7 Qaynar Xətt</span>
                         <strong className="entry-val hotline-highlight">{social.hotline}</strong>
@@ -189,32 +174,32 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
                   )}
 
                   <div className="contact-entry">
-                    <span className="entry-icon">✉️</span>
+                    <span className="entry-icon"><Mail size={15} strokeWidth={1.75} /></span>
                     <div>
                       <span className="entry-label">Rəsmi E-poçt</span>
-                      <span className="entry-val">{company.email || 'info@aztour.az'}</span>
+                      <span className="entry-val">{company.email || '—'}</span>
                     </div>
                   </div>
 
                   <div className="contact-entry">
-                    <span className="entry-icon">🏢</span>
+                    <span className="entry-icon"><Building2 size={15} strokeWidth={1.75} /></span>
                     <div>
                       <span className="entry-label">Ofis Ünvanı</span>
-                      <span className="entry-val">{company.address || 'Nizami küçəsi 48, Bakı'}</span>
+                      <span className="entry-val">{company.address || '—'}</span>
                     </div>
                   </div>
 
                   <div className="contact-entry">
-                    <span className="entry-icon">🕒</span>
+                    <span className="entry-icon"><Clock size={15} strokeWidth={1.75} /></span>
                     <div>
                       <span className="entry-label">İş Rejimi</span>
-                      <span className="entry-val">{company.workingHours || '09:00 - 19:00 (B.e - Şənbə)'}</span>
+                      <span className="entry-val">{company.workingHours || '09:00 - 19:00'}</span>
                     </div>
                   </div>
 
                   {company.website && (
                     <div className="contact-entry">
-                      <span className="entry-icon">🌐</span>
+                      <span className="entry-icon"><Globe size={15} strokeWidth={1.75} /></span>
                       <div>
                         <span className="entry-label">Vebsayt</span>
                         <a href={company.website} target="_blank" rel="noreferrer" className="entry-link">
@@ -231,22 +216,22 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
                   <div className="socials-btns-row">
                     {social.instagram && (
                       <a href={social.instagram} target="_blank" rel="noreferrer" className="social-pill-btn ig">
-                        📸 Instagram
+                        <Share2 size={13} strokeWidth={1.75} /> Instagram
                       </a>
                     )}
                     {social.whatsapp && (
                       <a href={`https://wa.me/${social.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="social-pill-btn wa">
-                        💬 WhatsApp
+                        <Phone size={13} strokeWidth={1.75} /> WhatsApp
                       </a>
                     )}
                     {social.facebook && (
                       <a href={social.facebook} target="_blank" rel="noreferrer" className="social-pill-btn fb">
-                        📘 Facebook
+                        <Globe size={13} strokeWidth={1.75} /> Facebook
                       </a>
                     )}
                     {social.telegram && (
                       <a href={social.telegram} target="_blank" rel="noreferrer" className="social-pill-btn tg">
-                        ✈️ Telegram
+                        <Share2 size={13} strokeWidth={1.75} /> Telegram
                       </a>
                     )}
                   </div>

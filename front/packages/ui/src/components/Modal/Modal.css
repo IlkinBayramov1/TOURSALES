@@ -1,47 +1,49 @@
 .ui-modal-overlay {
   position: fixed;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(8px);
+  background-color: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: var(--z-modal, 1000);
   padding: 1rem;
-  animation: fadeIn 0.2s ease-out;
+  animation: uiModalFadeIn 0.18s ease-out;
 }
 
 .ui-modal-container {
-  background: #ffffff;
+  background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+  box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
   max-height: 90vh;
   width: 100%;
-  animation: scaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: uiModalScaleUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
 }
 
-.ui-modal-sm { max-width: 400px; }
-.ui-modal-md { max-width: 550px; }
+.ui-modal-sm { max-width: 420px; }
+.ui-modal-md { max-width: 560px; }
 .ui-modal-lg { max-width: 800px; }
-.ui-modal-xl { max-width: 1100px; }
+.ui-modal-xl { max-width: 1080px; }
 
 .ui-modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
   padding: 1.25rem 1.5rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .ui-modal-title {
   margin: 0;
-  font-size: 1.25rem;
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-primary);
 }
 
 .ui-modal-close {
@@ -54,7 +56,7 @@
   justify-content: center;
   padding: 0.4rem;
   border-radius: var(--radius-sm);
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .ui-modal-close:hover {
@@ -65,27 +67,32 @@
 .ui-modal-body {
   padding: 1.5rem;
   overflow-y: auto;
+  color: var(--text-primary);
 }
 
 .ui-modal-footer {
-  padding: 1.25rem 1.5rem;
+  padding: 1rem 1.5rem;
   border-top: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.75rem;
-  background: #f8fafc;
+  background: var(--bg-app);
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes scaleUp {
+@keyframes uiModalFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.95) translateY(10px);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes uiModalScaleUp {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
   }
   to {
     opacity: 1;

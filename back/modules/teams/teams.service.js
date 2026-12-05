@@ -1,7 +1,21 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+
+const generateSecureTempPassword = () => crypto.randomBytes(8).toString('base64url');
+
+const revokeAllUserSessions = async (userId, reason, tx = prisma) => {
+  await Promise.all([
+    tx.session.deleteMany({ where: { userId } }),
+    tx.refreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: reason }
+    })
+  ]);
+};
 
 class TeamsService {
   async getTeamMembers(companyId) {
@@ -54,7 +68,8 @@ class TeamsService {
   }
 
   async inviteMember(companyId, inviterUser, { name, email, phone, role, password }) {
-    const inviterRole = (inviterUser?.agencyRole || 'OWNER').toUpperCase();
+    const isSuperAdmin = inviterUser?.role === ROLES.SUPERADMIN;
+    const inviterRole = isSuperAdmin ? 'OWNER' : (inviterUser?.agencyRole || '').toUpperCase();
     if (inviterRole !== 'OWNER' && inviterRole !== 'MANAGER') {
       throw ApiError.forbidden('Yalnız şirkət rəhbəri və ya meneceri yeni əməkdaş əlavə edə bilər.');
     }
@@ -65,8 +80,8 @@ class TeamsService {
     }
 
     // 1. Abunəlik planı üzrə komanda üzvü kvotasının yoxlanılması (SaaS Quota Guard)
-    const company = await prisma.company.findUnique({
-      where: { id: companyId },
+    const company = await prisma.company.findFirst({
+      where: { id: companyId, deletedAt: null },
       include: { plan: true },
     });
 
@@ -88,8 +103,9 @@ class TeamsService {
       }
     }
 
+    const normalizedEmail = String(email).toLowerCase().trim();
     const existing = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
+      where: { email: normalizedEmail },
     });
 
     if (existing) {
@@ -99,15 +115,20 @@ class TeamsService {
     const validRoles = ['MANAGER', 'ACCOUNTANT', 'GUIDE', 'OWNER'];
     const safeRole = validRoles.includes(assignedRole) ? assignedRole : 'GUIDE';
 
-    const plainPassword = password?.trim() || 'password123';
+    const generatedPassword = !password?.trim();
+    const plainPassword = password?.trim() || generateSecureTempPassword();
+    if (plainPassword.length < 8) {
+      throw ApiError.badRequest('Şifrə ən azı 8 simvoldan ibarət olmalıdır.');
+    }
+
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
     const userId = await generateUniqueId('U', 'user');
 
     const newUser = await prisma.user.create({
       data: {
         id: userId,
-        name: name.trim(),
-        email: email.toLowerCase().trim(),
+        name: String(name).trim(),
+        email: normalizedEmail,
         password: hashedPassword,
         hashAlgorithm: 'BCRYPT',
         role: 'Vendor',
@@ -128,7 +149,6 @@ class TeamsService {
       },
     });
 
-    // Log to AuditLog
     try {
       const audId = await generateUniqueId('AUD', 'auditLog');
       await prisma.auditLog.create({
@@ -159,11 +179,17 @@ class TeamsService {
       status: newUser.status,
       createdAt: newUser.createdAt,
       assignedToursCount: 0,
+      ...(generatedPassword ? { tempPassword: plainPassword } : {}),
     };
   }
 
   async updateMember(companyId, inviterUser, memberId, { name, phone, role, status }) {
-    const inviterRole = (inviterUser?.agencyRole || 'OWNER').toUpperCase();
+    const isSuperAdmin = inviterUser?.role === ROLES.SUPERADMIN;
+    const inviterRole = isSuperAdmin ? 'OWNER' : (inviterUser?.agencyRole || '').toUpperCase();
+    if (inviterRole !== 'OWNER' && inviterRole !== 'MANAGER') {
+      throw ApiError.forbidden('Əməkdaş məlumatlarını yeniləmək üçün səlahiyyətiniz çatmır.');
+    }
+
     const user = await prisma.user.findFirst({
       where: { id: memberId, companyId, deletedAt: null },
     });
@@ -172,48 +198,65 @@ class TeamsService {
       throw ApiError.notFound('Əməkdaş tapılmadı.');
     }
 
-    if (user.agencyRole === 'OWNER' && inviterRole !== 'OWNER') {
+    const targetRole = (user.agencyRole || 'GUIDE').toUpperCase();
+
+    // Rol iyerarxiyası: MANAGER nə OWNER-i, nə də digər MANAGER-i redaktə edə bilməz
+    if (targetRole === 'OWNER' && inviterRole !== 'OWNER') {
       throw ApiError.forbidden('Şirkət rəhbərinin məlumatlarını yalnız rəhbər özü redaktə edə bilər.');
     }
+    if (targetRole === 'MANAGER' && inviterRole !== 'OWNER') {
+      throw ApiError.forbidden('Menecerin məlumatlarını yalnız şirkət rəhbəri redaktə edə bilər.');
+    }
 
-    if (role && role.toUpperCase() === 'OWNER' && inviterRole !== 'OWNER') {
+    const requestedRole = role ? String(role).toUpperCase() : null;
+    if (requestedRole === 'OWNER' && inviterRole !== 'OWNER') {
       throw ApiError.forbidden('Yalnız şirkət rəhbəri rəhbər təyin edə bilər.');
+    }
+    if (requestedRole === 'MANAGER' && inviterRole !== 'OWNER') {
+      throw ApiError.forbidden('Menecer rolunu yalnız şirkət rəhbəri təyin edə bilər.');
     }
 
     const updateData = {};
-    if (name) updateData.name = name.trim();
+    if (name) updateData.name = String(name).trim();
     if (phone !== undefined) updateData.phoneNumber = phone?.trim() || null;
-    if (role) {
+    if (requestedRole) {
       const validRoles = ['MANAGER', 'ACCOUNTANT', 'GUIDE', 'OWNER'];
-      if (validRoles.includes(role.toUpperCase())) {
-        updateData.agencyRole = role.toUpperCase();
+      if (validRoles.includes(requestedRole)) {
+        updateData.agencyRole = requestedRole;
       }
     }
     if (status) {
       const validStatuses = ['Active', 'Suspended'];
       if (validStatuses.includes(status)) {
-        if (user.agencyRole === 'OWNER' && status === 'Suspended') {
+        if (targetRole === 'OWNER' && status === 'Suspended') {
           throw ApiError.badRequest('Şirkət rəhbərinin statusu dondurula bilməz.');
         }
         updateData.status = status;
       }
     }
 
-    const updated = await prisma.user.update({
-      where: { id: memberId },
-      data: updateData,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        agencyRole: true,
-        phoneNumber: true,
-        status: true,
-        createdAt: true,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.user.update({
+        where: { id: memberId },
+        data: updateData,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          agencyRole: true,
+          phoneNumber: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+
+      if (updateData.status === 'Suspended') {
+        await revokeAllUserSessions(memberId, 'MEMBER_SUSPENDED', tx);
+      }
+
+      return saved;
     });
 
-    // Log update
     try {
       const audId = await generateUniqueId('AUD', 'auditLog');
       await prisma.auditLog.create({
@@ -237,7 +280,8 @@ class TeamsService {
   }
 
   async removeMember(companyId, inviterUser, memberId) {
-    const inviterRole = (inviterUser?.agencyRole || 'OWNER').toUpperCase();
+    const isSuperAdmin = inviterUser?.role === ROLES.SUPERADMIN;
+    const inviterRole = isSuperAdmin ? 'OWNER' : (inviterUser?.agencyRole || '').toUpperCase();
     if (inviterRole !== 'OWNER' && inviterRole !== 'MANAGER') {
       throw ApiError.forbidden('Əməkdaşı silmək üçün səlahiyyətiniz çatmır.');
     }
@@ -250,24 +294,27 @@ class TeamsService {
       throw ApiError.notFound('Əməkdaş tapılmadı.');
     }
 
-    if (user.agencyRole === 'OWNER') {
+    const targetRole = (user.agencyRole || 'GUIDE').toUpperCase();
+    if (targetRole === 'OWNER') {
       throw ApiError.badRequest('Şirkət sahibini komandadan silmək mümkün deyil.');
     }
 
-    if (user.agencyRole === 'MANAGER' && inviterRole !== 'OWNER') {
+    if (targetRole === 'MANAGER' && inviterRole !== 'OWNER') {
       throw ApiError.forbidden('Meneceri yalnız şirkət rəhbəri silə bilər.');
     }
 
-    await prisma.user.update({
-      where: { id: memberId },
-      data: {
-        companyId: null,
-        deletedAt: new Date(),
-        status: 'Suspended',
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: memberId },
+        data: {
+          companyId: null,
+          deletedAt: new Date(),
+          status: 'Suspended',
+        },
+      });
+      await revokeAllUserSessions(memberId, 'MEMBER_REMOVED', tx);
     });
 
-    // Log removal
     try {
       const audId = await generateUniqueId('AUD', 'auditLog');
       await prisma.auditLog.create({
@@ -286,11 +333,12 @@ class TeamsService {
       console.error('Failed to write audit log:', e);
     }
 
-    return { success: true, message: 'Əməkdaş komandadan uğurla silindi.' };
+    return { success: true, message: 'Əməkdaş komandadan uğurla silindi və bütün sessiyaları ləğv edildi.' };
   }
 
   async resetMemberPassword(companyId, inviterUser, memberId, newPassword) {
-    const inviterRole = (inviterUser?.agencyRole || 'OWNER').toUpperCase();
+    const isSuperAdmin = inviterUser?.role === ROLES.SUPERADMIN;
+    const inviterRole = isSuperAdmin ? 'OWNER' : (inviterUser?.agencyRole || '').toUpperCase();
     if (inviterRole !== 'OWNER' && inviterRole !== 'MANAGER') {
       throw ApiError.forbidden('Şifrəni sıfırlamaq üçün səlahiyyətiniz çatmır.');
     }
@@ -303,20 +351,31 @@ class TeamsService {
       throw ApiError.notFound('Əməkdaş tapılmadı.');
     }
 
-    if (user.agencyRole === 'OWNER' && inviterUser?.id !== user.id && inviterRole !== 'OWNER') {
+    const targetRole = (user.agencyRole || 'GUIDE').toUpperCase();
+
+    // Rol iyerarxiyası: MANAGER nə OWNER-in, nə də digər MANAGER-in şifrəsini sıfırlaya bilməz
+    if (targetRole === 'OWNER' && inviterRole !== 'OWNER') {
       throw ApiError.forbidden('Şirkət rəhbərinin şifrəsini yalnız rəhbər özü dəyişə bilər.');
     }
+    if (targetRole === 'MANAGER' && inviterRole !== 'OWNER') {
+      throw ApiError.forbidden('Menecerin şifrəsini yalnız şirkət rəhbəri sıfırlaya bilər.');
+    }
 
-    // Əgər yeni şifrə verilməyibsə, təhlükəsiz müvəqqəti şifrə generasiya et
-    const plainPassword = newPassword?.trim() || `Pass#${Math.floor(100000 + Math.random() * 900000)}`;
+    // Kriptoqrafik təhlükəsiz müvəqqəti şifrə generasiyası
+    const plainPassword = newPassword?.trim() || generateSecureTempPassword();
+    if (plainPassword.length < 8) {
+      throw ApiError.badRequest('Yeni şifrə ən azı 8 simvoldan ibarət olmalıdır.');
+    }
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-    await prisma.user.update({
-      where: { id: memberId },
-      data: { password: hashedPassword, hashAlgorithm: 'BCRYPT' },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: memberId },
+        data: { password: hashedPassword, hashAlgorithm: 'BCRYPT' },
+      });
+      await revokeAllUserSessions(memberId, 'PASSWORD_RESET_BY_ADMIN', tx);
     });
 
-    // Audit log
     try {
       const audId = await generateUniqueId('AUD', 'auditLog');
       await prisma.auditLog.create({
@@ -327,7 +386,7 @@ class TeamsService {
           entityId: memberId,
           action: 'RESET_PASSWORD',
           performedBy: `${inviterUser?.name || 'Rəhbər'} (${inviterRole})`,
-          newValues: JSON.stringify({ email: user.email, note: 'Şifrə rəhbərlik tərəfindən sıfırlandı' }),
+          newValues: JSON.stringify({ email: user.email, note: 'Şifrə rəhbərlik tərəfindən sıfırlandı, sessiyalar ləğv edildi' }),
           createdAt: new Date(),
         },
       });
@@ -337,7 +396,7 @@ class TeamsService {
 
     return {
       success: true,
-      message: `'${user.name}' adlı əməkdaşın şifrəsi uğurla yeniləndi.`,
+      message: `'${user.name}' adlı əməkdaşın şifrəsi uğurla yeniləndi və bütün aktiv sessiyaları sonlandırıldı.`,
       tempPassword: plainPassword,
       email: user.email,
       name: user.name,
@@ -345,7 +404,8 @@ class TeamsService {
   }
 
   async toggleMemberStatus(companyId, inviterUser, memberId) {
-    const inviterRole = (inviterUser?.agencyRole || 'OWNER').toUpperCase();
+    const isSuperAdmin = inviterUser?.role === ROLES.SUPERADMIN;
+    const inviterRole = isSuperAdmin ? 'OWNER' : (inviterUser?.agencyRole || '').toUpperCase();
     if (inviterRole !== 'OWNER' && inviterRole !== 'MANAGER') {
       throw ApiError.forbidden('Statusu dəyişmək üçün səlahiyyətiniz çatmır.');
     }
@@ -358,32 +418,40 @@ class TeamsService {
       throw ApiError.notFound('Əməkdaş tapılmadı.');
     }
 
-    if (user.agencyRole === 'OWNER') {
+    const targetRole = (user.agencyRole || 'GUIDE').toUpperCase();
+    if (targetRole === 'OWNER') {
       if (inviterRole !== 'OWNER') {
         throw ApiError.forbidden('Şirkət rəhbərinin statusunu dəyişmək səlahiyyətiniz yoxdur.');
       }
       throw ApiError.badRequest('Şirkət rəhbərinin statusu dondurula bilməz.');
     }
 
-    if (user.agencyRole === 'MANAGER' && inviterRole !== 'OWNER') {
+    if (targetRole === 'MANAGER' && inviterRole !== 'OWNER') {
       throw ApiError.forbidden('Menecerin statusunu yalnız şirkət rəhbəri dəyişə bilər.');
     }
 
     const nextStatus = user.status === 'Active' ? 'Suspended' : 'Active';
 
-    const updated = await prisma.user.update({
-      where: { id: memberId },
-      data: { status: nextStatus },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        status: true,
-        agencyRole: true,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.user.update({
+        where: { id: memberId },
+        data: { status: nextStatus },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          agencyRole: true,
+        },
+      });
+
+      if (nextStatus === 'Suspended') {
+        await revokeAllUserSessions(memberId, 'MEMBER_SUSPENDED', tx);
+      }
+
+      return saved;
     });
 
-    // Audit log
     try {
       const audId = await generateUniqueId('AUD', 'auditLog');
       await prisma.auditLog.create({
@@ -406,9 +474,10 @@ class TeamsService {
     return {
       success: true,
       status: updated.status,
-      message: nextStatus === 'Suspended' 
-        ? `'${user.name}' adlı əməkdaşın girişi donduruldu.`
-        : `'${user.name}' adlı əməkdaşın girişi yenidən aktivləşdirildi.`,
+      message:
+        nextStatus === 'Suspended'
+          ? `'${user.name}' adlı əməkdaşın girişi donduruldu və sessiyaları sonlandırıldı.`
+          : `'${user.name}' adlı əməkdaşın girişi yenidən aktivləşdirildi.`,
       user: updated,
     };
   }
@@ -459,7 +528,7 @@ class TeamsService {
         module: 'Komanda və Giriş İcazələri (RBAC Team)',
         description: 'Yeni işçilər əlavə etmək, rolları dəyişmək, şifrələr',
         owner: 'Tam Nəzarət',
-        manager: 'Yalnız Bələdçi Əlavə Etmək',
+        manager: 'Yalnız Bələdçi / Mühasib Əlavə Etmək',
         accountant: 'Giriş Yoxdur',
         guide: 'Giriş Yoxdur',
       },
@@ -468,33 +537,36 @@ class TeamsService {
         description: 'Tərəfdaş sayt və proqramlar üçün API açarları',
         owner: 'Tam Giriş',
         manager: 'Giriş Yoxdur',
-        accountant: 'Giriş Yoxdur',
+        accountant: 'Yalnız Baxış',
         guide: 'Giriş Yoxdur',
       },
     ];
   }
 
   async getActivityLogs(companyId, query = {}) {
-    const { action, search, limit = 50 } = query;
+    const { action, search, limit } = query;
     const where = { tenantId: companyId };
 
     if (action && action !== 'ALL') {
       where.action = action;
     }
 
-    if (search) {
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
       where.OR = [
-        { performedBy: { contains: search } },
-        { entityName: { contains: search } },
-        { newValues: { contains: search } },
-        { oldValues: { contains: search } },
+        { performedBy: { contains: q } },
+        { entityName: { contains: q } },
+        { newValues: { contains: q } },
+        { oldValues: { contains: q } },
       ];
     }
+
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
 
     const logs = await prisma.auditLog.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: Math.min(100, Math.max(1, Number(limit))),
+      take: safeLimit,
     });
 
     return logs.map((l) => ({
@@ -513,4 +585,3 @@ class TeamsService {
 
 export const teamsService = new TeamsService();
 export default teamsService;
-

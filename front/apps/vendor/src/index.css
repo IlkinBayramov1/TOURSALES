@@ -6,9 +6,9 @@
 
 html, body {
   min-height: 100vh;
-  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);
-  background-color: var(--bg-secondary, #f8fafc);
-  color: var(--text-primary, #0f172a);
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
 }
 
 a {
@@ -20,7 +20,7 @@ button {
   font-family: inherit;
 }
 
-/* Custom Sleek Scrollbar */
+/* Corporate Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -31,12 +31,12 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-light, #cbd5e1);
-  border-radius: 9999px;
+  background: #CBD5E1;
+  border-radius: var(--radius-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted, #94a3b8);
+  background: #94A3B8;
 }
 
 .vendor-app-layout {
@@ -49,7 +49,7 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background-color: var(--bg-secondary, #f8fafc);
+  background-color: var(--bg-app);
 }
 
 .vendor-page-content {
@@ -77,16 +77,16 @@ button {
 }
 
 .vendor-page-title {
-  font-size: 24px;
-  font-weight: 800;
-  color: #0f172a;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text-primary);
   letter-spacing: -0.02em;
   margin: 0 0 4px 0;
 }
 
 .vendor-page-subtitle {
-  font-size: 14px;
-  color: #64748b;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
   margin: 0;
 }
-

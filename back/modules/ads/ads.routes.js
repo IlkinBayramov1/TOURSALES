@@ -16,12 +16,12 @@ router.post('/:id/click', adsController.recordClick);
 router.use(authMiddleware());
 
 // Paket marşrutları
-router.get('/packages', adsController.getPackages);
+router.get('/packages', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), adsController.getPackages);
 router.post('/packages', roleMiddleware(ROLES.SUPERADMIN), validateAdPackage, adsController.createPackage);
 
 // Reklam marşrutları
-router.get('/', requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), adsController.getAds);
-router.get('/kpi', requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), adsController.getKPI);
+router.get('/', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), adsController.getAds);
+router.get('/kpi', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT'), adsController.getKPI);
 router.post('/purchase', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), validateAdPurchase, adsController.purchaseAd);
 router.patch('/:id/status', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), adsController.toggleStatus);
 router.delete('/:id', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), adsController.deleteAd);

@@ -1,19 +1,19 @@
 import React from 'react';
 import { useVendorAuth, AgencyRole } from '../../context/VendorAuthContext';
-import { Eye, ShieldAlert, XCircle, RotateCcw } from 'lucide-react';
+import { Eye, RotateCcw } from 'lucide-react';
 import './SimulationBanner.css';
 
 export const SimulationBanner: React.FC = () => {
-  const { simulationRole, setSimulationRole } = useVendorAuth();
+  const { realAgencyRole, simulationRole, setSimulationRole } = useVendorAuth();
 
-  if (!simulationRole) return null;
+  if (!simulationRole || realAgencyRole !== 'OWNER') return null;
 
   const getRoleLabel = (role: AgencyRole) => {
     switch (role) {
-      case 'OWNER': return '👑 Şirkət Rəhbəri';
-      case 'MANAGER': return '🛡️ Menecer';
-      case 'ACCOUNTANT': return '📊 Mühasib';
-      case 'GUIDE': return '📱 Bələdçi';
+      case 'OWNER': return 'Şirkət Rəhbəri';
+      case 'MANAGER': return 'Menecer';
+      case 'ACCOUNTANT': return 'Mühasib';
+      case 'GUIDE': return 'Bələdçi';
       default: return role;
     }
   };
@@ -23,8 +23,7 @@ export const SimulationBanner: React.FC = () => {
       <div className="simulation-banner-inner">
         <div className="simulation-banner-info">
           <div className="simulation-pulse-indicator">
-            <span className="simulation-pulse-dot" />
-            <Eye size={16} />
+            <Eye size={16} strokeWidth={1.75} />
           </div>
           <div className="simulation-banner-texts">
             <div className="simulation-banner-title">
@@ -38,7 +37,6 @@ export const SimulationBanner: React.FC = () => {
         </div>
 
         <div className="simulation-banner-actions">
-          {/* Quick switch within banner */}
           <div className="simulation-switcher-inline">
             <label htmlFor="sim-role-select">Rolu Dəyiş:</label>
             <select
@@ -47,9 +45,9 @@ export const SimulationBanner: React.FC = () => {
               onChange={(e) => setSimulationRole(e.target.value as AgencyRole)}
               className="simulation-select-dropdown"
             >
-              <option value="MANAGER">🛡️ Menecer</option>
-              <option value="ACCOUNTANT">📊 Mühasib</option>
-              <option value="GUIDE">📱 Bələdçi</option>
+              <option value="MANAGER">Menecer</option>
+              <option value="ACCOUNTANT">Mühasib</option>
+              <option value="GUIDE">Bələdçi</option>
             </select>
           </div>
 
@@ -59,7 +57,7 @@ export const SimulationBanner: React.FC = () => {
             className="simulation-exit-btn"
             title="Real Şirkət Rəhbəri rejiminə qayıt"
           >
-            <RotateCcw size={14} />
+            <RotateCcw size={14} strokeWidth={1.75} />
             <span>Simulyasiyanı Dayandır (Rəhbər)</span>
           </button>
         </div>

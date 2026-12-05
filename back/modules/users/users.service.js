@@ -5,10 +5,13 @@ import ApiError from '../../core/api.error.js';
 
 class UsersService {
   async getAllCustomers(filters = {}) {
-    const { search } = filters;
+    const { search, page = 1, limit = 50 } = filters;
+    const take = Math.min(200, Math.max(1, Number(limit) || 50));
+    const skip = (Math.max(1, Number(page) || 1) - 1) * take;
 
     const where = {
-      role: 'User'
+      role: 'User',
+      deletedAt: null
     };
 
     if (search) {
@@ -20,6 +23,8 @@ class UsersService {
 
     const customers = await prisma.user.findMany({
       where,
+      skip,
+      take,
       orderBy: { createdAt: 'desc' }
     });
 
@@ -30,8 +35,8 @@ class UsersService {
           where: { contactEmail: customer.email }
         });
 
-        const totalSpent = bookings.reduce((sum, b) => sum + (b.paidAmount || 0), 0);
-        const debt = bookings.reduce((sum, b) => sum + (b.remainingAmount || 0), 0);
+        const totalSpent = Number(bookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0).toFixed(2));
+        const debt = Number(bookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0).toFixed(2));
 
         return {
           id: customer.id,
@@ -53,7 +58,7 @@ class UsersService {
 
   async getCustomerDetails(id) {
     const customer = await prisma.user.findFirst({
-      where: { id, role: 'User' }
+      where: { id, role: 'User', deletedAt: null }
     });
 
     if (!customer) return null;
@@ -63,8 +68,8 @@ class UsersService {
       include: { tour: true }
     });
 
-    const totalSpent = bookings.reduce((sum, b) => sum + (b.paidAmount || 0), 0);
-    const debt = bookings.reduce((sum, b) => sum + (b.remainingAmount || 0), 0);
+    const totalSpent = Number(bookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0).toFixed(2));
+    const debt = Number(bookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0).toFixed(2));
 
     return {
       id: customer.id,
@@ -90,7 +95,7 @@ class UsersService {
     const bookings = await prisma.booking.findMany({
       where: { contactEmail: customer.email }
     });
-    const totalRemaining = bookings.reduce((sum, b) => sum + (b.remainingAmount || 0), 0);
+    const totalRemaining = bookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0);
     if (totalRemaining > 0) {
       throw ApiError.badRequest('Aktiv borcu olan müştərini anonimləşdirmək/silmək olmaz.');
     }
@@ -114,15 +119,22 @@ class UsersService {
         data: {
           name: 'Anonymized User',
           email: anonymizedEmail,
-          password: 'ANONYMIZED_' + crypto.randomBytes(8).toString('hex'),
+          phoneNumber: null,
+          status: 'Suspended',
+          deletedAt: new Date(),
+          password: 'ANONYMIZED_' + crypto.randomBytes(16).toString('hex'),
           loyaltyPoints: 0,
           twoFactorEnabled: false,
           twoFactorSecret: null
         }
       }),
-      // Sessiyalarını sonlandırırıq
+      // Bütün aktiv sessiyaları və refresh tokenləri sonlandırırıq
       prisma.session.deleteMany({
         where: { userId: id }
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'USER_ANONYMIZED' }
       })
     ]);
 
@@ -286,16 +298,17 @@ class UsersService {
   async getFavorites(userId) {
     if (!userId) return [];
 
-    const favRows = await prisma.$queryRawUnsafe(
-      'SELECT tourId FROM user_favorites WHERE userId = ? ORDER BY createdAt DESC',
-      userId
-    );
+    const favRows = await prisma.userFavorite.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      select: { tourId: true }
+    });
 
     if (!favRows || favRows.length === 0) {
       return [];
     }
 
-    const tourIds = favRows.map(r => r.tourId);
+    const tourIds = favRows.map((r) => r.tourId);
     const tours = await prisma.tour.findMany({
       where: {
         id: { in: tourIds },
@@ -314,28 +327,24 @@ class UsersService {
       }
     });
 
-    const tourMap = new Map(tours.map(t => [t.id, t]));
-    return tourIds.map(id => tourMap.get(id)).filter(Boolean);
+    const tourMap = new Map(tours.map((t) => [t.id, t]));
+    return tourIds.map((id) => tourMap.get(id)).filter(Boolean);
   }
 
   async toggleFavorite(userId, tourId) {
     if (!userId || !tourId) throw ApiError.badRequest('İstifadəçi və ya Tur ID daxil edilməlidir.');
-    const tour = await prisma.tour.findUnique({ where: { id: tourId } });
+    const tour = await prisma.tour.findFirst({ where: { id: tourId, deletedAt: null } });
     if (!tour) throw ApiError.notFound('Tur tapılmadı.');
 
-    const existing = await prisma.$queryRawUnsafe(
-      'SELECT id FROM user_favorites WHERE userId = ? AND tourId = ? LIMIT 1',
-      userId,
-      tourId
-    );
+    const existing = await prisma.userFavorite.findFirst({
+      where: { userId, tourId }
+    });
 
     let isFavorite = false;
-    if (existing && existing.length > 0) {
-      await prisma.$executeRawUnsafe(
-        'DELETE FROM user_favorites WHERE userId = ? AND tourId = ?',
-        userId,
-        tourId
-      );
+    if (existing) {
+      await prisma.userFavorite.deleteMany({
+        where: { userId, tourId }
+      });
       if (tour.favoriteCount > 0) {
         await prisma.tour.update({
           where: { id: tourId },
@@ -344,13 +353,14 @@ class UsersService {
       }
       isFavorite = false;
     } else {
-      const favId = 'FAV-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
-      await prisma.$executeRawUnsafe(
-        'INSERT INTO user_favorites (id, userId, tourId, createdAt) VALUES (?, ?, ?, NOW(3))',
-        favId,
-        userId,
-        tourId
-      );
+      const favId = `FAV-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      await prisma.userFavorite.create({
+        data: {
+          id: favId,
+          userId,
+          tourId
+        }
+      });
       await prisma.tour.update({
         where: { id: tourId },
         data: { favoriteCount: { increment: 1 } }
@@ -362,35 +372,42 @@ class UsersService {
   }
 
   async syncFavorites(userId, tourIds = []) {
-    if (!userId || !Array.isArray(tourIds) || tourIds.length === 0) {
+    if (!userId || !Array.isArray(tourIds)) {
       return this.getFavorites(userId);
     }
 
-    for (const tourId of tourIds) {
-      if (typeof tourId === 'string' && tourId.trim()) {
-        const cleanId = tourId.trim();
-        const existing = await prisma.$queryRawUnsafe(
-          'SELECT id FROM user_favorites WHERE userId = ? AND tourId = ? LIMIT 1',
-          userId,
-          cleanId
-        );
-        if (!existing || existing.length === 0) {
-          const favId = 'FAV-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
-          try {
-            await prisma.$executeRawUnsafe(
-              'INSERT INTO user_favorites (id, userId, tourId, createdAt) VALUES (?, ?, ?, NOW(3))',
-              favId,
-              userId,
-              cleanId
-            );
-            await prisma.tour.update({
-              where: { id: cleanId },
-              data: { favoriteCount: { increment: 1 } }
-            }).catch(() => {});
-          } catch (e) {
-            // ignore duplicates
-          }
-        }
+    const cleanIds = [...new Set(
+      tourIds
+        .filter((id) => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => id.trim())
+    )];
+
+    if (cleanIds.length === 0) {
+      await prisma.userFavorite.deleteMany({ where: { userId } });
+      return [];
+    }
+
+    const existingRows = await prisma.userFavorite.findMany({
+      where: { userId },
+      select: { tourId: true }
+    });
+    const existingSet = new Set(existingRows.map((r) => r.tourId));
+    const missingIds = cleanIds.filter((id) => !existingSet.has(id));
+
+    if (missingIds.length > 0) {
+      const validTours = await prisma.tour.findMany({
+        where: { id: { in: missingIds }, deletedAt: null },
+        select: { id: true }
+      });
+      for (const tour of validTours) {
+        const favId = `FAV-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+        await prisma.userFavorite.create({
+          data: { id: favId, userId, tourId: tour.id }
+        }).catch(() => {});
+        await prisma.tour.update({
+          where: { id: tour.id },
+          data: { favoriteCount: { increment: 1 } }
+        }).catch(() => {});
       }
     }
 

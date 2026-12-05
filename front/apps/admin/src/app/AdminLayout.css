@@ -1,7 +1,7 @@
 .admin-layout {
   display: flex;
   min-height: 100vh;
-  background-color: var(--color-bg-primary);
+  background-color: var(--bg-app);
 }
 
 .admin-layout-main {
@@ -14,7 +14,7 @@
 
 .admin-layout-content {
   flex: 1;
-  padding: 2rem;
+  padding: 1.75rem 2rem;
   max-width: 1440px;
   width: 100%;
   box-sizing: border-box;
@@ -23,5 +23,9 @@
 @media (max-width: 1024px) {
   .admin-layout-main {
     margin-left: 0;
+  }
+
+  .admin-layout-content {
+    padding: 1.25rem 1rem;
   }
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button } from '@toursales/ui';
+import { Button, ConfirmModal } from '@toursales/ui';
 import {
   Eye,
   MousePointer,
@@ -86,15 +86,20 @@ export const AdDetailModal: React.FC<AdDetailModalProps> = ({
     }
   };
 
-  const handleDelete = async () => {
-    if (window.confirm(`"${ad.title}" reklamını silmək istədiyinizdən əminsiniz?`)) {
-      try {
-        setActionLoading(true);
-        await onDelete(ad.id);
-        onClose();
-      } finally {
-        setActionLoading(false);
-      }
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const handleDelete = () => {
+    setConfirmDeleteOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    try {
+      setActionLoading(true);
+      await onDelete(ad.id);
+      setConfirmDeleteOpen(false);
+      onClose();
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -298,6 +303,18 @@ export const AdDetailModal: React.FC<AdDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={confirmDeleteOpen}
+        title="Reklamı Sil"
+        message={`"${ad.title}" reklamını silmək istədiyinizdən əminsiniz?`}
+        confirmText="Sil"
+        cancelText="Ləğv et"
+        variant="danger"
+        isLoading={actionLoading}
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 };

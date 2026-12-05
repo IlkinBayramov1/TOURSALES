@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, Sparkles, Search } from 'lucide-react';
+import { Globe, Search } from 'lucide-react';
 import './CatalogHeroBanner.css';
 
 interface CatalogHeroBannerProps {
@@ -24,27 +24,26 @@ export const CatalogHeroBanner: React.FC<CatalogHeroBannerProps> = ({
 
   return (
     <header className="web-collection-banner">
-      <div className="web-collection-banner-overlay" />
       <div className="web-collection-banner-content">
         <div className="web-collection-title-wrap">
-          <div className="web-collection-icon-pulse-wrap">
-            <Globe size={28} className="web-collection-banner-icon" />
+          <div className="web-collection-icon-wrap">
+            <Globe size={26} strokeWidth={1.75} className="web-collection-banner-icon" />
           </div>
           <div>
             <div className="web-collection-badge-promo">
-              <Sparkles size={14} /> Xəyallarınızdakı Səyahəti Tapın
+              <span>Bütün Turlar Kataloqu</span>
             </div>
             <h1 className="web-collection-page-title">Kəşf Etməyə Başlayın</h1>
             <p className="web-collection-page-subtitle">
-              Hazırda sistemdə <strong>{totalCount} aktiv tur</strong> mövcuddur. Ağıllı filtrlərimizlə sizə ən uyğun turları saniyələr içində tapın.
+              Hazırda sistemdə <strong>{totalCount} aktiv tur</strong> mövcuddur. Filtrlərlə sizə uyğun turları saniyələr içində tapın.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Floating Search Bar */}
+      {/* Embedded Search Bar */}
       <form className="web-collection-search-bar-floating" onSubmit={handleSubmit}>
-        <Search size={20} className="web-collection-search-icon" />
+        <Search size={18} strokeWidth={1.75} className="web-collection-search-icon" />
         <input
           type="text"
           placeholder="İstiqamət, şəhər, təcrübə və ya tur şirkəti axtarın..."

@@ -66,6 +66,33 @@ class CMSController {
     const result = await cmsService.upsertStaticPage(req.params.slug, req.body);
     return res.json({ status: 'success', msg: 'Səhifə yeniləndi/yaradıldı', data: result });
   });
+
+  // Public Contact Inquiry
+  submitContactInquiry = asyncHandler(async (req, res) => {
+    const { name, email, phone, subject, message } = req.body || {};
+    if (!name || !String(name).trim()) {
+      throw ApiError.badRequest('Ad və soyad daxil edilməlidir.');
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+      throw ApiError.badRequest('Düzgün e-poçt ünvanı daxil edilməlidir.');
+    }
+    if (!message || String(message).trim().length < 5) {
+      throw ApiError.badRequest('Mesaj mətni ən azı 5 simvoldan ibarət olmalıdır.');
+    }
+    const result = await cmsService.submitContactInquiry({
+      name: String(name).trim(),
+      email: String(email).trim().toLowerCase(),
+      phone: phone ? String(phone).trim() : null,
+      subject: subject ? String(subject).trim() : 'Ümumi müraciət',
+      message: String(message).trim(),
+      ipAddress: req.ip || null
+    });
+    return res.status(201).json({
+      status: 'success',
+      msg: 'Müraciətiniz qəbul edildi. Ən qısa zamanda sizinlə əlaqə saxlanılacaq.',
+      data: result
+    });
+  });
 }
 
 export const cmsController = new CMSController();

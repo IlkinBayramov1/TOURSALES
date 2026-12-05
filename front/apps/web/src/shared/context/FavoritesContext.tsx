@@ -82,6 +82,14 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const userId = user.id;
         let serverTours: Tour[] = [];
 
+        const extractList = (raw: any): Tour[] => {
+          if (!raw) return [];
+          if (Array.isArray(raw)) return raw;
+          if (Array.isArray(raw.data)) return raw.data;
+          if (raw.data && Array.isArray(raw.data.data)) return raw.data.data;
+          return [];
+        };
+
         // Only sync guest favorites on first login transition for this user
         if (syncedUserIdRef.current !== userId) {
           syncedUserIdRef.current = userId;
@@ -89,24 +97,25 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (localIds.length > 0) {
             try {
               const syncRes = await accountApi.syncFavorites(localIds);
-              serverTours = syncRes.data || [];
+              serverTours = extractList(syncRes);
             } catch {
               const res = await accountApi.getFavorites();
-              serverTours = res.data || [];
+              serverTours = extractList(res);
             }
           } else {
             const res = await accountApi.getFavorites();
-            serverTours = res.data || [];
+            serverTours = extractList(res);
           }
         } else {
           const res = await accountApi.getFavorites();
-          serverTours = res.data || [];
+          serverTours = extractList(res);
         }
 
-        const newIds = serverTours.map((t) => t.id);
-        setFavorites(serverTours);
+        const safeServerTours = Array.isArray(serverTours) ? serverTours : [];
+        const newIds = safeServerTours.map((t) => t.id);
+        setFavorites(safeServerTours);
         setFavoriteIds(newIds);
-        persistLocal(newIds, serverTours);
+        persistLocal(newIds, safeServerTours);
       } else {
         syncedUserIdRef.current = null;
         // Guest user: Load by IDs from local storage

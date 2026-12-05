@@ -1,19 +1,45 @@
 .audit-logs-page {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
+}
+
+.audit-logs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1rem;
 }
 
 .audit-logs-header h1 {
-  font-size: 1.875rem;
+  font-size: 1.5rem;
   font-weight: 800;
-  color: var(--color-text-primary);
+  color: var(--text-primary);
   margin: 0 0 0.25rem 0;
 }
 
 .audit-logs-header p {
-  color: var(--color-text-secondary);
+  color: var(--text-secondary);
   margin: 0;
+  font-size: 0.875rem;
+}
+
+.audit-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.audit-filter-select {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .action-badge {
@@ -22,16 +48,16 @@
   font-weight: 700;
   padding: 0.25rem 0.5rem;
   border-radius: var(--radius-sm);
-  background-color: var(--color-bg-secondary);
-  color: var(--color-primary);
-  border: 1px solid var(--color-border);
+  background-color: var(--primary-50);
+  color: var(--brand-primary);
+  border: 1px solid var(--primary-200);
 }
 
 .details-code {
   font-family: monospace;
   font-size: 0.75rem;
-  color: var(--color-text-secondary);
-  background-color: var(--color-bg-secondary);
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-subtle);
   padding: 0.25rem 0.5rem;
   border-radius: var(--radius-sm);
   max-width: 280px;

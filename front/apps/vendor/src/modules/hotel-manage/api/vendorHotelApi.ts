@@ -81,6 +81,10 @@ export const vendorHotelApi = {
     return res.data?.data;
   },
 
+  deleteHotel: async (id: string): Promise<void> => {
+    await vendorAxiosClient.delete(VENDOR_ENDPOINTS.HOTELS.DETAIL(id));
+  },
+
   createRoom: async (hotelId: string, payload: CreateRoomPayload): Promise<RoomType> => {
     const res = await vendorAxiosClient.post<{ success: boolean; data: RoomType }>(
       VENDOR_ENDPOINTS.HOTELS.CREATE_ROOM(hotelId),

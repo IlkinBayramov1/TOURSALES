@@ -2,17 +2,26 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, LoginPayload } from '@toursales/types';
 import { adminAxiosClient, adminStorage } from '../api/adminAxiosClient';
 import { ADMIN_ENDPOINTS } from '../api/adminEndpoints';
+import { getApiErrorMessage } from '../utils/errorUtils';
+
+export interface LoginResult {
+  twoFactorRequired?: boolean;
+  tempToken?: string;
+}
 
 interface AdminAuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (payload: LoginPayload) => Promise<void>;
-  logout: () => void;
+  login: (payload: LoginPayload) => Promise<LoginResult>;
+  verify2FA: (tempToken: string, code: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
+
+const SUPERADMIN_ROLE_ERROR = 'Bu panel yalnız SuperAdmin səlahiyyətli istifadəçilər üçündür.';
 
 export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -26,27 +35,17 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return;
       }
 
-      if (token.startsWith('mock_')) {
-        setUser((prev) => prev || {
-          id: 'admin_1',
-          name: 'Super Administrator',
-          email: 'admin@toursales.az',
-          role: 'ADMIN',
-          phone: '+994 12 000 00 00',
-          isTwoFactorEnabled: false,
-          createdAt: '2025-01-01T00:00:00Z',
-          updatedAt: '2026-09-01T00:00:00Z'
-        });
-        setIsLoading(false);
-        return;
-      }
-
       try {
         const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.AUTH.ME);
         const userData = res.data?.data?.user || res.data?.data || res.data;
-        setUser(userData);
-      } catch (err) {
-        console.error('Failed to load admin profile', err);
+        if (userData?.role !== 'SuperAdmin') {
+          adminStorage.clear();
+          setToken(null);
+          setUser(null);
+        } else {
+          setUser(userData);
+        }
+      } catch {
         adminStorage.clear();
         setToken(null);
         setUser(null);
@@ -58,49 +57,73 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     fetchMe();
   }, [token]);
 
-  const login = async (payload: LoginPayload) => {
+  const completeSession = (accessToken: string, refreshToken: string | undefined, loggedUser: User) => {
+    if (loggedUser?.role !== 'SuperAdmin') {
+      throw new Error(SUPERADMIN_ROLE_ERROR);
+    }
+    adminStorage.setToken(accessToken);
+    if (refreshToken) {
+      adminStorage.setRefreshToken(refreshToken);
+    }
+    setToken(accessToken);
+    setUser(loggedUser);
+  };
+
+  const login = async (payload: LoginPayload): Promise<LoginResult> => {
     try {
       const res = await adminAxiosClient.post(ADMIN_ENDPOINTS.AUTH.LOGIN, payload);
       const data = res.data?.data || res.data;
-      const accessToken = data.accessToken || data.token;
-      const loggedInUser = data.user || data;
 
-      if (accessToken) {
-        adminStorage.setToken(accessToken);
-        if (data.refreshToken) {
-          adminStorage.setRefreshToken(data.refreshToken);
-        }
-        setToken(accessToken);
-        setUser(loggedInUser);
-        return;
+      if (data?.twoFactorRequired && data?.tempToken) {
+        return { twoFactorRequired: true, tempToken: data.tempToken };
       }
-    } catch (apiError: any) {
-      // Mock admin fallback for demonstration if API fails
-      if (payload.email === 'admin@toursales.az' && payload.password === 'admin123') {
-        const mockToken = 'mock_admin_jwt_token_superadmin_994';
-        adminStorage.setToken(mockToken);
-        setToken(mockToken);
-        setUser({
-          id: 'admin_1',
-          name: 'Super Administrator',
-          email: 'admin@toursales.az',
-          role: 'ADMIN',
-          phone: '+994 12 000 00 00',
-          isTwoFactorEnabled: false,
-          createdAt: '2025-01-01T00:00:00Z',
-          updatedAt: '2026-09-01T00:00:00Z'
-        });
-        return;
+
+      const accessToken = data?.accessToken || data?.token;
+      const loggedUser: User = data?.user || data;
+
+      if (!accessToken) {
+        throw new Error('Giriş tokeni alınmadı.');
       }
-      throw new Error(apiError?.response?.data?.msg || apiError?.message || 'E-poçt və ya şifrə yanlışdır');
+
+      completeSession(accessToken, data?.refreshToken, loggedUser);
+      return {};
+    } catch (apiError: unknown) {
+      throw new Error(getApiErrorMessage(apiError, 'E-poçt və ya şifrə yanlışdır'));
     }
   };
 
-  const logout = () => {
-    adminStorage.clear();
-    setToken(null);
-    setUser(null);
-    window.location.href = '/admin/login';
+  const verify2FA = async (tempToken: string, code: string): Promise<void> => {
+    try {
+      const res = await adminAxiosClient.post(ADMIN_ENDPOINTS.AUTH.VERIFY_2FA, {
+        tempToken,
+        code,
+      });
+      const data = res.data?.data || res.data;
+      const accessToken = data?.accessToken || data?.token;
+      const loggedUser: User = data?.user || data;
+
+      if (!accessToken) {
+        throw new Error('2FA doğrulaması uğursuz oldu.');
+      }
+
+      completeSession(accessToken, data?.refreshToken, loggedUser);
+    } catch (apiError: unknown) {
+      throw new Error(getApiErrorMessage(apiError, '2FA kodu yanlışdır'));
+    }
+  };
+
+  const logout = async () => {
+    try {
+      const refreshToken = adminStorage.getRefreshToken();
+      await adminAxiosClient.post(ADMIN_ENDPOINTS.AUTH.LOGOUT, { refreshToken });
+    } catch {
+      // Best-effort logout
+    } finally {
+      adminStorage.clear();
+      setToken(null);
+      setUser(null);
+      window.location.href = '/admin/login';
+    }
   };
 
   return (
@@ -111,6 +134,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isAuthenticated: !!user && !!token,
         isLoading,
         login,
+        verify2FA,
         logout,
       }}
     >

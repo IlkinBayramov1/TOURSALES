@@ -28,6 +28,8 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
 }) => {
   const isDeposit = paymentScheme === 'DEPOSIT' && depositAmount !== undefined;
 
+  const isForeign = tour.type === 'FOREIGN';
+
   return (
     <Card variant="glass" className="web-order-summary-panel">
       <h3 className="web-order-summary-title">Sifariş Xülasəsi</h3>
@@ -35,12 +37,12 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
       <div className="web-order-passenger-summary">
         <span className="web-order-section-label">Qeydiyyatdan keçən sərnişinlər:</span>
         <div className="web-order-passenger-list">
-          {passengers.map((p) => (
-            <div key={p.seatNumber} className="web-order-passenger-item">
+          {passengers.map((p, idx) => (
+            <div key={p.seatNumber || idx} className="web-order-passenger-item">
               <User size={14} />
               <div className="web-order-passenger-details">
                 <span>
-                  <strong>Yer {p.seatNumber}:</strong> {p.fullName || 'Adsız'}
+                  <strong>{isForeign ? `Sərnişin ${idx + 1}:` : `Yer ${p.seatNumber}:`}</strong> {p.fullName || 'Adsız'}
                 </span>
                 {(p.finCode || p.idNumber) && (
                   <span className="web-order-passenger-tag">

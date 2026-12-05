@@ -167,6 +167,7 @@ export const vendorFinanceApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   downloadInvoicePdf: async (bookingId: string) => {
@@ -180,6 +181,7 @@ export const vendorFinanceApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   getCurrentSubscription: async (): Promise<CurrentSubscriptionInfo> => {
@@ -242,5 +244,6 @@ export const vendorFinanceApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
   },
 };

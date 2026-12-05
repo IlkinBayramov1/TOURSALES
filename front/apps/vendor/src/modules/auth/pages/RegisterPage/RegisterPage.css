@@ -1,10 +1,10 @@
 .vendor-register-card {
-  background-color: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
   width: 100%;
-  max-width: 560px;
+  max-width: 580px;
   padding: 2.5rem;
 }
 
@@ -12,4 +12,14 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
+}
+
+@media (max-width: 640px) {
+  .vendor-register-card {
+    padding: 1.75rem 1.25rem;
+  }
+
+  .vendor-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }

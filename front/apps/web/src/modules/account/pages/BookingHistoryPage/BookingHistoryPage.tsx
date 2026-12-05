@@ -16,21 +16,26 @@ import {
   ShieldAlert,
   ArrowRight,
   Sparkles,
-  CreditCard
+  CreditCard,
+  PlaneTakeoff
 } from 'lucide-react';
 import { Card, Badge, Button, Spinner, Modal } from '@toursales/ui';
-import { Booking } from '@toursales/types';
-import { AccountSidebar } from '../../components/AccountSidebar/AccountSidebar';
-import { VoucherDownloadButton } from '../../components/VoucherDownloadButton/VoucherDownloadButton';
+import { Booking, HotelBooking } from '@toursales/types';
+import { AccountLayout } from '../../components/AccountLayout/AccountLayout';
 import { accountApi } from '../../api/accountApi';
+import { hotelApi } from '@/modules/hotel/api/hotelApi';
 import { tourApi } from '@/modules/tour/api/tourApi';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import { useToast } from '@/shared/context/ToastContext';
+import { parseApiError } from '@/shared/api/errorHandler';
+import { Building } from 'lucide-react';
 import './BookingHistoryPage.css';
 
 export const BookingHistoryPage: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [hotelBookings, setHotelBookings] = useState<HotelBooking[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [bookingKind, setBookingKind] = useState<'ALL' | 'TOURS' | 'HOTELS'>('ALL');
   const [activeTab, setActiveTab] = useState<'ALL' | 'CONFIRMED' | 'PARTIALLY_PAID' | 'PENDING' | 'COMPLETED' | 'CANCELLED'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   
@@ -50,13 +55,26 @@ export const BookingHistoryPage: React.FC = () => {
   const { addToast } = useToast();
   const navigate = useNavigate();
 
+  const extractBookingList = (raw: any): Booking[] => {
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    if (Array.isArray(raw.data)) return raw.data;
+    if (raw.data && Array.isArray(raw.data.data)) return raw.data.data;
+    return [];
+  };
+
   const fetchBookings = async () => {
     try {
       setLoading(true);
-      const res = await accountApi.getMyBookings();
-      setBookings(res.data || []);
-    } catch (err) {
-      console.error('Sifarişlər yüklənərkən xəta:', err);
+      const [tourRes, hotelRes] = await Promise.all([
+        accountApi.getMyBookings().catch(() => []),
+        hotelApi.getMyHotelBookings().catch(() => []),
+      ]);
+      setBookings(extractBookingList(tourRes));
+      setHotelBookings(Array.isArray(hotelRes) ? hotelRes : []);
+    } catch {
+      setBookings([]);
+      setHotelBookings([]);
     } finally {
       setLoading(false);
     }
@@ -105,10 +123,10 @@ export const BookingHistoryPage: React.FC = () => {
       setCancellingBooking(null);
       setCancelReason('');
       await fetchBookings();
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: 'error',
-        message: err.response?.data?.message || err.response?.data?.msg || 'Sifariş ləğv edilərkən xəta baş verdi.',
+        message: parseApiError(err, 'Sifariş ləğv edilərkən xəta baş verdi.'),
       });
     } finally {
       setIsSubmittingCancel(false);
@@ -133,17 +151,19 @@ export const BookingHistoryPage: React.FC = () => {
       setReviewingBooking(null);
       setReviewComment('');
       setRating(5);
-    } catch (err: any) {
+    } catch (err: unknown) {
       addToast({
         type: 'error',
-        message: err.response?.data?.message || err.response?.data?.msg || 'Rəy göndərilərkən xəta baş verdi.',
+        message: parseApiError(err, 'Rəy göndərilərkən xəta baş verdi.'),
       });
     } finally {
       setIsSubmittingReview(false);
     }
   };
 
-  const filteredBookings = bookings.filter((b) => {
+  const safeBookings = Array.isArray(bookings) ? bookings : [];
+
+  const filteredBookings = safeBookings.filter((b) => {
     // Status filter
     if (activeTab === 'PARTIALLY_PAID') {
       if (b.paymentStatus !== 'PARTIALLY_PAID' && b.status !== 'PARTIALLY_PAID') return false;
@@ -160,6 +180,27 @@ export const BookingHistoryPage: React.FC = () => {
     return true;
   });
 
+  const safeHotelBookings = Array.isArray(hotelBookings) ? hotelBookings : [];
+
+  const filteredHotelBookings = safeHotelBookings.filter((hb) => {
+    if (activeTab === 'PARTIALLY_PAID') {
+      if (hb.paymentStatus !== 'PARTIALLY_PAID' && hb.status !== 'PARTIALLY_PAID') return false;
+    } else if (activeTab !== 'ALL' && hb.status !== activeTab) {
+      return false;
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const hName = (hb.hotel?.name || '').toLowerCase();
+      const num = (hb.bookingNumber || hb.id || '').toLowerCase();
+      return hName.includes(q) || num.includes(q);
+    }
+    return true;
+  });
+
+  const visibleTourBookings = bookingKind === 'HOTELS' ? [] : filteredBookings;
+  const visibleHotelBookings = bookingKind === 'TOURS' ? [] : filteredHotelBookings;
+  const totalVisibleCount = visibleTourBookings.length + visibleHotelBookings.length;
+
   const RATING_LABELS: Record<number, string> = {
     1: 'Çox pis təcrübə',
     2: 'Qənaətbəxş deyil',
@@ -169,21 +210,40 @@ export const BookingHistoryPage: React.FC = () => {
   };
 
   return (
-    <div className="web-account-layout-container">
-      <div className="web-account-grid">
-        <aside className="web-account-sidebar-col">
-          <AccountSidebar />
-        </aside>
+    <AccountLayout>
+      <div className="web-account-page-header">
+        <div>
+          <h1>Sifarişlərim və Biletlər</h1>
+          <p>Aldığınız bütün tur biletləri və otel rezervasiyalarına baxın, canlı QR vauçeri açın və ya idarə edin.</p>
+        </div>
+      </div>
 
-        <main className="web-account-main-col">
-          <div className="web-account-page-header">
-            <div>
-              <h1>Sifarişlərim və Biletlər</h1>
-              <p>Aldığınız bütün biletlərə baxın, canlı QR voucher-i açın, rəy yazın və ya ləğv edin.</p>
-            </div>
-          </div>
+      {/* Kind Switcher: All / Tours / Hotels */}
+      <div className="web-booking-kind-tabs">
+        <button
+          type="button"
+          className={`web-booking-kind-btn ${bookingKind === 'ALL' ? 'active' : ''}`}
+          onClick={() => setBookingKind('ALL')}
+        >
+          Hamısı ({safeBookings.length + safeHotelBookings.length})
+        </button>
+        <button
+          type="button"
+          className={`web-booking-kind-btn ${bookingKind === 'TOURS' ? 'active' : ''}`}
+          onClick={() => setBookingKind('TOURS')}
+        >
+          Tur Biletləri ({safeBookings.length})
+        </button>
+        <button
+          type="button"
+          className={`web-booking-kind-btn ${bookingKind === 'HOTELS' ? 'active' : ''}`}
+          onClick={() => setBookingKind('HOTELS')}
+        >
+          Otel Rezervasiyaları ({safeHotelBookings.length})
+        </button>
+      </div>
 
-          {/* Search and Tabs Bar */}
+      {/* Search and Tabs Bar */}
           <div className="web-booking-controls-row">
             <div className="web-booking-search-wrap">
               <Search size={18} className="web-search-icon" />
@@ -211,42 +271,42 @@ export const BookingHistoryPage: React.FC = () => {
                 className={`web-booking-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
                 onClick={() => setActiveTab('ALL')}
               >
-                Hamısı ({bookings.length})
+                Hamısı ({safeBookings.length})
               </button>
               <button
                 type="button"
                 className={`web-booking-tab-btn ${activeTab === 'CONFIRMED' ? 'active' : ''}`}
                 onClick={() => setActiveTab('CONFIRMED')}
               >
-                Təsdiqlənmiş ({bookings.filter((b) => b.status === 'CONFIRMED').length})
+                Təsdiqlənmiş ({safeBookings.filter((b) => b.status === 'CONFIRMED').length})
               </button>
               <button
                 type="button"
                 className={`web-booking-tab-btn ${activeTab === 'PARTIALLY_PAID' ? 'active' : ''}`}
                 onClick={() => setActiveTab('PARTIALLY_PAID')}
               >
-                30% Depozit ({bookings.filter((b) => b.paymentStatus === 'PARTIALLY_PAID' || b.status === 'PARTIALLY_PAID').length})
+                30% Depozit ({safeBookings.filter((b) => b.paymentStatus === 'PARTIALLY_PAID' || b.status === 'PARTIALLY_PAID').length})
               </button>
               <button
                 type="button"
                 className={`web-booking-tab-btn ${activeTab === 'PENDING' ? 'active' : ''}`}
                 onClick={() => setActiveTab('PENDING')}
               >
-                Gözləyən ({bookings.filter((b) => b.status === 'PENDING').length})
+                Gözləyən ({safeBookings.filter((b) => b.status === 'PENDING').length})
               </button>
               <button
                 type="button"
                 className={`web-booking-tab-btn ${activeTab === 'COMPLETED' ? 'active' : ''}`}
                 onClick={() => setActiveTab('COMPLETED')}
               >
-                Tamamlanmış ({bookings.filter((b) => b.status === 'COMPLETED').length})
+                Tamamlanmış ({safeBookings.filter((b) => b.status === 'COMPLETED').length})
               </button>
               <button
                 type="button"
                 className={`web-booking-tab-btn ${activeTab === 'CANCELLED' ? 'active' : ''}`}
                 onClick={() => setActiveTab('CANCELLED')}
               >
-                Ləğv Edilmiş ({bookings.filter((b) => b.status === 'CANCELLED').length})
+                Ləğv Edilmiş ({safeBookings.filter((b) => b.status === 'CANCELLED').length})
               </button>
             </div>
           </div>
@@ -256,7 +316,7 @@ export const BookingHistoryPage: React.FC = () => {
               <Spinner size="lg" />
               <p>Sifarişləriniz yüklənir...</p>
             </div>
-          ) : filteredBookings.length === 0 ? (
+          ) : totalVisibleCount === 0 ? (
             <Card variant="default" className="web-booking-empty-card">
               <Ticket size={48} className="web-empty-ticket-icon" />
               <h3>Bu bölmədə heç bir sifariş tapılmadı</h3>
@@ -271,7 +331,86 @@ export const BookingHistoryPage: React.FC = () => {
             </Card>
           ) : (
             <div className="web-booking-list">
-              {filteredBookings.map((booking) => {
+              {visibleHotelBookings.map((hb) => {
+                const hotelImg =
+                  (Array.isArray(hb.hotelImages) && hb.hotelImages[0]) ||
+                  (Array.isArray(hb.hotel?.images) && hb.hotel.images[0]) ||
+                  hb.hotel?.featuredImage ||
+                  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=400&q=80';
+                const remaining =
+                  hb.remainingAmount ??
+                  hb.remainingBalance ??
+                  Math.max(0, Number(hb.totalAmount || 0) - Number(hb.paidAmount || 0));
+
+                return (
+                  <Card key={`hotel-${hb.id}`} variant="default" className="web-booking-card">
+                    <div className="web-booking-card-main">
+                      <div className="web-booking-tour-thumb">
+                        <img src={hotelImg} alt={hb.hotel?.name || 'Otel'} />
+                      </div>
+                      <div className="web-booking-card-info">
+                        <div className="web-booking-card-top">
+                          <span className="web-booking-number">№{hb.bookingNumber || hb.id}</span>
+                          <Badge variant="primary" pill>
+                            Otel Rezervasiyası
+                          </Badge>
+                          <Badge
+                            variant={
+                              hb.status === 'CONFIRMED'
+                                ? 'success'
+                                : hb.status === 'CANCELLED'
+                                ? 'error'
+                                : 'warning'
+                            }
+                            pill
+                          >
+                            {hb.status}
+                          </Badge>
+                        </div>
+                        <h3 className="web-booking-tour-title">
+                          <Building size={16} strokeWidth={1.75} className="web-hotel-inline-icon" />
+                          {hb.hotel?.name || 'Otel Qonaqlaması'}
+                          {hb.roomType?.name ? ` — ${hb.roomType.name}` : ''}
+                        </h3>
+                        <div className="web-booking-meta-grid">
+                          <div className="web-booking-meta-item">
+                            <Calendar size={14} strokeWidth={1.75} />
+                            <span>
+                              {new Date(hb.checkInDate).toLocaleDateString('az-AZ')} -{' '}
+                              {new Date(hb.checkOutDate).toLocaleDateString('az-AZ')} ({hb.nightsCount} gecə)
+                            </span>
+                          </div>
+                          {hb.hotel?.city && (
+                            <div className="web-booking-meta-item">
+                              <MapPin size={14} strokeWidth={1.75} />
+                              <span>{hb.hotel.city}</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="web-booking-card-footer">
+                          <div className="web-booking-price-info">
+                            <strong>{formatPrice(hb.totalAmount)}</strong>
+                            {remaining > 0 && (
+                              <span className="web-booking-remaining-note">
+                                Qalıq: {formatPrice(remaining)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="web-booking-actions">
+                            <Link to={`/voucher/${hb.id}`}>
+                              <Button variant="primary" size="sm">
+                                QR Vauçer
+                              </Button>
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+
+              {visibleTourBookings.map((booking) => {
                 const tour = booking.tour;
                 const bookingId = booking.id || booking.bookingNumber;
                 const isCancellable = (booking.status === 'CONFIRMED' || booking.status === 'PENDING' || booking.status === 'PARTIALLY_PAID');
@@ -369,9 +508,10 @@ export const BookingHistoryPage: React.FC = () => {
                             {tour?.type === 'FOREIGN' ? 'Xarici Tur' : 'Daxili Tur'}
                           </span>
                           <span className="web-meta-item">
-                            <Bus size={14} />
-                            {booking.seats || booking.passengers?.length || 1} yer
-                            {booking.busSeatNumber && ` (№${booking.busSeatNumber})`}
+                            {tour?.type === 'FOREIGN' ? <PlaneTakeoff size={14} /> : <Bus size={14} />}
+                            {tour?.type === 'FOREIGN'
+                              ? `${booking.seats || booking.passengers?.length || 1} sərnişin`
+                              : `${booking.seats || booking.passengers?.length || 1} yer${booking.busSeatNumber ? ` (№${booking.busSeatNumber})` : ''}`}
                           </span>
                         </div>
 
@@ -454,8 +594,6 @@ export const BookingHistoryPage: React.FC = () => {
               })}
             </div>
           )}
-        </main>
-      </div>
 
       {/* Dynamic Cancel Confirmation Modal */}
       {cancellingBooking && (() => {
@@ -618,6 +756,6 @@ export const BookingHistoryPage: React.FC = () => {
           </form>
         </Modal>
       )}
-    </div>
+    </AccountLayout>
   );
 };

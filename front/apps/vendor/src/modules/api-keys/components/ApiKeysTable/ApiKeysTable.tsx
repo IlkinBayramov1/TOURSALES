@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Key, Copy, Check, Ban, Trash2, Edit2, RotateCw } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { ApiKey } from '@toursales/types';
 import './ApiKeysTable.css';
 
@@ -21,6 +22,23 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
   onRegenerate
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{ type: 'revoke' | 'delete'; key: ApiKey } | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const handleConfirmAction = async () => {
+    if (!pendingAction) return;
+    try {
+      setActionLoading(true);
+      if (pendingAction.type === 'revoke') {
+        await onRevoke(pendingAction.key.id);
+      } else {
+        await onDelete(pendingAction.key.id);
+      }
+      setPendingAction(null);
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const handleCopyPrefix = (key: ApiKey) => {
     navigator.clipboard.writeText(key.keyPrefix);
@@ -198,11 +216,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                         type="button"
                         className="ad-action-btn"
                         title="Açarı Ləğv Et (Revoke)"
-                        onClick={() => {
-                          if (window.confirm(`"${k.name}" API açarını ləğv etmək istədiyinizə əminsiniz? Bu açardan istifadə edən xarici sistemlər işləməyəcək.`)) {
-                            onRevoke(k.id);
-                          }
-                        }}
+                        onClick={() => setPendingAction({ type: 'revoke', key: k })}
                       >
                         <Ban size={14} color="#dc2626" />
                       </button>
@@ -211,11 +225,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                       type="button"
                       className="ad-action-btn delete"
                       title="Açarı Sil"
-                      onClick={() => {
-                        if (window.confirm(`"${k.name}" API açarını silmək istədiyinizə əminsiniz?`)) {
-                          onDelete(k.id);
-                        }
-                      }}
+                      onClick={() => setPendingAction({ type: 'delete', key: k })}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -226,6 +236,22 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
           })}
         </tbody>
       </table>
+
+      <ConfirmModal
+        isOpen={!!pendingAction}
+        title={pendingAction?.type === 'revoke' ? 'API Açarını Ləğv Et' : 'API Açarını Sil'}
+        message={
+          pendingAction?.type === 'revoke'
+            ? `"${pendingAction.key.name}" API açarını ləğv etmək istədiyinizə əminsiniz? Bu açardan istifadə edən xarici sistemlər işləməyəcək.`
+            : `"${pendingAction?.key.name || ''}" API açarını silmək istədiyinizə əminsiniz?`
+        }
+        confirmText={pendingAction?.type === 'revoke' ? 'Ləğv Et' : 'Sil'}
+        cancelText="İmtina"
+        variant="danger"
+        isLoading={actionLoading}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setPendingAction(null)}
+      />
     </div>
   );
 };

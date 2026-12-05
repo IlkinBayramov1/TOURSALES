@@ -1,18 +1,24 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { RegisterCard } from './components/RegisterCard/RegisterCard';
 import { RegisterForm } from '../../components/RegisterForm/RegisterForm';
 import { useAuthActions } from '../../hooks/useAuthActions';
+import { useAuth } from '../../../../shared/context/AuthContext';
 import { RegisterPayload } from '@toursales/types';
 import './RegisterPage.css';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const { handleRegister, loading } = useAuthActions();
+
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
 
   const onRegisterSubmit = async (payload: RegisterPayload) => {
     await handleRegister(payload);
-    if (payload.role === 'VENDOR') {
+    if (payload.role === 'Vendor' || payload.role === 'VENDOR') {
       navigate('/login');
     } else {
       navigate('/');

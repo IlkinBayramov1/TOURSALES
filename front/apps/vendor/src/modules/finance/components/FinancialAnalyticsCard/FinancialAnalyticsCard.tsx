@@ -102,8 +102,8 @@ export const FinancialAnalyticsCard: React.FC<FinancialAnalyticsCardProps> = ({
   const netCashFlow = totalInflow - totalOutflow;
   const netEarningsRatio = totalInflow > 0 
     ? Math.min(100, Math.max(0, ((totalInflow - totalCommissions) / totalInflow) * 100))
-    : 95;
-  const commissionRatio = totalInflow > 0 ? (100 - netEarningsRatio) : 5;
+    : 0;
+  const commissionRatio = totalInflow > 0 ? (100 - netEarningsRatio) : 0;
 
   return (
     <div className="finance-analytics-wrapper">

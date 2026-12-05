@@ -1,39 +1,53 @@
 import chatService from './chat.service.js';
 import { asyncHandler } from '../../core/utils.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+
+const deriveChatRole = (user) => {
+  if (user?.role === ROLES.SUPERADMIN) return 'ADMIN';
+  if (user?.role === ROLES.VENDOR) return 'VENDOR';
+  return 'USER';
+};
 
 class ChatController {
   startOrGet = asyncHandler(async (req, res) => {
-    const userId = req.user?.id || req.body.userId;
-    const { companyId, contextType, contextTourId, contextHotelId, contextBookingId } = req.body;
+    const { companyId, userId: targetUserId, contextType, contextTourId, contextHotelId, contextBookingId } = req.body || {};
+
+    let resolvedUserId = req.user.id;
+    let resolvedCompanyId = companyId;
+
+    if (req.user.role === ROLES.VENDOR) {
+      resolvedCompanyId = req.user.companyId;
+      if (targetUserId) {
+        resolvedUserId = targetUserId;
+      }
+    } else if (req.user.role === ROLES.SUPERADMIN && targetUserId) {
+      resolvedUserId = targetUserId;
+    }
 
     const conversation = await chatService.startOrGetConversation({
-      userId,
-      companyId,
+      userId: resolvedUserId,
+      companyId: resolvedCompanyId,
       contextType,
       contextTourId,
       contextHotelId,
       contextBookingId,
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: conversation,
     });
   });
 
   getMyConversations = asyncHandler(async (req, res) => {
-    const userId = req.user?.id;
-    const companyId = req.user?.companyId;
-    const isVendor = req.user?.role === 'Vendor' || Boolean(companyId);
+    const isVendor = req.user.role === ROLES.VENDOR && Boolean(req.user.companyId);
 
-    let conversations = [];
-    if (isVendor && companyId) {
-      conversations = await chatService.getVendorConversations(companyId);
-    } else if (userId) {
-      conversations = await chatService.getUserConversations(userId);
-    }
+    const conversations = isVendor
+      ? await chatService.getVendorConversations(req.user.companyId)
+      : await chatService.getUserConversations(req.user.id);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: conversations,
     });
@@ -41,9 +55,9 @@ class ChatController {
 
   getMessages = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const messages = await chatService.getMessages(conversationId);
+    const messages = await chatService.getMessages(conversationId, req.user);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: messages,
     });
@@ -51,21 +65,19 @@ class ChatController {
 
   sendMessage = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const { content, attachments } = req.body;
-
-    const senderId = req.user?.id || req.body.senderId || 'U-GUEST';
-    const isVendor = req.user?.role === 'Vendor' || Boolean(req.user?.companyId);
-    const senderRole = req.user?.role === 'SuperAdmin' ? 'ADMIN' : isVendor ? 'VENDOR' : (req.body.senderRole || 'USER');
+    const { content, attachments } = req.body || {};
+    const senderRole = deriveChatRole(req.user);
 
     const message = await chatService.sendMessage({
       conversationId,
-      senderId,
+      currentUser: req.user,
+      senderId: req.user.id,
       senderRole,
       content,
       attachments,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data: message,
     });
@@ -73,26 +85,39 @@ class ChatController {
 
   markAsRead = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const isVendor = req.user?.role === 'Vendor' || Boolean(req.user?.companyId);
-    const readerRole = isVendor ? 'VENDOR' : 'USER';
+    const readerRole = deriveChatRole(req.user) === 'USER' ? 'USER' : 'VENDOR';
 
-    const result = await chatService.markAsRead(conversationId, readerRole);
-    res.status(200).json(result);
+    const result = await chatService.markAsRead(conversationId, readerRole, req.user);
+    return res.status(200).json(result);
   });
 
   getCannedResponses = asyncHandler(async (req, res) => {
-    const companyId = req.user?.companyId || req.params.companyId || req.query.companyId;
+    const companyId =
+      req.user.role === ROLES.SUPERADMIN
+        ? req.query.companyId || req.user.companyId
+        : req.user.companyId;
+    if (!companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
+
     const responses = await chatService.getCannedResponses(companyId);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: responses,
     });
   });
 
   createCannedResponse = asyncHandler(async (req, res) => {
-    const companyId = req.user?.companyId || req.body.companyId;
-    const { title, shortcut, content, category } = req.body;
+    const companyId =
+      req.user.role === ROLES.SUPERADMIN
+        ? req.body?.companyId || req.user.companyId
+        : req.user.companyId;
+    if (!companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
+
+    const { title, shortcut, content, category } = req.body || {};
 
     const response = await chatService.createCannedResponse(companyId, {
       title,
@@ -101,7 +126,7 @@ class ChatController {
       category,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       data: response,
     });
@@ -109,25 +134,24 @@ class ChatController {
 
   deleteCannedResponse = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const companyId = req.user?.companyId;
+    const companyId =
+      req.user.role === ROLES.SUPERADMIN
+        ? req.query.companyId || req.user.companyId
+        : req.user.companyId;
     if (!companyId) {
-      return res.status(403).json({ success: false, message: 'İcazə yoxdur' });
+      throw ApiError.forbidden('Bu əməliyyat üçün icazəniz yoxdur.');
     }
+
     await chatService.deleteCannedResponse(id, companyId);
-    res.status(200).json({ success: true, message: 'Şablon cavab silindi' });
+    return res.status(200).json({ success: true, message: 'Şablon cavab silindi' });
   });
 
   getCustomerProfile = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const companyId = req.user?.companyId;
 
-    const profile = await chatService.getCustomerCrmProfileByConversation(
-      conversationId,
-      companyId,
-      req.user?.role
-    );
+    const profile = await chatService.getCustomerCrmProfileByConversation(conversationId, req.user);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: profile,
     });
@@ -135,11 +159,10 @@ class ChatController {
 
   updateConversationStatus = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const { status } = req.body;
-    const companyId = req.user?.companyId;
+    const { status } = req.body || {};
 
-    const updated = await chatService.updateConversationStatus(conversationId, companyId, status);
-    res.status(200).json({
+    const updated = await chatService.updateConversationStatus(conversationId, req.user, status);
+    return res.status(200).json({
       success: true,
       data: updated,
     });

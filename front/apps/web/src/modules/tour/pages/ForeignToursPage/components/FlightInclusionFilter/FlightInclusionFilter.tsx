@@ -33,7 +33,7 @@ export const FlightInclusionFilter: React.FC<FlightInclusionFilterProps> = ({
         onClick={() => onToggleHotel(!hotelOnly)}
       >
         <Building size={16} />
-        <span>4-5★ Otel Yerləşməsi</span>
+        <span>4-5 Ulduzlu Otel Yerləşməsi</span>
         {hotelOnly && <Check size={14} className="toggle-check" />}
       </button>
     </div>

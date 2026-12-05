@@ -4,7 +4,7 @@ import './StatCard.css';
 export interface StatCardProps {
   title: string;
   value: string | number;
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   change?: string;
   isPositive?: boolean;
   subtext?: string;
@@ -22,7 +22,7 @@ export const StatCard: React.FC<StatCardProps> = ({
     <div className="stat-card">
       <div className="stat-card-header">
         <span className="stat-card-title">{title}</span>
-        <div className="stat-card-icon">{icon}</div>
+        {icon && <div className="stat-card-icon">{icon}</div>}
       </div>
 
       <div className="stat-card-value">{value}</div>

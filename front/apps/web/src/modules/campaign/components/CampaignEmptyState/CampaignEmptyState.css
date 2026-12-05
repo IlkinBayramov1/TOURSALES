@@ -1,0 +1,58 @@
+/* ==========================================================================
+   CAMPAIGN EMPTY STATE (SIMPLE, MINIMALIST - STRICTLY NO ICONS)
+   ========================================================================== */
+
+.web-campaign-empty-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 24px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  margin: 20px 0 40px 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.web-campaign-empty-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 16px;
+}
+
+.web-campaign-empty-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 10px 0;
+}
+
+.web-campaign-empty-desc {
+  font-size: 0.93rem;
+  color: #64748b;
+  max-width: 520px;
+  line-height: 1.5;
+  margin: 0 0 24px 0;
+}
+
+.web-campaign-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.web-campaign-empty-link {
+  text-decoration: none;
+}

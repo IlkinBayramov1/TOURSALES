@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import prisma from '../../config/db.js';
+import env from '../../config/env.js';
+import { ROLES } from '../../config/constants.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
@@ -7,6 +9,15 @@ import notificationsService from '../notifications/notifications.service.js';
 import whatsappProvider from '../notifications/whatsapp.provider.js';
 import ledgerService from '../finance/ledger.service.js';
 import riskEngine from '../security/risk.engine.js';
+import { campaignsService } from '../campaigns/campaigns.service.js';
+
+function timingSafeTokenMatch(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 class BookingsService {
   async getAll(filters = {}, companyId = null) {
@@ -66,31 +77,93 @@ class BookingsService {
     });
   }
 
-  async getById(id, companyId = null) {
+  async getById(id, optionsOrCompanyId = null) {
     const booking = await prisma.booking.findFirst({
       where: { id, deletedAt: null },
       include: {
         tour: {
           include: {
-            company: true,
+            company: {
+              select: {
+                id: true,
+                name: true,
+                logo: true,
+                phone: true,
+                email: true,
+                iban: true,
+                voen: true,
+                availableBalance: true
+              }
+            },
             guide: {
               select: { id: true, name: true, email: true, phoneNumber: true }
             }
           }
         },
-        company: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            logo: true,
+            phone: true,
+            email: true,
+            iban: true,
+            voen: true,
+            availableBalance: true
+          }
+        },
         transactions: true
       }
     });
 
     if (!booking) return null;
-    if (companyId && booking.companyId !== companyId) {
-      throw ApiError.forbidden('Bu rezervasiyaya baxmaq üçün icazəniz yoxdur.');
+
+    if (typeof optionsOrCompanyId === 'string') {
+      if (booking.companyId !== optionsOrCompanyId) {
+        throw ApiError.forbidden('Bu rezervasiyaya baxmaq üçün icazəniz yoxdur.');
+      }
+      return booking;
     }
+
+    if (optionsOrCompanyId && typeof optionsOrCompanyId === 'object') {
+      const { user = null, balanceToken = null } = optionsOrCompanyId;
+      const hasValidToken = timingSafeTokenMatch(balanceToken, booking.balanceToken);
+      const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+      const isCompanyStaff = Boolean(
+        user?.companyId &&
+        (booking.companyId === user.companyId || booking.tour?.companyId === user.companyId)
+      );
+      const isOwner = Boolean(
+        user?.email && booking.contactEmail && booking.contactEmail.toLowerCase() === user.email.toLowerCase()
+      );
+
+      if (!isSuperAdmin && !isCompanyStaff && !isOwner && !hasValidToken) {
+        if (!user) {
+          throw ApiError.unauthorized('Rezervasiyaya baxmaq üçün daxil olun və ya etibarlı token təqdim edin.');
+        }
+        throw ApiError.forbidden('Bu rezervasiyaya baxmaq üçün icazəniz yoxdur.');
+      }
+
+      if (!isSuperAdmin && !isCompanyStaff) {
+        const sanitizeCompany = (c) => {
+          if (!c) return c;
+          const { iban, voen, availableBalance, ...safe } = c;
+          return safe;
+        };
+        booking.company = sanitizeCompany(booking.company);
+        if (booking.tour?.company) {
+          booking.tour.company = sanitizeCompany(booking.tour.company);
+        }
+        if (!user) {
+          delete booking.balanceToken;
+        }
+      }
+    }
+
     return booking;
   }
 
-  async create(data, companyId = null, bookingChannel = 'PLATFORM', files = []) {
+  async create(data, companyId = null, bookingChannel = 'PLATFORM', files = [], reqUser = null) {
     const requestedSeats = parseInt(data.seats, 10);
     if (isNaN(requestedSeats) || requestedSeats <= 0) {
       throw ApiError.badRequest('Oturacaq sayı müsbət ədəd olmalıdır.');
@@ -135,26 +208,58 @@ class BookingsService {
       }
     }
 
-    const totalAmount = activePrice * requestedSeats;
-    
+    let totalAmount = Math.round((activePrice * requestedSeats) * 100) / 100;
+
+    // Promokod yoxlanışı və endirim tətbiqi
+    let validatedCampaign = null;
+    const usageUserId = customer?.id || reqUser?.id || null;
+    if (data.promoCode && String(data.promoCode).trim()) {
+      validatedCampaign = await campaignsService.validatePromoCode(
+        data.promoCode,
+        usageUserId,
+        totalAmount,
+        tour.id
+      );
+      totalAmount = Math.max(0, Math.round((totalAmount - Number(validatedCampaign.discountAmount || 0)) * 100) / 100);
+    }
+
+    // Ödəniş təhlükəsizliyi: yalnız SuperAdmin və ya turun öz Vendor şirkəti nağd/ofis ödənişi ilə dərhal təsdiq edə bilər
+    const isPrivilegedManual = Boolean(
+      reqUser &&
+      (reqUser.role === ROLES.SUPERADMIN ||
+        (reqUser.role === ROLES.VENDOR && reqUser.companyId === targetCompanyId))
+    );
+
     // FinTech 30/70 Depozit Hesablanması
     const isDeposit = data.paymentType === 'DEPOSIT';
     const depositPercentage = Number(tour.depositPercentage || 30.0);
     const depositAmount = isDeposit ? Math.round(((totalAmount * depositPercentage) / 100) * 100) / 100 : totalAmount;
 
-    const isPendingPayment = data.paymentStatus === 'PENDING';
-    const paidAmount = isPendingPayment 
-      ? 0.0 
-      : (data.paidAmount !== undefined ? parseFloat(data.paidAmount) : (isDeposit ? depositAmount : totalAmount));
-    const remainingAmount = isPendingPayment 
-      ? totalAmount 
-      : Math.max(0, totalAmount - paidAmount);
-    const paymentStatus = isPendingPayment 
-      ? 'PENDING' 
-      : (paidAmount >= totalAmount ? 'PAID' : (paidAmount > 0 ? 'PARTIALLY_PAID' : 'PENDING'));
+    let isPendingPayment = true;
+    let paidAmount = 0.0;
+    let remainingAmount = totalAmount;
+    let paymentStatus = 'PENDING';
 
-    if (!isPendingPayment && !isDeposit && paidAmount < totalAmount) {
-      throw ApiError.badRequest(`Sistemdə nisyə/borc bron rejimi mövcud deyil. Tam ödənilməli məbləğ: ${totalAmount} AZN`);
+    if (isPrivilegedManual && data.paymentStatus !== 'PENDING') {
+      isPendingPayment = false;
+      const clientPaid = data.paidAmount !== undefined && data.paidAmount !== null && data.paidAmount !== ''
+        ? parseFloat(data.paidAmount)
+        : null;
+
+      if (isDeposit) {
+        if (clientPaid !== null && (!Number.isFinite(clientPaid) || clientPaid < depositAmount)) {
+          throw ApiError.badRequest(`Depozit ödənişi minimum ${depositAmount} AZN (${depositPercentage}%) olmalıdır.`);
+        }
+        paidAmount = clientPaid !== null ? Math.min(totalAmount, clientPaid) : depositAmount;
+      } else {
+        if (clientPaid !== null && (!Number.isFinite(clientPaid) || clientPaid < totalAmount)) {
+          throw ApiError.badRequest(`Sistemdə nisyə/borc bron rejimi mövcud deyil. Tam ödənilməli məbləğ: ${totalAmount} AZN`);
+        }
+        paidAmount = clientPaid !== null ? Math.min(totalAmount, clientPaid) : totalAmount;
+      }
+
+      remainingAmount = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+      paymentStatus = paidAmount >= totalAmount ? 'PAID' : (paidAmount > 0 ? 'PARTIALLY_PAID' : 'PENDING');
     }
 
     let depositDueDate = null;
@@ -183,14 +288,16 @@ class BookingsService {
       throw ApiError.forbidden(`Təhlükəsizlik xəbərdarlığı: Rezervasiya fırıldaqçılıq riskinə görə rədd edildi (${riskAssessment.reasons.join(', ')}).`);
     }
 
-    // Avtobus oturacaq nömrəsi təyini
+    // Avtobus oturacaq nömrəsi təyini (yalnız daxili turlar üçün)
     let busSeatNumber = null;
-    if (data.busSeatNumber) {
-      busSeatNumber = String(data.busSeatNumber);
-    } else if (Array.isArray(data.seatNumbers) && data.seatNumbers.length > 0) {
-      busSeatNumber = data.seatNumbers.join(',');
-    } else if (Array.isArray(data.passengers) && data.passengers.length > 0) {
-      busSeatNumber = data.passengers.map(p => p.seatNumber).filter(Boolean).join(',');
+    if (tour.type === 'DOMESTIC') {
+      if (data.busSeatNumber) {
+        busSeatNumber = String(data.busSeatNumber);
+      } else if (Array.isArray(data.seatNumbers) && data.seatNumbers.length > 0) {
+        busSeatNumber = data.seatNumbers.join(',');
+      } else if (Array.isArray(data.passengers) && data.passengers.length > 0) {
+        busSeatNumber = data.passengers.map(p => p.seatNumber).filter(Boolean).join(',');
+      }
     }
 
     const documentPaths = files.map(file => file.path);
@@ -207,16 +314,39 @@ class BookingsService {
       ? JSON.stringify(data.passengers)
       : (data.passengersData || null);
 
+    let passengerPassport = data.passengerPassport || null;
+    if (!passengerPassport && Array.isArray(data.passengers) && data.passengers.length > 0) {
+      passengerPassport = data.passengers[0].passportNumber || null;
+    }
+
     // --- DOUBLE DEFENSE CONCURRENCY LOCKING INSIDE ATOMIC TRANSACTION ---
     const result = await prisma.$transaction(async (tx) => {
       const activeBookings = await tx.booking.findMany({
-        where: { tourId: data.tourId, status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null }
+        where: { tourId: data.tourId, status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null },
+        select: { id: true, seats: true, busSeatNumber: true }
       });
       const currentSoldSeats = activeBookings.reduce((sum, b) => sum + b.seats, 0);
 
       if (currentSoldSeats + requestedSeats > tour.maxParticipants) {
         const available = Math.max(0, tour.maxParticipants - currentSoldSeats);
         throw ApiError.badRequest(`Kifayət qədər boş yer yoxdur (Paralel sifariş). Qalan yer sayı: ${available}`);
+      }
+
+      if (tour.type === 'DOMESTIC' && busSeatNumber) {
+        const requestedSeatList = busSeatNumber.split(',').map((s) => s.trim()).filter(Boolean);
+        const takenSeats = new Set();
+        for (const b of activeBookings) {
+          if (b.busSeatNumber) {
+            for (const s of b.busSeatNumber.split(',').map((x) => x.trim()).filter(Boolean)) {
+              takenSeats.add(s);
+            }
+          }
+        }
+        for (const seatNum of requestedSeatList) {
+          if (takenSeats.has(seatNum)) {
+            throw ApiError.badRequest(`Seçilmiş oturacaq (${seatNum}) artıq başqa sifarişdə bron edilib.`);
+          }
+        }
       }
 
       const newBooking = await tx.booking.create({
@@ -226,7 +356,7 @@ class BookingsService {
           companyId: targetCompanyId,
           passengerName: data.passengerName,
           passengerSurname: data.passengerSurname,
-          passengerPassport: data.passengerPassport || null,
+          passengerPassport,
           contactNumber: data.contactNumber,
           contactEmail: data.contactEmail,
           seats: requestedSeats,
@@ -282,6 +412,24 @@ class BookingsService {
         });
       }
 
+      if (validatedCampaign) {
+        await tx.campaign.update({
+          where: { id: validatedCampaign.id },
+          data: { usedCount: { increment: 1 } }
+        });
+
+        if (usageUserId) {
+          const cuId = await generateUniqueId('CPU', 'campaignUsage');
+          await tx.campaignUsage.create({
+            data: {
+              id: cuId,
+              campaignId: validatedCampaign.id,
+              userId: usageUserId
+            }
+          });
+        }
+      }
+
       if (customer) {
         const pointsEarned = tour.type === 'DOMESTIC' ? 10 : 20;
         await tx.user.update({
@@ -307,14 +455,16 @@ class BookingsService {
     notificationsService.send({
       userId: customer?.id || null,
       type: 'BOOKING_CONFIRMED',
-      title: 'Rezervasiyanız təsdiqləndi',
-      message: `${tour.title} turu üçün ${requestedSeats} yerlik biletiniz uğurla bron edildi. Bilet ID: ${id}`,
+      title: tour.type === 'FOREIGN' ? 'Beynəlxalq Rezervasiyanız Təsdiqləndi' : 'Rezervasiyanız təsdiqləndi',
+      message: tour.type === 'FOREIGN'
+        ? `${tour.title} beynəlxalq turu üçün ${requestedSeats} nəfərlik aviabilet və otel rezervasiyanız uğurla təsdiqləndi. Bilet ID: ${id}`
+        : `${tour.title} turu üçün ${requestedSeats} yerlik biletiniz uğurla bron edildi. Bilet ID: ${id}`,
       email: data.contactEmail
     });
 
     // Avtomatik WhatsApp Bilet və ya Depozit Təsdiqi
     if (isDeposit && paidAmount > 0) {
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+      const frontendUrl = env.FRONTEND_WEB_URL;
       const balancePaymentUrl = `${frontendUrl}/pay/balance/${result.id}?token=${balanceToken}`;
       const dueDateStr = depositDueDate ? depositDueDate.toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl';
       whatsappProvider.sendWhatsAppMessage({
@@ -332,59 +482,81 @@ class BookingsService {
     return result;
   }
 
-  async cancelBooking(bookingId, reqUser = null) {
+  async cancelBooking(bookingId, reqUser = null, reason = '') {
+    if (!reqUser) {
+      throw ApiError.unauthorized('Bu əməliyyat üçün daxil olmalısınız.');
+    }
+
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, deletedAt: null },
-      include: { 
-        tour: true, 
+      include: {
+        tour: true,
         company: { include: { plan: true } }
       }
     });
 
     if (!booking) throw ApiError.notFound('Rezervasiya tapılmadı.');
 
+    const isSuperAdmin = reqUser.role === ROLES.SUPERADMIN;
+    const isVendor =
+      reqUser.role === ROLES.VENDOR &&
+      reqUser.companyId === booking.companyId &&
+      ['OWNER', 'MANAGER'].includes((reqUser.agencyRole || 'OWNER').toUpperCase());
+    const isCustomer = Boolean(
+      reqUser.email &&
+      booking.contactEmail &&
+      booking.contactEmail.toLowerCase() === reqUser.email.toLowerCase()
+    );
+
+    if (!isSuperAdmin && !isVendor && !isCustomer) {
+      throw ApiError.forbidden('Bu rezervasiyanı ləğv etmək hüququnuz yoxdur.');
+    }
+
     if (booking.status === 'CANCELLED') {
       throw ApiError.badRequest('Bu rezervasiya artıq ləğv edilib.');
     }
 
-    if (reqUser) {
-      if (reqUser.role === 'User' && booking.contactEmail !== reqUser.email) {
-        throw ApiError.forbidden('Yalnız öz rezervasiyanızı ləğv edə bilərsiniz.');
-      }
-      if (reqUser.role === 'Vendor' && booking.companyId !== reqUser.companyId) {
-        throw ApiError.forbidden('Digər şirkətlərə aid rezervasiyaları ləğv edə bilməzsiniz.');
-      }
-    }
-
     const now = new Date();
     const tourStart = new Date(booking.tour.startDate);
-    const diffMs = tourStart - now;
-    const diffHours = diffMs / (1000 * 60 * 60);
+    const diffHours = (tourStart.getTime() - now.getTime()) / (1000 * 60 * 60);
 
-    let refundPercent = 100;
-    if (diffHours < 0) {
+    if (diffHours <= 0) {
       throw ApiError.badRequest('Başlamış və ya artıq keçmiş turları ləğv etmək olmaz.');
-    } else if (diffHours < 24) {
-      refundPercent = 0; 
-    } else if (diffHours < 72) {
-      refundPercent = 50; 
     }
 
-    const paidAmountNum = Number(booking.paidAmount);
-    const refundAmount = (paidAmountNum * refundPercent) / 100;
+    // Vahid geri qaytarma siyasəti: >=72s = 100%, 24-72s = 70%, <24s = 30%
+    let refundPercent = 30;
+    if (diffHours >= 72) {
+      refundPercent = 100;
+    } else if (diffHours >= 24) {
+      refundPercent = 70;
+    }
 
-    const plan = booking.company.plan;
-    const commissionRate = plan 
+    const paidAmountNum = Number(booking.paidAmount || 0);
+    const refundAmount = Number(((paidAmountNum * refundPercent) / 100).toFixed(2));
+    const penaltyAmount = Number((paidAmountNum - refundAmount).toFixed(2));
+
+    const plan = booking.company?.plan;
+    const commissionRate = plan
       ? Number(booking.tour.type === 'DOMESTIC' ? plan.domesticCommission : plan.foreignCommission)
       : 10.0;
 
-    const refundCommission = (refundAmount * commissionRate) / 100;
-    const refundNet = refundAmount - refundCommission;
+    const refundCommission = Number(((refundAmount * commissionRate) / 100).toFixed(2));
+    const refundNet = Number((refundAmount - refundCommission).toFixed(2));
 
-    await prisma.$transaction(async (tx) => {
-      await tx.booking.update({
+    const updatedBooking = await prisma.$transaction(async (tx) => {
+      let nextPaymentStatus = booking.paymentStatus;
+      if (paidAmountNum > 0) {
+        nextPaymentStatus = refundAmount >= paidAmountNum ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+      }
+
+      const updated = await tx.booking.update({
         where: { id: bookingId },
-        data: { status: 'CANCELLED', paymentStatus: refundPercent === 100 ? 'REFUNDED' : 'PARTIALLY_REFUNDED' }
+        data: {
+          status: 'CANCELLED',
+          paymentStatus: nextPaymentStatus,
+          deleteReason: reason || 'Ləğv edildi'
+        }
       });
 
       if (refundAmount > 0) {
@@ -411,42 +583,62 @@ class BookingsService {
           reason: `${booking.tour.title} turu ləğv olunduğu üçün refund reversal`
         }, tx);
 
-        await tx.company.update({
+        const companyRecord = await tx.company.findUnique({
           where: { id: booking.companyId },
-          data: {
-            availableBalance: { decrement: refundNet }
-          }
+          select: { availableBalance: true }
         });
+        const currentBalance = Number(companyRecord?.availableBalance || 0);
+        const safeDecrement = Math.min(Math.max(0, currentBalance), refundNet);
+        if (safeDecrement > 0) {
+          await tx.company.update({
+            where: { id: booking.companyId },
+            data: {
+              availableBalance: { decrement: safeDecrement }
+            }
+          });
+        }
       }
 
-      const user = await tx.user.findFirst({
-        where: { email: booking.contactEmail, deletedAt: null }
-      });
-      if (user) {
-        const pointsDeducted = booking.tour.type === 'DOMESTIC' ? 10 : 20;
-        const finalPoints = Math.max(0, user.loyaltyPoints - pointsDeducted);
-        await tx.user.update({
-          where: { id: user.id },
-          data: { loyaltyPoints: finalPoints }
+      if (paidAmountNum > 0) {
+        const user = await tx.user.findFirst({
+          where: { email: booking.contactEmail, deletedAt: null }
         });
+        if (user && user.loyaltyPoints > 0) {
+          const pointsDeducted = Math.min(
+            user.loyaltyPoints,
+            booking.tour.type === 'DOMESTIC' ? 10 : 20
+          );
+          if (pointsDeducted > 0) {
+            await tx.user.update({
+              where: { id: user.id },
+              data: { loyaltyPoints: { decrement: pointsDeducted } }
+            });
 
-        const lyhId = await generateUniqueId('LYH', 'loyaltyHistory');
-        await tx.loyaltyHistory.create({
-          data: {
-            id: lyhId,
-            userId: user.id,
-            actionType: 'SPENT',
-            points: pointsDeducted,
-            description: `${booking.tour.title} turunun ləğv edilməsi səbəbilə loyallıq xalı silindi.`
+            const lyhId = await generateUniqueId('LYH', 'loyaltyHistory');
+            await tx.loyaltyHistory.create({
+              data: {
+                id: lyhId,
+                userId: user.id,
+                actionType: 'SPENT',
+                points: pointsDeducted,
+                description: `${booking.tour.title} turunun ləğv edilməsi səbəbilə loyallıq xalı silindi.`
+              }
+            });
           }
-        });
+        }
       }
+
+      return updated;
     });
 
     const nextInLine = await prisma.waitingList.findFirst({
       where: { tourId: booking.tourId },
       orderBy: { createdAt: 'asc' },
-      include: { user: true }
+      include: {
+        user: {
+          select: { id: true, email: true, deletedAt: true }
+        }
+      }
     });
 
     if (nextInLine && nextInLine.user && !nextInLine.user.deletedAt) {
@@ -459,7 +651,16 @@ class BookingsService {
       });
     }
 
-    return { success: true, refundPercent, refundAmount };
+    return {
+      success: true,
+      bookingId: updatedBooking.id,
+      status: updatedBooking.status,
+      tourTitle: booking.tour.title,
+      paidAmount: paidAmountNum,
+      refundPercent,
+      refundAmount,
+      penaltyAmount
+    };
   }
 
   async exportBookingsToExcel(filters = {}, companyId = null) {
@@ -977,7 +1178,7 @@ class BookingsService {
       finCode: r.finCode || '—',
       bookingNumber: r.bookingNumber,
       status: r.status === 'CONFIRMED' ? 'Təsdiqlənib' : r.status,
-      checkInStatus: r.isCheckedIn ? '✓ Mindirildi' : 'Gözləyir'
+      checkInStatus: r.isCheckedIn ? 'Mindirildi' : 'Gözləyir'
     }));
 
     return generateExcel(formattedData, columns, `Manifest`);
@@ -988,11 +1189,26 @@ class BookingsService {
       return [];
     }
 
+    const orConditions = [];
+    if (userEmail) {
+      orConditions.push({ contactEmail: userEmail });
+    }
+
+    if (userId) {
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      if (user) {
+        if (user.email && user.email !== userEmail) {
+          orConditions.push({ contactEmail: user.email });
+        }
+        if (user.phoneNumber) {
+          orConditions.push({ contactNumber: user.phoneNumber });
+        }
+      }
+    }
+
     const where = {
       deletedAt: null,
-      OR: [
-        { contactEmail: userEmail }
-      ]
+      OR: orConditions.length > 0 ? orConditions : [{ contactEmail: 'NONE' }]
     };
 
     return prisma.booking.findMany({
@@ -1010,89 +1226,6 @@ class BookingsService {
         }
       },
       orderBy: { createdAt: 'desc' }
-    });
-  }
-
-  async cancelBooking(bookingId, user, reason = '') {
-    const booking = await prisma.booking.findFirst({
-      where: { id: bookingId, deletedAt: null },
-      include: { tour: true, company: true }
-    });
-
-    if (!booking) {
-      throw ApiError.notFound('Rezervasiya tapılmadı.');
-    }
-
-    // Permission check
-    const isOwner = user && (booking.contactEmail === user.email || booking.passengerName?.toLowerCase() === user.name?.toLowerCase());
-    const isCompanyStaff = user && user.companyId === booking.companyId;
-    const isSuperAdmin = user && user.role === 'SuperAdmin';
-
-    if (!isOwner && !isCompanyStaff && !isSuperAdmin) {
-      throw ApiError.forbidden('Bu rezervasiyanı ləğv etmək hüququnuz yoxdur.');
-    }
-
-    if (booking.status === 'CANCELLED') {
-      throw ApiError.badRequest('Bu rezervasiya artıq ləğv edilmişdir.');
-    }
-
-    // Dynamic penalty calculation based on time left until departure
-    const now = new Date();
-    const startDate = new Date(booking.tour.startDate);
-    const diffHours = (startDate.getTime() - now.getTime()) / (1000 * 60 * 60);
-
-    let refundPercent = 0;
-    if (diffHours >= 72) {
-      refundPercent = 100; // >= 3 days: 100% full refund
-    } else if (diffHours >= 24) {
-      refundPercent = 70;  // 24-72 hours: 70% refund (30% penalty)
-    } else if (diffHours > 0) {
-      refundPercent = 30;  // < 24 hours: 30% refund (70% penalty)
-    } else {
-      refundPercent = 0;   // Tour already started/completed: 0% refund
-    }
-
-    const paid = Number(booking.paidAmount || 0);
-    const refundAmount = Number(((paid * refundPercent) / 100).toFixed(2));
-    const penaltyAmount = Number((paid - refundAmount).toFixed(2));
-
-    return prisma.$transaction(async (tx) => {
-      const updated = await tx.booking.update({
-        where: { id: bookingId },
-        data: {
-          status: 'CANCELLED',
-          deleteReason: reason || 'Müştəri tərəfindən ləğv edildi',
-          deletedAt: null
-        },
-        include: { tour: true, company: true }
-      });
-
-      if (refundAmount > 0) {
-        const txId = await generateUniqueId('TX', 'transaction');
-        await tx.transaction.create({
-          data: {
-            id: txId,
-            companyId: booking.companyId,
-            bookingId: booking.id,
-            type: 'REFUND',
-            amount: refundAmount,
-            commission: 0,
-            netAmount: -refundAmount,
-            status: 'Completed',
-            description: `${booking.tour.title} turu ləğv edildi. Geri qaytarma (${refundPercent}%): ${refundAmount} AZN`
-          }
-        });
-      }
-
-        return {
-        bookingId: updated.id,
-        status: updated.status,
-        tourTitle: booking.tour.title,
-        paidAmount: paid,
-        refundPercent,
-        refundAmount,
-        penaltyAmount
-      };
     });
   }
 
@@ -1527,27 +1660,33 @@ class BookingsService {
     };
   }
 
-  async sendBookingWhatsApp(bookingId) {
-    const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
+  async sendBookingWhatsApp(bookingId, companyId = null) {
+    const booking = await prisma.booking.findFirst({
+      where: { id: bookingId, deletedAt: null },
       include: { tour: { include: { guide: true } } }
     });
     if (!booking) throw ApiError.notFound('Bilet tapılmadı.');
+    if (companyId && booking.companyId !== companyId && booking.tour?.companyId !== companyId) {
+      throw ApiError.forbidden('Bu rezervasiya üçün WhatsApp bildirişi göndərmək hüququnuz yoxdur.');
+    }
 
     return whatsappProvider.sendBookingConfirmation(booking, booking.tour);
   }
 
-  async sendBalanceReminderWhatsApp(bookingId) {
-    const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
+  async sendBalanceReminderWhatsApp(bookingId, companyId = null) {
+    const booking = await prisma.booking.findFirst({
+      where: { id: bookingId, deletedAt: null },
       include: { tour: true }
     });
     if (!booking) throw ApiError.notFound('Rezervasiya tapılmadı.');
+    if (companyId && booking.companyId !== companyId && booking.tour?.companyId !== companyId) {
+      throw ApiError.forbidden('Bu rezervasiya üçün WhatsApp xatırlatması göndərmək hüququnuz yoxdur.');
+    }
     if (booking.paymentStatus === 'PAID') {
       throw ApiError.badRequest('Bu rezervasiya artıq tam ödənilmişdir.');
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = env.FRONTEND_WEB_URL;
     const balancePaymentUrl = `${frontendUrl}/pay/balance/${booking.id}?token=${booking.balanceToken}`;
     const dueDateStr = booking.depositDueDate ? new Date(booking.depositDueDate).toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl';
 
@@ -1609,8 +1748,11 @@ class BookingsService {
       const guideUser = await prisma.user.findUnique({
         where: { id: guideId }
       });
-      if (!guideUser) {
+      if (!guideUser || guideUser.deletedAt) {
         throw ApiError.badRequest('Təyin edilən bələdçi tapılmadı.');
+      }
+      if (companyId && guideUser.companyId !== companyId) {
+        throw ApiError.forbidden('Yalnız öz şirkətinizin əməkdaşını bələdçi təyin edə bilərsiniz.');
       }
     }
 
@@ -1733,7 +1875,7 @@ class BookingsService {
       phone: p.phone,
       finCode: p.finCode || '—',
       bookingNumber: p.bookingId,
-      checkInStatus: p.isCheckedIn ? '✓ Mindirildi' : 'Gözləyir',
+      checkInStatus: p.isCheckedIn ? 'Mindirildi' : 'Gözləyir',
       checkedInAt: p.checkedInAt ? new Date(p.checkedInAt).toLocaleString('az-AZ') : '—',
       paymentStatus: p.paymentStatus === 'PAID' ? 'Tam Ödənilib' : (p.remainingBalance > 0 ? 'Qalıq Borc Var' : p.paymentStatus),
       totalAmount: p.totalAmount,

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Play, Pause, Trash2, Megaphone, ExternalLink, Image as ImageIcon, BarChart2 } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { Ad } from '@toursales/types';
 import './AdsTable.css';
 
@@ -18,6 +19,19 @@ export const AdsTable: React.FC<AdsTableProps> = ({
   onDelete,
   onViewDetails
 }) => {
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteId) return;
+    try {
+      setDeleting(true);
+      await onDelete(pendingDeleteId);
+      setPendingDeleteId(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
   if (loading) {
     return (
       <div className="ads-table-container">
@@ -217,11 +231,7 @@ export const AdsTable: React.FC<AdsTableProps> = ({
                       type="button"
                       className="ad-action-btn delete"
                       title="Reklamı Sil"
-                      onClick={() => {
-                        if (window.confirm('Bu reklamı silmək istədiyinizdən əminsiniz?')) {
-                          onDelete(ad.id);
-                        }
-                      }}
+                      onClick={() => setPendingDeleteId(ad.id)}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -232,6 +242,18 @@ export const AdsTable: React.FC<AdsTableProps> = ({
           })}
         </tbody>
       </table>
+
+      <ConfirmModal
+        isOpen={!!pendingDeleteId}
+        title="Reklamı Sil"
+        message="Bu reklamı silmək istədiyinizdən əminsiniz?"
+        confirmText="Sil"
+        cancelText="Ləğv et"
+        variant="danger"
+        isLoading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 };

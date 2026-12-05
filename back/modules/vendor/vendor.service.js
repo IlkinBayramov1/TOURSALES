@@ -111,6 +111,7 @@ class VendorService {
           remainingAmount: true,
           status: true,
           paymentStatus: true,
+          isCheckedIn: true,
           createdAt: true,
           tour: { select: { type: true } }
         }
@@ -493,7 +494,7 @@ class VendorService {
         popularDestinations: popularDestinations.map(d => ({ ...d, revenue: '*** ₼', revenueNum: 0 })),
         activities: finalActivities.filter(a => a.iconType !== 'dollar'),
         recentBookings: recentBookings.map(b => ({ ...b, totalAmount: 0, paidAmount: 0, remainingAmount: 0 })),
-        operationalAlerts,
+        operationalAlerts: operationalAlerts.filter(a => a.id === 'upcoming-tours'),
         allTimeRevenue: null,
         allTimeBookingsCount
       };
@@ -549,8 +550,8 @@ class VendorService {
       targetTourId = nearestTour.id;
     }
 
-    const tour = await prisma.tour.findUnique({
-      where: { id: targetTourId },
+    const tour = await prisma.tour.findFirst({
+      where: { id: targetTourId, companyId, deletedAt: null },
       select: {
         id: true,
         title: true,
@@ -564,11 +565,11 @@ class VendorService {
     });
 
     if (!tour) {
-      throw ApiError.notFound('Tur tapılmadı.');
+      throw ApiError.notFound('Tur tapılmadı və ya bu şirkətə aid deyil.');
     }
 
     const bookings = await prisma.booking.findMany({
-      where: { tourId: targetTourId, deletedAt: null },
+      where: { tourId: targetTourId, companyId, deletedAt: null },
       orderBy: { createdAt: 'desc' }
     });
 
@@ -604,12 +605,18 @@ class VendorService {
   async exportDashboardSummary(companyId, period = 'month', user = null) {
     const stats = await this.getDashboardStats(companyId, period, user);
 
+    const safeCsv = (val) => {
+      const str = String(val ?? '');
+      const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+
     // Create CSV content with UTF-8 BOM for proper Azerbaijani character rendering in Excel
     let csv = '\uFEFF';
     csv += 'TOURSALES PARTNER — İDARƏETMƏ VƏ ANALİTİKA HESABATI\n';
-    csv += `Şirkət:;"${stats.companyName}"\n`;
-    csv += `Hesabat Dövrü:;"${period.toUpperCase()}"\n`;
-    csv += `Tarix:;"${new Date().toLocaleString('az-AZ')}"\n\n`;
+    csv += `Şirkət:;${safeCsv(stats.companyName)}\n`;
+    csv += `Hesabat Dövrü:;${safeCsv(period.toUpperCase())}\n`;
+    csv += `Tarix:;${safeCsv(new Date().toLocaleString('az-AZ'))}\n\n`;
 
     csv += 'ƏSAS GÖSTƏRİCİLƏR\n';
     csv += 'Göstərici;Dəyər\n';
@@ -631,7 +638,7 @@ class VendorService {
     stats.recentBookings.forEach(b => {
       const d = new Date(b.createdAt).toLocaleDateString('az-AZ');
       const amt = stats.isFinancialMasked ? 'Məxfi' : `${b.totalAmount} ${b.currency}`;
-      csv += `"${b.bookingNumber}";"${b.tourTitle}";"${b.passengerName}";"${b.seats}";"${amt}";"${b.status}";"${b.paymentStatus}";"${d}"\n`;
+      csv += `${safeCsv(b.bookingNumber)};${safeCsv(b.tourTitle)};${safeCsv(b.passengerName)};${safeCsv(b.seats)};${safeCsv(amt)};${safeCsv(b.status)};${safeCsv(b.paymentStatus)};${safeCsv(d)}\n`;
     });
 
     return csv;
@@ -700,7 +707,7 @@ class VendorService {
     // 3. SECTION 1: KPI TABLE
     sheet.mergeCells('A4:C4');
     const sec1Title = sheet.getCell('A4');
-    sec1Title.value = '📊 ƏSAS BİZNES VƏ MALİYYƏ GÖSTƏRİCİLƏRİ (KPI)';
+    sec1Title.value = 'ƏSAS BİZNES VƏ MALİYYƏ GÖSTƏRİCİLƏRİ (KPI)';
     sec1Title.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFF' } };
     sec1Title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '4338CA' } };
     sec1Title.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -755,7 +762,7 @@ class VendorService {
     const sec2StartRow = rowIdx;
     sheet.mergeCells(`A${sec2StartRow}:H${sec2StartRow}`);
     const sec2Title = sheet.getCell(`A${sec2StartRow}`);
-    sec2Title.value = '📋 SON REZERVASİYALAR VƏ SƏRNİŞİN MANİFESTİ';
+    sec2Title.value = 'SON REZERVASİYALAR VƏ SƏRNİŞİN MANİFESTİ';
     sec2Title.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFF' } };
     sec2Title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '059669' } };
     sec2Title.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };

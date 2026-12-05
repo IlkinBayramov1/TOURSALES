@@ -19,10 +19,12 @@ import {
   FileSpreadsheet,
   CheckCheck
 } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { guideApi } from '../../guideApi';
 import { GuideManifestResponse, GuidePassenger, GuideSeatItem } from '@toursales/types';
 import { CameraQrScannerModal } from '../../components/CameraQrScannerModal/CameraQrScannerModal';
 import { OfflineSyncBanner } from '../../components/OfflineSyncBanner/OfflineSyncBanner';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './GuideManifestPage.css';
 
 const formatAzDate = (dateStr: string) => {
@@ -45,6 +47,8 @@ const formatAzDate = (dateStr: string) => {
 
 export const GuideManifestPage: React.FC = () => {
   const { tourId } = useParams<{ tourId: string }>();
+  const toast = useVendorToast();
+  const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false);
   const [manifest, setManifest] = useState<GuideManifestResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +78,54 @@ export const GuideManifestPage: React.FC = () => {
     fetchManifest();
   }, [tourId]);
 
-  // Toggle single passenger check-in
+  // Toggle single passenger check-in (queues offline when disconnected)
   const handleToggle = async (bookingId: string, seatNumber?: number) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine && tourId) {
+      try {
+        const key = `offline_scans_${tourId}`;
+        const existing = JSON.parse(localStorage.getItem(key) || '[]');
+        existing.push({ bookingId, seatNumber, queuedAt: new Date().toISOString() });
+        localStorage.setItem(key, JSON.stringify(existing));
+        window.dispatchEvent(new Event('offline-scans-updated'));
+
+        if (manifest) {
+          const updatedPassengers = manifest.passengers.map((p) => {
+            if (p.bookingId === bookingId && (seatNumber === undefined || p.seatNumber === seatNumber)) {
+              return { ...p, isCheckedIn: true };
+            }
+            return p;
+          });
+          const updatedSeatMap = manifest.seatMap.map((s) => {
+            if (s.passenger && s.passenger.bookingId === bookingId && (seatNumber === undefined || s.seatNumber === seatNumber)) {
+              return {
+                ...s,
+                status: 'CHECKED_IN' as any,
+                passenger: { ...s.passenger, isCheckedIn: true }
+              };
+            }
+            return s;
+          });
+          const checkedInCount = updatedPassengers.filter((p) => p.isCheckedIn).length;
+          const total = updatedPassengers.length;
+          setManifest({
+            ...manifest,
+            passengers: updatedPassengers,
+            seatMap: updatedSeatMap,
+            stats: {
+              ...manifest.stats,
+              checkedInCount,
+              pendingCount: Math.max(0, total - checkedInCount),
+              progressPercentage: total > 0 ? Math.round((checkedInCount / total) * 100) : 0
+            }
+          });
+        }
+        toast.info('Oflayn növbəyə əlavə edildi. İnternet bərpa olunduqda sinxronlaşdırılacaq.');
+      } catch {
+        toast.error('Oflayn yaddaşa yazıla bilmədi.');
+      }
+      return;
+    }
+
     try {
       const res = await guideApi.toggleGuideCheckIn(bookingId, seatNumber);
       if (manifest) {
@@ -114,24 +164,23 @@ export const GuideManifestPage: React.FC = () => {
         });
       }
     } catch (err: any) {
-      alert('Minik statusu dəyişdirilərkən xəta: ' + (err?.response?.data?.message || err.message || ''));
+      toast.error('Minik statusu dəyişdirilərkən xəta: ' + (err?.response?.data?.msg || err?.response?.data?.message || err.message || ''));
     }
   };
 
   // Bulk check-in handler
-  const handleBulkCheckIn = async () => {
+  const handleBulkCheckIn = () => {
     if (!manifest || !tourId) return;
-    const pendingTotal = manifest.stats.pendingCount;
-    if (pendingTotal === 0) {
-      alert('Bütün sərnişinlər artıq mindirilib!');
+    if (manifest.stats.pendingCount === 0) {
+      toast.info('Bütün sərnişinlər artıq mindirilib.');
       return;
     }
+    setIsBulkConfirmOpen(true);
+  };
 
-    const confirmed = window.confirm(
-      `Diqqət: Gözləyən ${pendingTotal} sərnişinin hamısını mindirilmiş kimi qeyd etmək istəyirsiniz?`
-    );
-    if (!confirmed) return;
-
+  const confirmBulkCheckIn = async () => {
+    if (!manifest || !tourId) return;
+    setIsBulkConfirmOpen(false);
     try {
       setIsBulkCheckingIn(true);
       await guideApi.bulkCheckIn(tourId);
@@ -156,9 +205,9 @@ export const GuideManifestPage: React.FC = () => {
           progressPercentage: 100
         }
       });
-      alert('✅ Bütün sərnişinlər uğurla mindirildi!');
+      toast.success('Bütün sərnişinlər uğurla mindirildi!');
     } catch (err: any) {
-      alert('Kütləvi minik zamanı xəta: ' + (err?.response?.data?.message || err.message || ''));
+      toast.error('Kütləvi minik zamanı xəta: ' + (err?.response?.data?.msg || err?.response?.data?.message || err.message || ''));
     } finally {
       setIsBulkCheckingIn(false);
     }
@@ -169,10 +218,10 @@ export const GuideManifestPage: React.FC = () => {
     if (!tourId || !manifest) return;
     try {
       setIsExportingExcel(true);
-      const filename = `${manifest.tour.title.replace(/[^a-zA-Z0-9_\-]/g, '_')}_manifest.xlsx`;
+      const filename = `${manifest.tour.title.replace(/[^a-zA-Z0-9_\-]/g, '_')}_manifest`;
       await guideApi.exportGuideManifestExcel(tourId, filename);
     } catch (err: any) {
-      alert('Excel sənədi endirilərkən xəta: ' + (err?.response?.data?.message || err.message || ''));
+      toast.error('Excel sənədi endirilərkən xəta: ' + (err?.response?.data?.msg || err?.response?.data?.message || err.message || ''));
     } finally {
       setIsExportingExcel(false);
     }
@@ -411,7 +460,7 @@ export const GuideManifestPage: React.FC = () => {
           {/* Cockpit & Legend Area */}
           <div className="bus-cockpit-header">
             <div className="bus-driver-bay">
-              <div className="bus-cockpit-icon">🚌</div>
+              <div className="bus-cockpit-icon"><Bus size={20} strokeWidth={1.75} /></div>
               <div>
                 <div className="bus-driver-title">Sürücü Kabinəsi</div>
                 <div className="bus-driver-sub">
@@ -422,7 +471,7 @@ export const GuideManifestPage: React.FC = () => {
             </div>
 
             <div className="bus-door-bay">
-              <span className="bus-door-label">🚪 Ön Giriş Qapısı</span>
+              <span className="bus-door-label">Ön Giriş Qapısı</span>
             </div>
           </div>
 
@@ -472,7 +521,7 @@ export const GuideManifestPage: React.FC = () => {
                             passenger
                               ? `${passenger.fullName} (#${seat.seatNumber})\nStatus: ${
                                   isChecked ? 'Mindirildi' : 'Gözləyir'
-                                }${hasDebt ? `\n⚠️ Borc: ${passenger.remainingBalance} AZN` : '\nÖdənilib'}`
+                                }${hasDebt ? `\nBorc: ${passenger.remainingBalance} AZN` : '\nÖdənilib'}`
                               : `Yer #${seat.seatNumber} (Boş)`
                           }
                         >
@@ -518,7 +567,7 @@ export const GuideManifestPage: React.FC = () => {
                             passenger
                               ? `${passenger.fullName} (#${seat.seatNumber})\nStatus: ${
                                   isChecked ? 'Mindirildi' : 'Gözləyir'
-                                }${hasDebt ? `\n⚠️ Borc: ${passenger.remainingBalance} AZN` : '\nÖdənilib'}`
+                                }${hasDebt ? `\nBorc: ${passenger.remainingBalance} AZN` : '\nÖdənilib'}`
                               : `Yer #${seat.seatNumber} (Boş)`
                           }
                         >
@@ -539,7 +588,7 @@ export const GuideManifestPage: React.FC = () => {
 
             {/* Rear of bus */}
             <div className="bus-rear-banner">
-              <span>💺 Avtobusun Arxa Hissəsi / Baqaj Bölməsi</span>
+              <span>Avtobusun Arxa Hissəsi / Baqaj Bölməsi</span>
             </div>
           </div>
         </div>
@@ -703,6 +752,17 @@ export const GuideManifestPage: React.FC = () => {
         onScanSuccess={() => {
           fetchManifest();
         }}
+      />
+      <ConfirmModal
+        isOpen={isBulkConfirmOpen}
+        title="Kütləvi Minik Təsdiqi"
+        message={`Gözləyən ${manifest.stats.pendingCount} sərnişinin hamısını mindirilmiş kimi qeyd etmək istəyirsiniz?`}
+        confirmText="Hamısını Mindir"
+        cancelText="Ləğv et"
+        variant="primary"
+        isLoading={isBulkCheckingIn}
+        onConfirm={confirmBulkCheckIn}
+        onCancel={() => setIsBulkConfirmOpen(false)}
       />
     </div>
   );

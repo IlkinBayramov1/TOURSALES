@@ -5,14 +5,28 @@ import { pricingEngine } from './pricing.engine.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
 
+function clampLockDuration(value, fallback = 600) {
+  const num = value !== undefined && value !== null && value !== '' ? Number(value) : fallback;
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(600, Math.max(60, Math.floor(num)));
+}
+
 class ToursController {
   // Vendor metodları
   getMyTours = asyncHandler(async (req, res) => {
     if (!req.user.companyId) {
       throw ApiError.badRequest('Bu istifadəçi hər hansı şirkətə bağlı deyil.');
     }
-    const result = await toursService.getAll(req.query, req.user.companyId);
-    return res.json({ status: 'success', msg: 'Şirkətinizin turları gətirildi', data: result });
+    const { data, meta } = await toursService.getAll(req.query, req.user.companyId, {
+      reqUser: req.user,
+      withMeta: true
+    });
+    return res.json({
+      status: 'success',
+      msg: 'Şirkətinizin turları gətirildi',
+      data,
+      ...(meta ? { meta } : {})
+    });
   });
 
   getMyPerformanceStats = asyncHandler(async (req, res) => {
@@ -103,8 +117,21 @@ class ToursController {
 
   // Public / Admin metodları
   getAll = asyncHandler(async (req, res) => {
-    const result = await toursService.getAll(req.query);
-    return res.json({ status: 'success', msg: 'Turlar uğurla gətirildi', data: result });
+    const { data, meta } = await toursService.getAll(req.query, null, {
+      reqUser: req.user || null,
+      withMeta: true
+    });
+    return res.json({
+      status: 'success',
+      msg: 'Turlar uğurla gətirildi',
+      data,
+      ...(meta ? { meta } : {})
+    });
+  });
+
+  getTrendingDestinations = asyncHandler(async (req, res) => {
+    const result = await toursService.getTrendingDestinations();
+    return res.json({ status: 'success', msg: 'Populyar istiqamətlər gətirildi', data: result });
   });
 
   getById = asyncHandler(async (req, res) => {
@@ -123,26 +150,28 @@ class ToursController {
 
   // Oturacaq Matrisi və Canlı Kilidləmə (Seat Service)
   getSeatMatrix = asyncHandler(async (req, res) => {
-    const result = await seatService.getSeatMatrix(req.params.id);
+    const currentUserId = req.user?.id || req.headers['x-guest-id'] || req.ip || null;
+    const result = await seatService.getSeatMatrix(req.params.id, currentUserId);
     return res.json({ status: 'success', msg: 'Oturacaq matrisi gətirildi', data: result });
   });
 
   lockSeat = asyncHandler(async (req, res) => {
-    const { seatNumber, seatNumbers, durationSeconds = 300 } = req.body;
-    const seatsToLock = Array.isArray(seatNumbers) && seatNumbers.length > 0 
-      ? seatNumbers 
+    const { seatNumber, seatNumbers } = req.body;
+    const durationSeconds = clampLockDuration(req.body.durationSeconds, 600);
+    const seatsToLock = Array.isArray(seatNumbers) && seatNumbers.length > 0
+      ? seatNumbers
       : (seatNumber !== undefined && seatNumber !== null ? [seatNumber] : []);
 
     if (seatsToLock.length === 0) throw ApiError.badRequest('Oturacaq nömrəsi daxil edilməlidir.');
     const userId = req.user?.id || req.headers['x-guest-id'] || req.ip || 'guest';
-    const result = await seatService.lockSeats(req.params.id, seatsToLock, userId, Number(durationSeconds));
+    const result = await seatService.lockSeats(req.params.id, seatsToLock, userId, durationSeconds);
     return res.json({ status: 'success', msg: 'Oturacaqlar uğurla kilidləndi', data: result });
   });
 
   releaseSeat = asyncHandler(async (req, res) => {
     const { seatNumber, seatNumbers } = req.body;
-    const seatsToRelease = Array.isArray(seatNumbers) && seatNumbers.length > 0 
-      ? seatNumbers 
+    const seatsToRelease = Array.isArray(seatNumbers) && seatNumbers.length > 0
+      ? seatNumbers
       : (seatNumber !== undefined && seatNumber !== null ? [seatNumber] : []);
 
     if (seatsToRelease.length === 0) throw ApiError.badRequest('Oturacaq nömrəsi daxil edilməlidir.');
@@ -152,24 +181,26 @@ class ToursController {
   });
 
   extendSeatLock = asyncHandler(async (req, res) => {
-    const { seatNumber, seatNumbers, extensionSeconds = 300 } = req.body;
+    const { seatNumber, seatNumbers } = req.body;
+    const extensionSeconds = clampLockDuration(req.body.extensionSeconds, 600);
     const targetSeats = Array.isArray(seatNumbers) && seatNumbers.length > 0
       ? seatNumbers
       : (seatNumber !== undefined && seatNumber !== null ? [seatNumber] : []);
 
     if (targetSeats.length === 0) throw ApiError.badRequest('Oturacaq nömrəsi daxil edilməlidir.');
     const userId = req.user?.id || req.headers['x-guest-id'] || req.ip || 'guest';
-    const result = await seatService.extendSeatLock(req.params.id, targetSeats, userId, Number(extensionSeconds));
+    const result = await seatService.extendSeatLock(req.params.id, targetSeats, userId, extensionSeconds);
     return res.json({ status: 'success', msg: 'Oturacaq kilid müddəti uzadıldı', data: result });
   });
 
   // Dinamik Qiymət Hesablama (Pricing Engine)
   calculatePrice = asyncHandler(async (req, res) => {
-    const { seats = 1, promoCode = null, targetCurrency = 'AZN' } = req.body;
+    const { seats, seatsCount, promoCode = null, targetCurrency = 'AZN' } = req.body;
+    const finalSeats = parseInt(seatsCount || seats || 1, 10);
     const loyaltyPoints = req.user?.loyaltyPoints || 0;
     const result = await pricingEngine.calculateFinalPrice({
       tourId: req.params.id,
-      seats: parseInt(seats, 10),
+      seats: isNaN(finalSeats) || finalSeats < 1 ? 1 : finalSeats,
       loyaltyPoints,
       promoCode,
       targetCurrency

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Building, MapPin, Star, Sparkles, ArrowRight } from 'lucide-react';
+import { Building, MapPin, Star, ArrowRight } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
 import { TourHotelCrossSellItem } from '@toursales/types';
+import { useCurrency } from '../../../../shared/context/CurrencyContext';
 import './TourHotelCrossSell.css';
 
 interface TourHotelCrossSellProps {
@@ -12,6 +13,7 @@ interface TourHotelCrossSellProps {
 export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }) => {
   const [recommendations, setRecommendations] = useState<TourHotelCrossSellItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const { formatPrice } = useCurrency();
 
   useEffect(() => {
     let isMounted = true;
@@ -21,8 +23,10 @@ export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }
         if (isMounted) {
           setRecommendations(data || []);
         }
-      } catch (err) {
-        console.error('Failed to load recommended hotels for tour:', err);
+      } catch {
+        if (isMounted) {
+          setRecommendations([]);
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -43,12 +47,12 @@ export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }
       <div className="tour-cross-sell-header">
         <div className="tour-cross-sell-title-wrap">
           <div className="tour-cross-sell-icon">
-            <Building size={24} />
+            <Building size={22} strokeWidth={1.75} />
           </div>
           <div>
             <h3 className="tour-cross-sell-title">Bu Tur Üçün Seçilmiş Otellər</h3>
             <p className="tour-cross-sell-subtitle">
-              Turla birlikdə sifariş edin, xüsusi paket endirimi və 30% ilkin depozit üstünlüyü əldə edin.
+              Turla birlikdə sifariş edin, xüsusi 10% paket endirimi və 30% ilkin depozit üstünlüyü əldə edin.
             </p>
           </div>
         </div>
@@ -58,54 +62,64 @@ export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }
 
       <div className="tour-cross-sell-grid">
         {recommendations.map((rec) => {
-          const discountPct = rec.packageDiscountPercent || 15;
-          const baseRate = rec.basePrice || rec.minPrice || 120;
+          const targetHotelId = rec.id || rec.hotelId;
+          if (!targetHotelId) return null;
+
+          const hotelName = rec.name || rec.hotelName || 'Seçilmiş Otel';
+          const hotelCity = rec.city || rec.hotelCity || 'Azərbaycan';
+          const starRating = rec.starRating || rec.hotelStarRating || 5;
+          const imagesList =
+            (rec.images && rec.images.length > 0 ? rec.images : null) ||
+            (rec.hotelImages && rec.hotelImages.length > 0 ? rec.hotelImages : null);
+
+          const discountPct = rec.packageDiscountPercent || 10;
+          const baseRate = Number(rec.minPrice || rec.basePrice || 120);
           const discountedPrice = Math.round(baseRate * (1 - discountPct / 100));
 
           return (
-            <div key={rec.id} className="tour-cross-sell-card">
+            <div key={targetHotelId} className="tour-cross-sell-card">
               <div className="tour-cross-sell-img-wrap">
                 <img
                   src={
-                    rec.hotelImages && rec.hotelImages.length > 0
-                      ? rec.hotelImages[0]
+                    imagesList
+                      ? imagesList[0]
                       : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80'
                   }
-                  alt={rec.hotelName}
+                  alt={hotelName}
                   className="tour-cross-sell-img"
                   loading="lazy"
                 />
               </div>
 
               <div className="tour-cross-sell-card-body">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-                  {Array.from({ length: rec.hotelStarRating || 5 }).map((_, i) => (
-                    <Star key={i} size={12} fill="#facc15" color="#facc15" />
+                <div className="tour-cross-sell-stars-row">
+                  {Array.from({ length: starRating }).map((_, i) => (
+                    <Star key={i} size={12} strokeWidth={1.75} className="tour-cross-sell-star" />
                   ))}
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0369a1', marginLeft: 4 }}>
+                  <span className="tour-cross-sell-discount-label">
                     -{discountPct}% Paket
                   </span>
                 </div>
 
-                <h4 className="tour-cross-sell-hotel-name">{rec.hotelName}</h4>
+                <h4 className="tour-cross-sell-hotel-name">{hotelName}</h4>
 
                 <div className="tour-cross-sell-location">
-                  <MapPin size={13} color="#64748b" />
-                  <span>{rec.hotelCity}</span>
+                  <MapPin size={13} strokeWidth={1.75} />
+                  <span>{hotelCity}</span>
                 </div>
 
                 <div className="tour-cross-sell-pricing-row">
                   <div className="tour-cross-sell-prices">
-                    <span className="tour-cross-sell-old-price">{baseRate} ₼</span>
-                    <span className="tour-cross-sell-new-price">{discountedPrice} ₼ / gecə</span>
+                    <span className="tour-cross-sell-old-price">{formatPrice(baseRate)}</span>
+                    <span className="tour-cross-sell-new-price">{formatPrice(discountedPrice)} / gecə</span>
                   </div>
 
                   <Link
-                    to={`/hotels/${rec.hotelId}?fromTour=${tourId}`}
+                    to={`/hotels/${targetHotelId}?fromTour=${tourId}`}
                     className="tour-cross-sell-add-btn"
                   >
                     <span>Otelə Bax</span>
-                    <ArrowRight size={14} />
+                    <ArrowRight size={14} strokeWidth={1.75} />
                   </Link>
                 </div>
               </div>

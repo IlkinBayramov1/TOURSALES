@@ -7,7 +7,7 @@ import {
   Tooltip as RechartsTooltip, 
   ResponsiveContainer 
 } from 'recharts';
-import { MoreHorizontal, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import './RevenueChart.css';
 
 interface MonthlyData {
@@ -59,9 +59,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({ data, isFinancialMas
           <h3 className="vendor-chart-card-title">Gəlir Dinamikası</h3>
           <p className="vendor-chart-card-subtitle">Real-time satış və rezervasiya qrafiki (AZN)</p>
         </div>
-        <button type="button" className="vendor-chart-btn-icon" aria-label="Seçimlər">
-          <MoreHorizontal size={20} />
-        </button>
       </div>
 
       {isFinancialMasked ? (
@@ -80,8 +77,8 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({ data, isFinancialMas
             <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
               <defs>
                 <linearGradient id="vendorColorTotal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#635bff" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#635bff" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.28} />
+                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <XAxis
@@ -105,7 +102,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({ data, isFinancialMas
               <Area
                 type="monotone"
                 dataKey="revenue"
-                stroke="#635bff"
+                stroke="#2563eb"
                 strokeWidth={3}
                 fillOpacity={1}
                 fill="url(#vendorColorTotal)"

@@ -44,20 +44,20 @@ export const RolePermissionsMatrix: React.FC = () => {
             <tr>
               <th className="col-mod">Sistem Modulu</th>
               <th className={`col-role owner ${activeAgencyRole === 'OWNER' ? 'active-col' : ''}`}>
-                👑 Rəhbər (OWNER)
-                {activeAgencyRole === 'OWNER' && <span className="active-dot"> ● Hazırda Aktiv</span>}
+                Rəhbər (OWNER)
+                {activeAgencyRole === 'OWNER' && <span className="active-dot"> • Hazırda Aktiv</span>}
               </th>
               <th className={`col-role manager ${activeAgencyRole === 'MANAGER' ? 'active-col' : ''}`}>
-                🛡️ Menecer (MANAGER)
-                {activeAgencyRole === 'MANAGER' && <span className="active-dot"> ● Hazırda Aktiv</span>}
+                Menecer (MANAGER)
+                {activeAgencyRole === 'MANAGER' && <span className="active-dot"> • Hazırda Aktiv</span>}
               </th>
               <th className={`col-role accountant ${activeAgencyRole === 'ACCOUNTANT' ? 'active-col' : ''}`}>
-                📊 Mühasib (ACCOUNTANT)
-                {activeAgencyRole === 'ACCOUNTANT' && <span className="active-dot"> ● Hazırda Aktiv</span>}
+                Mühasib (ACCOUNTANT)
+                {activeAgencyRole === 'ACCOUNTANT' && <span className="active-dot"> • Hazırda Aktiv</span>}
               </th>
               <th className={`col-role guide ${activeAgencyRole === 'GUIDE' ? 'active-col' : ''}`}>
-                📱 Bələdçi (GUIDE)
-                {activeAgencyRole === 'GUIDE' && <span className="active-dot"> ● Hazırda Aktiv</span>}
+                Bələdçi (GUIDE)
+                {activeAgencyRole === 'GUIDE' && <span className="active-dot"> • Hazırda Aktiv</span>}
               </th>
             </tr>
           </thead>

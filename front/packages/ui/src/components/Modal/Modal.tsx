@@ -38,15 +38,20 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="ui-modal-overlay" onClick={onClose}>
+    <div className="ui-modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
       <div
         className={`ui-modal-container ui-modal-${size}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ui-modal-header">
           {typeof title === 'string' ? <h3 className="ui-modal-title">{title}</h3> : title}
-          <button className="ui-modal-close" onClick={onClose} aria-label="Close modal">
-            <X size={20} />
+          <button
+            type="button"
+            className="ui-modal-close"
+            onClick={onClose}
+            aria-label="Bağla"
+          >
+            <X size={20} strokeWidth={1.75} />
           </button>
         </div>
         <div className="ui-modal-body">{children}</div>

@@ -11,8 +11,10 @@ import {
   Loader2,
   BedDouble
 } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { vendorHotelApi, CreateHotelPayload, CreateRoomPayload } from '../../api/vendorHotelApi';
 import { Hotel } from '@toursales/types';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './VendorHotelFormPage.css';
 
 const DEFAULT_AMENITIES = [
@@ -33,10 +35,13 @@ const DEFAULT_AMENITIES = [
 export const VendorHotelFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const toast = useVendorToast();
   const isEdit = Boolean(id);
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -44,17 +49,15 @@ export const VendorHotelFormPage: React.FC = () => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('RESORT');
   const [starRating, setStarRating] = useState(5);
-  const [city, setCity] = useState('Qəbələ');
-  const [region, setRegion] = useState('Qəbələ rayonu');
+  const [city, setCity] = useState('');
+  const [region, setRegion] = useState('');
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
   const [checkInTime, setCheckInTime] = useState('14:00');
   const [checkOutTime, setCheckOutTime] = useState('12:00');
-  const [amenities, setAmenities] = useState<string[]>(['Pulsuz Yüksəksürətli Wi-Fi', 'Restoran & Bar', 'Açıq Hovuz']);
+  const [amenities, setAmenities] = useState<string[]>(['Pulsuz Yüksəksürətli Wi-Fi', 'Restoran & Bar']);
   const [imageUrl, setImageUrl] = useState('');
-  const [images, setImages] = useState<string[]>([
-    'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80'
-  ]);
+  const [images, setImages] = useState<string[]>([]);
 
   // FinTech & Smart Yield Policies
   const [allowDeposit, setAllowDeposit] = useState(true);
@@ -146,7 +149,7 @@ export const VendorHotelFormPage: React.FC = () => {
         checkInTime,
         checkOutTime,
         amenities,
-        images: images.length > 0 ? images : ['https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80'],
+        images,
         allowDeposit,
         allowInstallments,
         dynamicPricingActive,
@@ -194,10 +197,24 @@ export const VendorHotelFormPage: React.FC = () => {
         navigate(`/hotels/${id}/calendar`);
       }, 1000);
     } catch (err: any) {
-      console.error('Add room error:', err);
-      alert('Otaq əlavə edilərkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Otaq əlavə edilərkən xəta baş verdi.');
     } finally {
       setAddingRoom(false);
+    }
+  };
+
+  const handleDeleteHotel = async () => {
+    if (!id) return;
+    try {
+      setDeleting(true);
+      await vendorHotelApi.deleteHotel(id);
+      toast.success('Otel silindi.');
+      navigate('/hotels');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Otel silinərkən xəta baş verdi.');
+    } finally {
+      setDeleting(false);
+      setIsDeleteConfirmOpen(false);
     }
   };
 
@@ -225,14 +242,25 @@ export const VendorHotelFormPage: React.FC = () => {
         </div>
 
         {isEdit && (
-          <button
-            type="button"
-            className="vendor-hotel-btn-primary"
-            onClick={() => setShowRoomModal(true)}
-          >
-            <BedDouble size={18} />
-            <span>+ Yeni Otaq Növü Əlavə Et</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              className="vendor-hotel-btn-secondary"
+              style={{ color: '#dc2626', borderColor: '#fecaca' }}
+              onClick={() => setIsDeleteConfirmOpen(true)}
+            >
+              <Trash2 size={16} />
+              <span>Oteli Sil</span>
+            </button>
+            <button
+              type="button"
+              className="vendor-hotel-btn-primary"
+              onClick={() => setShowRoomModal(true)}
+            >
+              <BedDouble size={18} />
+              <span>+ Yeni Otaq Növü Əlavə Et</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -293,13 +321,23 @@ export const VendorHotelFormPage: React.FC = () => {
             </div>
 
             <div className="vendor-form-field">
-              <label>Şəhər / Rayon *</label>
+              <label>Şəhər *</label>
               <input
                 type="text"
                 required
                 placeholder="Məs: Qəbələ"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
+              />
+            </div>
+
+            <div className="vendor-form-field">
+              <label>Rayon / Bölgə</label>
+              <input
+                type="text"
+                placeholder="Məs: Qəbələ rayonu"
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
               />
             </div>
 
@@ -466,6 +504,30 @@ export const VendorHotelFormPage: React.FC = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div className="vendor-form-field">
+                  <label>Böyüklər (Nəfər)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={roomCapacityAdults}
+                    onChange={(e) => setRoomCapacityAdults(Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="vendor-form-field">
+                  <label>Uşaqlar (Nəfər)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={roomCapacityChildren}
+                    onChange={(e) => setRoomCapacityChildren(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="vendor-form-field">
                   <label>Baza Qiyməti (AZN / gecə) *</label>
                   <input
                     type="number"
@@ -506,6 +568,18 @@ export const VendorHotelFormPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={isDeleteConfirmOpen}
+        title="Oteli Sil"
+        message={`"${name}" otelini və ona bağlı bütün otaq fondunu silmək istədiyinizə əminsiniz?`}
+        confirmText="Oteli Sil"
+        cancelText="Ləğv et"
+        variant="danger"
+        isLoading={deleting}
+        onConfirm={handleDeleteHotel}
+        onCancel={() => setIsDeleteConfirmOpen(false)}
+      />
     </div>
   );
 };

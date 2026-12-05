@@ -4,14 +4,23 @@ import './BookingStepIndicator.css';
 
 interface BookingStepIndicatorProps {
   currentStep: number;
+  isForeignTour?: boolean;
 }
 
-export const BookingStepIndicator: React.FC<BookingStepIndicatorProps> = ({ currentStep }) => {
-  const steps = [
-    { num: 1, title: 'Oturacaq Seçimi' },
-    { num: 2, title: 'Sərnişin Məlumatları' },
-    { num: 3, title: 'Ödəniş və Bilet' },
-  ];
+export const BookingStepIndicator: React.FC<BookingStepIndicatorProps> = ({
+  currentStep,
+  isForeignTour = false,
+}) => {
+  const steps = isForeignTour
+    ? [
+        { num: 1, title: 'Sərnişin Məlumatları' },
+        { num: 2, title: 'Ödəniş və Bilet' },
+      ]
+    : [
+        { num: 1, title: 'Oturacaq Seçimi' },
+        { num: 2, title: 'Sərnişin Məlumatları' },
+        { num: 3, title: 'Ödəniş və Bilet' },
+      ];
 
   return (
     <div className="web-step-indicator">

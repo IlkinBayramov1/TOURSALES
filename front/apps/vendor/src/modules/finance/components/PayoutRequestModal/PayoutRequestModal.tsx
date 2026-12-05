@@ -40,7 +40,7 @@ export const PayoutRequestModal: React.FC<PayoutRequestModalProps> = ({
   isOpen,
   onClose,
   availableBalance,
-  initialIban = 'AZ12ABB0000000012345678901',
+  initialIban = '',
   initialBankName,
   currency,
   onSuccess,

@@ -1,5 +1,6 @@
 export interface ApiResponse<T = any> {
   success: boolean;
+  msg?: string;
   message?: string;
   data: T;
   timestamp?: string;
@@ -19,8 +20,9 @@ export interface PaginatedResponse<T = any> {
 }
 
 export interface ApiErrorResponse {
-  success: false;
-  message: string;
+  success?: false;
+  msg?: string;
+  message?: string;
   error?: string;
   details?: Record<string, string[]>;
   statusCode?: number;

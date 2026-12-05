@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Copy, Check, ArrowRight } from 'lucide-react';
 import { Button, Badge } from '@toursales/ui';
 import { CampaignOffer } from '../../api/campaignApi';
 import './CampaignBanner.css';
@@ -15,13 +14,50 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
   onOpenDetails,
 }) => {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
 
-  const handleCopyCode = (e: React.MouseEvent) => {
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyCode = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(offer.promoCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(offer.promoCode);
+      setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
   };
+
+  const getTargetUrl = (): string => {
+    if (offer.targetCategory === 'DOMESTIC') return '/domestic';
+    if (offer.targetCategory === 'FOREIGN') return '/foreign';
+    if (offer.targetCategory === 'HOTEL') return '/hotels';
+    return '/tours';
+  };
+
+  const getTargetLabel = (): string => {
+    if (offer.targetCategory === 'DOMESTIC') return 'Daxili turlara bax';
+    if (offer.targetCategory === 'FOREIGN') return 'Xarici turlara bax';
+    if (offer.targetCategory === 'HOTEL') return 'Otellərə bax';
+    return 'Bütün turlara bax';
+  };
+
+  const discountLabel =
+    offer.discountType === 'FIXED' || !offer.discountPercentage
+      ? `${offer.discountValue || 20} AZN Endirim`
+      : `${offer.discountPercentage}% Endirim`;
+
+  const formattedEndDate = offer.endDate
+    ? new Date(offer.endDate).toLocaleDateString('az-AZ')
+    : 'Müddətsiz';
 
   return (
     <div className="web-campaign-banner">
@@ -34,11 +70,10 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
       <div className="web-campaign-banner-content">
         <div className="web-campaign-top-tags">
           <Badge variant="warning" pill>
-            <Sparkles size={13} />
-            <span>%{offer.discountPercentage} ENDİRİM</span>
+            <span>{discountLabel}</span>
           </Badge>
           <span className="web-campaign-dates">
-            Bitmə tarixi: {new Date(offer.endDate).toLocaleDateString('az-AZ')}
+            Bitmə tarixi: {formattedEndDate}
           </span>
         </div>
 
@@ -46,23 +81,23 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
         <p className="web-campaign-subtitle">{offer.subtitle}</p>
 
         <div className="web-campaign-action-row">
-          <div className="web-campaign-promo-box" onClick={handleCopyCode}>
+          <div
+            className="web-campaign-promo-box"
+            onClick={handleCopyCode}
+            role="button"
+            tabIndex={0}
+            title="Promo kodu kopyalamaq üçün klikləyin"
+          >
+            <span className="web-promo-code-title">Promokod:</span>
             <span className="web-promo-text">{offer.promoCode}</span>
-            <button
-              type="button"
-              className="web-promo-copy-btn"
-              title="Kodu Kopyala"
-            >
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-            </button>
+            <span className="web-promo-copy-label">
+              {copied ? 'Kopyalandı' : 'Kopyala'}
+            </span>
           </div>
 
           <div className="web-campaign-cta-buttons">
-            <Link to="/catalog">
-              <Button variant="primary" size="md">
-                <span>Turlara Bax</span>
-                <ArrowRight size={16} />
-              </Button>
+            <Link to={getTargetUrl()} className="web-campaign-target-btn">
+              {getTargetLabel()}
             </Link>
 
             {onOpenDetails && (

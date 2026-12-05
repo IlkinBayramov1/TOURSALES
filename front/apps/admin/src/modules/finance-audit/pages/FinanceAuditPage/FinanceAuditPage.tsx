@@ -1,41 +1,44 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Badge } from '@toursales/ui';
-import { DollarSign, TrendingUp, Scale, CheckCircle2, AlertTriangle, ArrowUpRight } from 'lucide-react';
+import { DollarSign, TrendingUp, Scale, CheckCircle2, AlertTriangle, ArrowUpRight, AlertCircle, RefreshCw } from 'lucide-react';
 import { StatCard } from '../../../../shared/components/StatCard/StatCard';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { ProcessPayoutModal } from '../../components/ProcessPayoutModal/ProcessPayoutModal';
-import { financeAuditApi } from '../../financeAuditApi';
-import { PlatformFinancialSummary, PayoutRequest, LedgerEntry } from '@toursales/types';
+import { AdminPayoutItem, financeAuditApi } from '../../financeAuditApi';
+import { PlatformFinancialSummary, LedgerEntry } from '@toursales/types';
+import { formatAzDate, formatAzDateTime, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './FinanceAuditPage.css';
 
 export const FinanceAuditPage: React.FC = () => {
   const [summary, setSummary] = useState<PlatformFinancialSummary | null>(null);
-  const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
+  const [payouts, setPayouts] = useState<AdminPayoutItem[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedPayout, setSelectedPayout] = useState<PayoutRequest | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedPayout, setSelectedPayout] = useState<AdminPayoutItem | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const [sumData, payData, ledData] = await Promise.all([
         financeAuditApi.getSummary(),
         financeAuditApi.getPayouts(),
-        financeAuditApi.getLedger()
+        financeAuditApi.getLedger(),
       ]);
       setSummary(sumData);
       setPayouts(payData);
       setLedger(ledData);
-    } catch (err) {
-      console.error(err);
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Maliyyə audit məlumatları yüklənmədi.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   return (
     <div className="finance-audit-page">
@@ -45,44 +48,57 @@ export const FinanceAuditPage: React.FC = () => {
           <p>Bütün platforma əməliyyatlarının ikiqat mühasibat uçotu (double-entry ledger) və bank köçürmələri</p>
         </div>
 
-        <div className={`balance-status-badge ${summary?.isLedgerBalanced ? 'balanced' : 'unbalanced'}`}>
-          {summary?.isLedgerBalanced ? (
+        <div className={`balance-status-badge ${summary?.isLedgerBalanced !== false ? 'balanced' : 'unbalanced'}`}>
+          {summary?.isLedgerBalanced !== false ? (
             <>
-              <CheckCircle2 size={16} />
+              <CheckCircle2 size={16} strokeWidth={1.75} />
               <span>Ledger Balansı Dəqiqdir (Balanced)</span>
             </>
           ) : (
             <>
-              <AlertTriangle size={16} />
+              <AlertTriangle size={16} strokeWidth={1.75} />
               <span>Diqqət: Ledger Balansı Pozulub</span>
             </>
           )}
         </div>
       </div>
 
+      {error && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.875rem 1.25rem', borderRadius: 'var(--radius-lg)', backgroundColor: 'var(--error-50)', border: '1px solid var(--error-200)', color: 'var(--error-600)' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertCircle size={18} strokeWidth={1.75} />
+            {error}
+          </span>
+          <Button variant="secondary" size="sm" onClick={loadData}>
+            <RefreshCw size={14} strokeWidth={1.75} />
+            Yenidən cəhd et
+          </Button>
+        </div>
+      )}
+
       <div className="audit-metrics-grid">
         <StatCard
           title="Ümumi Bilet Dövriyyəsi (Turnover)"
-          value={`${summary?.totalTurnover.toLocaleString('az-AZ') || '0'} ${summary?.currency || 'AZN'}`}
-          icon={<DollarSign size={20} />}
+          value={`${(summary?.totalTurnover ?? 0).toLocaleString('az-AZ')} ${summary?.currency || 'AZN'}`}
+          icon={<DollarSign size={15} strokeWidth={1.75} />}
           subtext="Müştərilərdən daxil olan ümumi məbləğ"
         />
         <StatCard
           title="Platforma Xalis Komissiyası"
-          value={`${summary?.totalCommissions.toLocaleString('az-AZ') || '0'} ${summary?.currency || 'AZN'}`}
-          icon={<TrendingUp size={20} />}
+          value={`${(summary?.totalCommissions ?? 0).toLocaleString('az-AZ')} ${summary?.currency || 'AZN'}`}
+          icon={<TrendingUp size={15} strokeWidth={1.75} />}
           subtext="Platformanın xalis qazancı"
         />
         <StatCard
           title="Agentliklərə Köçürülən (Payouts)"
-          value={`${summary?.totalPayouts.toLocaleString('az-AZ') || '0'} ${summary?.currency || 'AZN'}`}
-          icon={<ArrowUpRight size={20} />}
+          value={`${(summary?.totalPayouts ?? 0).toLocaleString('az-AZ')} ${summary?.currency || 'AZN'}`}
+          icon={<ArrowUpRight size={15} strokeWidth={1.75} />}
           subtext="Təsdiqlənmiş bank köçürmələri"
         />
         <StatCard
           title="Gözləyən Çıxarış Sayı"
-          value={summary?.pendingPayoutsCount || 0}
-          icon={<Scale size={20} />}
+          value={summary?.pendingPayoutsCount ?? 0}
+          icon={<Scale size={15} strokeWidth={1.75} />}
           subtext="Admin təsdiqi gözləyən sorğular"
         />
       </div>
@@ -91,43 +107,64 @@ export const FinanceAuditPage: React.FC = () => {
         <h3>Agentliklərin Pul Çıxarışı Sorğuları</h3>
         <DataTable
           data={payouts}
+          isLoading={loading}
+          emptyMessage="Pul çıxarışı sorğusu tapılmadı."
           columns={[
-            { header: 'Sorğu ID', accessor: (p: PayoutRequest) => `#${p.id}` },
-            { header: 'Agentlik', accessor: (p: PayoutRequest) => p.companyName || p.companyId },
+            { header: 'Sorğu ID', accessor: (p: AdminPayoutItem) => `#${String(p.id).slice(0, 8)}` },
+            { header: 'Agentlik', accessor: (p: AdminPayoutItem) => p.companyName || p.companyId },
             {
               header: 'Məbləğ',
-              accessor: (p: PayoutRequest) => (
-                <span style={{ fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                  {p.amount.toFixed(2)} {p.currency}
+              accessor: (p: AdminPayoutItem) => (
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {Number(p.amount ?? 0).toFixed(2)} {p.currency || 'AZN'}
                 </span>
-              )
+              ),
             },
-            { header: 'Bank Hesabı (IBAN)', accessor: (p: PayoutRequest) => <span style={{ fontFamily: 'monospace' }}>{p.bankAccount}</span> },
-            { header: 'Tarix', accessor: (p: PayoutRequest) => new Date(p.requestedAt).toLocaleDateString('az-AZ') },
+            {
+              header: 'Bank Hesabı (IBAN)',
+              accessor: (p: AdminPayoutItem) => (
+                <span style={{ fontFamily: 'monospace' }}>{p.bankAccount || '-'}</span>
+              ),
+            },
+            {
+              header: 'Tarix',
+              accessor: (p: AdminPayoutItem) =>
+                formatAzDate(p.requestedAt || p.payoutDate || p.createdAt),
+            },
             {
               header: 'Status',
-              accessor: (p: PayoutRequest) => (
-                <Badge variant={p.status === 'COMPLETED' ? 'success' : p.status === 'PENDING' ? 'warning' : 'error'}>
-                  {p.status === 'COMPLETED' ? 'Ödənilib' : p.status === 'PENDING' ? 'Gözləmədə' : 'İmtina'}
-                </Badge>
-              )
+              accessor: (p: AdminPayoutItem) => {
+                const st = String(p.status || '').toLowerCase();
+                const variant =
+                  st === 'completed' ? 'success' : st === 'pending' ? 'warning' : 'error';
+                const label =
+                  st === 'completed'
+                    ? 'Ödənilib'
+                    : st === 'pending'
+                    ? 'Gözləmədə'
+                    : 'İmtina';
+                return <Badge variant={variant}>{label}</Badge>;
+              },
             },
             {
               header: 'Əməliyyat',
-              accessor: (p: PayoutRequest) => (
-                p.status === 'PENDING' ? (
+              accessor: (p: AdminPayoutItem) => {
+                const isPending = String(p.status || '').toLowerCase() === 'pending';
+                return isPending ? (
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => setSelectedPayout(p)}
                   >
-                    İcra Et
+                    Emal Et
                   </Button>
                 ) : (
-                  <span style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>Tamamlanıb</span>
-                )
-              )
-            }
+                  <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                    Tamamlanıb
+                  </span>
+                );
+              },
+            },
           ]}
         />
       </div>
@@ -136,26 +173,37 @@ export const FinanceAuditPage: React.FC = () => {
         <h3>Baş Mühasibat Ledger Qeydləri (Double-Entry Audit)</h3>
         <DataTable
           data={ledger}
+          isLoading={loading}
+          emptyMessage="Ledger qeydi tapılmadı."
           columns={[
-            { header: 'Tarix', accessor: (l: LedgerEntry) => new Date(l.createdAt).toLocaleString('az-AZ') },
+            {
+              header: 'Tarix',
+              accessor: (l: LedgerEntry) => formatAzDateTime(l.createdAt),
+            },
             { header: 'Uçot Hesabı', accessor: 'account' },
             { header: 'Əməliyyat Təsviri', accessor: 'description' },
             {
               header: 'Debet',
-              accessor: (l: LedgerEntry) => l.debit > 0 ? (
-                <span style={{ color: 'var(--color-error)', fontWeight: 600 }}>
-                  -{l.debit.toFixed(2)} {l.currency}
-                </span>
-              ) : '—'
+              accessor: (l: LedgerEntry) =>
+                Number(l.debit ?? 0) > 0 ? (
+                  <span style={{ color: 'var(--error-600)', fontWeight: 600 }}>
+                    -{Number(l.debit).toFixed(2)} {l.currency || 'AZN'}
+                  </span>
+                ) : (
+                  '-'
+                ),
             },
             {
               header: 'Kredit',
-              accessor: (l: LedgerEntry) => l.credit > 0 ? (
-                <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>
-                  +{l.credit.toFixed(2)} {l.currency}
-                </span>
-              ) : '—'
-            }
+              accessor: (l: LedgerEntry) =>
+                Number(l.credit ?? 0) > 0 ? (
+                  <span style={{ color: 'var(--success-600)', fontWeight: 600 }}>
+                    +{Number(l.credit).toFixed(2)} {l.currency || 'AZN'}
+                  </span>
+                ) : (
+                  '-'
+                ),
+            },
           ]}
         />
       </div>

@@ -31,22 +31,25 @@ export const Pagination: React.FC<PaginationProps> = ({
   }
 
   return (
-    <nav className={`ui-pagination ${className}`} aria-label="Pagination Navigation">
+    <nav className={`ui-pagination ${className}`} aria-label="Səhifələmə">
       <button
+        type="button"
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
         className="ui-pagination-btn"
         aria-label="Əvvəlki səhifə"
       >
-        <ChevronLeft size={18} />
+        <ChevronLeft size={18} strokeWidth={1.75} />
       </button>
 
       {pages.map((page, idx) =>
         typeof page === 'number' ? (
           <button
             key={idx}
+            type="button"
             onClick={() => onPageChange(page)}
             className={`ui-pagination-btn ${currentPage === page ? 'ui-pagination-active' : ''}`}
+            aria-current={currentPage === page ? 'page' : undefined}
           >
             {page}
           </button>
@@ -58,12 +61,13 @@ export const Pagination: React.FC<PaginationProps> = ({
       )}
 
       <button
+        type="button"
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage === totalPages}
         className="ui-pagination-btn"
         aria-label="Növbəti səhifə"
       >
-        <ChevronRight size={18} />
+        <ChevronRight size={18} strokeWidth={1.75} />
       </button>
     </nav>
   );

@@ -2,7 +2,8 @@ import { ApiErrorResponse } from '@toursales/types';
 
 export const parseApiError = (error: any, defaultMsg?: string): string => {
   if (error?.response?.data) {
-    const data = error.response.data as ApiErrorResponse;
+    const data = error.response.data as ApiErrorResponse & { msg?: string };
+    if (data.msg) return data.msg;
     if (data.message) return data.message;
     if (data.error) return data.error;
     if (data.details) {

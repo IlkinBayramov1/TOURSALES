@@ -1,5 +1,15 @@
-/* Reuses .web-legal-page classes with custom overrides */
-.web-legal-badge {
-  background: var(--success-50, #f0fdf4);
-  color: var(--success-700, #15803d);
+/* Reuses .web-legal-page classes with scoped privacy badge */
+.web-privacy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-full, 9999px);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--primary-50, #eff6ff);
+  color: var(--brand-primary, #1d4ed8);
+  border: 1px solid var(--primary-200, #bfdbfe);
+  margin-bottom: 14px;
 }

@@ -186,11 +186,19 @@ export const router = createBrowserRouter([
           },
           {
             path: '/bookings',
-            element: <VendorBookingsPage />
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE']}>
+                <VendorBookingsPage />
+              </RoleGuard>
+            )
           },
           {
             path: '/bookings/:id',
-            element: <BookingDetailPage />
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE']}>
+                <BookingDetailPage />
+              </RoleGuard>
+            )
           },
           {
             path: '/finance',
@@ -234,7 +242,11 @@ export const router = createBrowserRouter([
           },
           {
             path: '/profile',
-            element: <VendorProfilePage />
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
+                <VendorProfilePage />
+              </RoleGuard>
+            )
           },
           {
             path: '/guide',

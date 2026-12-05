@@ -2,6 +2,21 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 
+function parseFirstTourImage(imagesField) {
+  if (!imagesField) return null;
+  if (Array.isArray(imagesField)) return imagesField[0] || null;
+  if (typeof imagesField === 'string') {
+    try {
+      const parsed = JSON.parse(imagesField);
+      if (Array.isArray(parsed)) return parsed[0] || null;
+      return typeof parsed === 'string' ? parsed : null;
+    } catch {
+      return imagesField;
+    }
+  }
+  return null;
+}
+
 class AdsService {
   // Reklam paketləri
   async getPackages() {
@@ -36,9 +51,10 @@ class AdsService {
     });
   }
 
-  // Reklam almaq (Vendor)
+  // Reklam almaq (Vendor / SuperAdmin)
   async purchaseAd(companyId, data, user = null) {
     const { tourId, packageId, position, title, imageUrl, linkUrl, paymentMethod = 'BALANCE' } = data;
+    const normalizedMethod = String(paymentMethod || 'BALANCE').toUpperCase();
 
     const adPackage = await prisma.adPackage.findUnique({ where: { id: packageId } });
     if (!adPackage) throw ApiError.notFound('Reklam paketi tapılmadı.');
@@ -47,14 +63,8 @@ class AdsService {
     if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
 
     const price = Number(adPackage.price);
-    const availableBalance = Number(company.availableBalance);
-
-    if (paymentMethod === 'BALANCE') {
-      if (availableBalance < price) {
-        throw ApiError.badRequest(
-          `Platforma balansınızda kifayət qədər vəsait yoxdur. Tələb olunan: ${price} AZN, Mövcud balans: ${availableBalance} AZN. Zəhmət olmasa, Bank Kartı və ya B2B Faktura ilə ödəniş edin.`
-        );
-      }
+    if (!Number.isFinite(price) || price < 0) {
+      throw ApiError.badRequest('Reklam paketi qiyməti etibarsızdır.');
     }
 
     let tour = null;
@@ -63,12 +73,12 @@ class AdsService {
     let finalLink = linkUrl;
 
     if (tourId) {
-      tour = await prisma.tour.findUnique({ where: { id: tourId } });
+      tour = await prisma.tour.findFirst({ where: { id: tourId, deletedAt: null } });
       if (!tour) throw ApiError.notFound('Tur tapılmadı.');
       if (tour.companyId !== companyId) throw ApiError.forbidden('Bu tura yalnız öz sahibi reklam ala bilər.');
 
       if (!finalTitle) finalTitle = tour.title;
-      if (!finalImage) finalImage = tour.coverImage || (tour.images ? JSON.parse(tour.images)[0] : null);
+      if (!finalImage) finalImage = parseFirstTourImage(tour.images);
       if (!finalLink) finalLink = `/tours/${tour.id}`;
     }
 
@@ -81,26 +91,42 @@ class AdsService {
     const endDate = new Date();
     endDate.setDate(startDate.getDate() + adPackage.durationDays);
 
-    // Atomik tranzaksiya
+    const isBalancePayment = normalizedMethod === 'BALANCE';
+    const initialAdStatus = isBalancePayment ? 'Active' : 'PendingPayment';
+
+    // Atomik tranzaksiya (Balans yoxlanışı və çıxılması daxildə atomik icra olunur)
     const ad = await prisma.$transaction(async (tx) => {
-      // 1. Əgər Platforma Balansı seçilibsə, balansdan çıxırıq
-      if (paymentMethod === 'BALANCE') {
-        await tx.company.update({
-          where: { id: companyId },
+      if (isBalancePayment) {
+        const balanceUpdate = await tx.company.updateMany({
+          where: {
+            id: companyId,
+            availableBalance: { gte: price }
+          },
           data: {
             availableBalance: { decrement: price }
           }
         });
+
+        if (balanceUpdate.count === 0) {
+          const freshCompany = await tx.company.findUnique({
+            where: { id: companyId },
+            select: { availableBalance: true }
+          });
+          const currentBalance = Number(freshCompany?.availableBalance || 0);
+          throw ApiError.badRequest(
+            `Platforma balansınızda kifayət qədər vəsait yoxdur. Tələb olunan: ${price} AZN, Mövcud balans: ${currentBalance} AZN.`
+          );
+        }
       }
 
       // 2. Tranzaksiya loqu yaradırıq
       const txId = await generateUniqueId('TX', 'transaction');
       const invoiceRef = `INV-AD-${Date.now().toString().slice(-6)}`;
-      let paymentDesc = `"${finalTitle}" üçün VIP reklam paketi (${adPackage.name || adPackage.durationDays + ' Gün'}) alışı.`;
-      if (paymentMethod === 'CARD') {
-        paymentDesc += ' (Ödəniş Metodu: Bank Kartı ilə dərhal ödəniş)';
-      } else if (paymentMethod === 'INVOICE') {
-        paymentDesc += ` (Ödəniş Metodu: B2B Faktura #${invoiceRef})`;
+      let paymentDesc = `"${finalTitle}" üçün reklam paketi (${adPackage.name || adPackage.durationDays + ' Gün'}) alışı.`;
+      if (normalizedMethod === 'CARD') {
+        paymentDesc += ' (Ödəniş Metodu: Bank Kartı - Ödəniş təsdiqi gözlənilir)';
+      } else if (normalizedMethod === 'INVOICE') {
+        paymentDesc += ` (Ödəniş Metodu: B2B Faktura #${invoiceRef} - Təsdiq gözlənilir)`;
       }
 
       await tx.transaction.create({
@@ -109,13 +135,13 @@ class AdsService {
           companyId,
           type: 'MARKETING_AD',
           amount: price,
-          netAmount: paymentMethod === 'BALANCE' ? -price : 0,
-          status: paymentMethod === 'INVOICE' ? 'Pending_Verification' : 'Completed',
+          netAmount: isBalancePayment ? -price : 0,
+          status: isBalancePayment ? 'Completed' : 'Pending_Verification',
           description: paymentDesc
         }
       });
 
-      // 3. Reklamı yaradırıq
+      // 3. Reklamı yaradırıq (Balansdan ödənilməyibsə 'PendingPayment' olaraq qalır)
       const createdAd = await tx.ad.create({
         data: {
           id: adId,
@@ -126,10 +152,10 @@ class AdsService {
           imageUrl: finalImage || null,
           linkUrl: finalLink || null,
           position: position || 'HERO',
-          amountPaid: price,
+          amountPaid: isBalancePayment ? price : 0,
           startDate,
           endDate,
-          status: 'Active',
+          status: initialAdStatus,
           viewCount: 0,
           clicksCount: 0,
           bookingCount: 0
@@ -156,7 +182,8 @@ class AdsService {
           title: finalTitle,
           package: adPackage.name,
           price,
-          paymentMethod,
+          paymentMethod: normalizedMethod,
+          status: initialAdStatus,
           position: position || 'HERO'
         })
       }
@@ -199,7 +226,7 @@ class AdsService {
     // Avtomatik Expired yoxlanışı
     const now = new Date();
     return ads.map((ad) => {
-      let isExpired = ad.endDate < now;
+      const isExpired = ad.endDate < now;
       let effectiveStatus = ad.status;
       if (isExpired && effectiveStatus === 'Active') {
         effectiveStatus = 'Expired';
@@ -214,14 +241,18 @@ class AdsService {
     });
   }
 
-  // Status dəyişmə (Active <-> Paused)
+  // Status dəyişmə (Active <-> Paused; PendingPayment yalnız SuperAdmin təsdiqi ilə aktivləşir)
   async toggleAdStatus(companyId, adId, user = null) {
     const ad = await prisma.ad.findUnique({ where: { id: adId } });
     if (!ad) throw ApiError.notFound('Reklam tapılmadı.');
-    if (ad.companyId !== companyId) throw ApiError.forbidden('Bu reklamı dəyişməyə icazəniz yoxdur.');
+    if (companyId && ad.companyId !== companyId) throw ApiError.forbidden('Bu reklamı dəyişməyə icazəniz yoxdur.');
 
     if (ad.status === 'Expired') {
       throw ApiError.badRequest('Müddəti bitmiş reklamın statusunu dəyişmək mümkün deyil.');
+    }
+
+    if (ad.status === 'PendingPayment' && user?.role !== 'SuperAdmin') {
+      throw ApiError.badRequest('Ödənişi təsdiqlənməmiş reklam aktivləşdirilə bilməz.');
     }
 
     const newStatus = ad.status === 'Active' ? 'Paused' : 'Active';
@@ -237,7 +268,7 @@ class AdsService {
     await prisma.auditLog.create({
       data: {
         id: await generateUniqueId('AUD', 'auditLog'),
-        tenantId: companyId,
+        tenantId: ad.companyId,
         entityName: 'Ad',
         entityId: adId,
         action: 'TOGGLE_AD_STATUS',
@@ -254,14 +285,14 @@ class AdsService {
   async deleteAd(companyId, adId, user = null) {
     const ad = await prisma.ad.findUnique({ where: { id: adId } });
     if (!ad) throw ApiError.notFound('Reklam tapılmadı.');
-    if (ad.companyId !== companyId) throw ApiError.forbidden('Bu reklamı silməyə icazəniz yoxdur.');
+    if (companyId && ad.companyId !== companyId) throw ApiError.forbidden('Bu reklamı silməyə icazəniz yoxdur.');
 
     await prisma.ad.delete({ where: { id: adId } });
 
     await prisma.auditLog.create({
       data: {
         id: await generateUniqueId('AUD', 'auditLog'),
-        tenantId: companyId,
+        tenantId: ad.companyId,
         entityName: 'Ad',
         entityId: adId,
         action: 'DELETE_AD',
@@ -304,9 +335,8 @@ class AdsService {
       const bookings = ad.bookingCount || 0;
       const spent = Number(ad.amountPaid) || 0;
 
-      // Tur üzrə təxmini gəlir
-      let tourPrice = Number(ad.tour?.price || 0);
-      let revenue = bookings * tourPrice;
+      const tourPrice = Number(ad.tour?.price || 0);
+      const revenue = bookings * tourPrice;
 
       totalImpressions += imps;
       totalClicks += clicks;
@@ -379,7 +409,8 @@ class AdsService {
             price: true,
             images: true,
             type: true,
-            destinationCountry: true
+            destinationCountry: true,
+            description: true
           }
         },
         package: {
@@ -390,7 +421,7 @@ class AdsService {
         }
       },
       orderBy: { createdAt: 'desc' },
-      take: parseInt(limit, 10) || 10
+      take: Math.min(50, Math.max(1, parseInt(limit, 10) || 10))
     });
 
     // İzlənmə sayını (viewCount) asinxron artırırıq
@@ -406,9 +437,10 @@ class AdsService {
       let parsedImages = [];
       if (ad.tour?.images) {
         try {
-          parsedImages = typeof ad.tour.images === 'string' ? JSON.parse(ad.tour.images) : ad.tour.images;
+          const parsed = typeof ad.tour.images === 'string' ? JSON.parse(ad.tour.images) : ad.tour.images;
+          parsedImages = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
         } catch {
-          parsedImages = [ad.tour.images];
+          parsedImages = typeof ad.tour.images === 'string' ? [ad.tour.images] : [];
         }
       }
 
@@ -421,7 +453,7 @@ class AdsService {
         companyId: ad.companyId,
         companyName: ad.company?.name || 'Toursales Tərəfdaşı',
         companyLogo: ad.company?.logoUrl || null,
-        companyRating: Number(ad.company?.rating) || 5.0,
+        companyRating: Number(ad.company?.rating) || 0,
         tour: ad.tour ? {
           ...ad.tour,
           price: Number(ad.tour.price) || 0,

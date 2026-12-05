@@ -14,11 +14,14 @@ import {
   Bus, 
   AlertTriangle,
   Copy,
-  Check
+  Check,
+  QrCode
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Modal, Badge, Button } from '@toursales/ui';
 import { Booking } from '@toursales/types';
 import { vendorBookingApi } from '../../api/vendorBookingApi';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './BookingDetailModal.css';
 
 interface BookingDetailModalProps {
@@ -34,6 +37,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   onClose,
   onStatusUpdated,
 }) => {
+  const toast = useVendorToast();
   const [sendingReminder, setSendingReminder] = useState(false);
   const [reminderSuccess, setReminderSuccess] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -64,9 +68,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
       setSendingReminder(true);
       await vendorBookingApi.sendBalanceReminderWhatsApp(booking.id);
       setReminderSuccess(true);
+      toast.success('Qalıq ödəniş linki göndərildi.');
       setTimeout(() => setReminderSuccess(false), 3500);
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
     } finally {
       setSendingReminder(false);
     }
@@ -107,7 +112,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               onClick={handleCopyId}
               title="Bilet nömrəsini kopyala"
             >
-              {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+              {copied ? <Check size={14} className="vdm-icon-success" /> : <Copy size={14} />}
             </button>
           </div>
 
@@ -123,7 +128,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               pill
             >
               {booking.status === 'CONFIRMED'
-                ? '✓ Təsdiqlənib'
+                ? 'Təsdiqlənib'
                 : booking.status === 'CANCELLED'
                 ? 'Ləğv edilib'
                 : isPartiallyPaid
@@ -135,7 +140,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               variant={booking.isCheckedIn ? 'success' : 'neutral'}
               pill
             >
-              {booking.isCheckedIn ? '✓ Minikdən Keçib' : 'Minik Gözləyir'}
+              {booking.isCheckedIn ? 'Minikdən Keçib' : 'Minik Gözləyir'}
             </Badge>
 
             {booking.paymentStatus === 'PAID' ? (
@@ -172,13 +177,13 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
 
                 <div className="vdm-meta-item">
                   <span className="vdm-meta-key">Toplanış Yeri:</span>
-                  <strong>{booking.tour?.meetingPointAddress || (booking as any).meetingPointAddress || 'Gənclik m/s'}</strong>
+                  <strong>{booking.tour?.meetingPointAddress || (booking as any).meetingPointAddress || 'Təyin edilməyib'}</strong>
                 </div>
 
                 <div className="vdm-meta-item">
                   <span className="vdm-meta-key">Nəqliyyat / Sürücü:</span>
                   <strong>
-                    {booking.tour?.busPlateNumber || (booking as any).busPlateNumber || '99-XX-000'}
+                    {booking.tour?.busPlateNumber || (booking as any).busPlateNumber || '—'}
                     {booking.tour?.driverPhone && ` (${booking.tour.driverPhone})`}
                   </strong>
                 </div>
@@ -202,25 +207,25 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   <span className="vdm-fin-label">Ümumi Məbləğ</span>
                   <span className="vdm-fin-val">{total} AZN</span>
                 </div>
-                <div className="vdm-finance-box text-emerald-600">
+                <div className="vdm-finance-box vdm-finance-paid">
                   <span className="vdm-fin-label">Ödənilən</span>
-                  <span className="vdm-fin-val font-semibold">{paid} AZN</span>
+                  <span className="vdm-fin-val">{paid} AZN</span>
                 </div>
-                <div className={`vdm-finance-box ${remaining > 0 ? 'text-amber-600' : 'text-gray-400'}`}>
+                <div className={`vdm-finance-box ${remaining > 0 ? 'vdm-finance-due' : 'vdm-finance-clear'}`}>
                   <span className="vdm-fin-label">Qalıq Borc</span>
-                  <span className="vdm-fin-val font-bold">{remaining} AZN</span>
+                  <span className="vdm-fin-val">{remaining} AZN</span>
                 </div>
               </div>
 
               {isPartiallyPaid && remaining > 0 && (
                 <div className="vdm-balance-alert-box">
                   <div className="vdm-balance-alert-text">
-                    <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+                    <AlertTriangle size={18} className="vdm-alert-icon-warn" />
                     <div>
                       <strong>30% Depozit Qaydası:</strong>
                       <span> Qalan {remaining} AZN məbləğ tur başlamazdan əvvəl ödənilməlidir.</span>
                       {booking.depositDueDate && (
-                        <div className="text-xs text-amber-700 font-semibold mt-0.5">
+                        <div className="vdm-deposit-due-note">
                           Son ödəniş tarixi: {new Date(booking.depositDueDate).toLocaleDateString('az-AZ')}
                         </div>
                       )}
@@ -235,7 +240,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                     className="vdm-whatsapp-btn"
                   >
                     <Send size={14} />
-                    <span>{reminderSuccess ? 'Göndərildi! ✓' : 'WhatsApp ilə Link Göndər'}</span>
+                    <span>{reminderSuccess ? 'Göndərildi' : 'WhatsApp ilə Link Göndər'}</span>
                   </Button>
                 </div>
               )}
@@ -276,7 +281,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                           </a>
                         </td>
                         <td>
-                          <span className="font-mono text-xs">{p.finCode || (booking as any).passengerPassport || '—'}</span>
+                          <span className="vdm-mono-xs">{p.finCode || (booking as any).passengerPassport || '—'}</span>
                         </td>
                         <td>
                           <Badge variant={p.isCheckedIn ? 'success' : 'neutral'} pill>
@@ -307,33 +312,30 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
             <div className="vdm-qr-card">
               <h4>Bilet QR Kodu</h4>
               <div className="vdm-qr-frame">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                    booking.qrToken || booking.bookingNumber
-                  )}`}
-                  alt="QR"
-                />
+                <div className="vdm-qr-local-box">
+                  <QrCode size={64} strokeWidth={1.5} />
+                  <span className="vdm-qr-local-code">{booking.qrToken || booking.bookingNumber}</span>
+                </div>
               </div>
-              <span className="vdm-qr-token font-mono">{booking.bookingNumber}</span>
+              <span className="vdm-qr-token">{booking.bookingNumber}</span>
               <p className="vdm-qr-hint">
                 Avtobusa minik zamanı oxudularaq dərhal qeydiyyata alınır.
               </p>
 
               <div className="vdm-actions-stack">
-                <Button variant="outline" size="sm" onClick={handlePrint} className="w-full">
+                <Button variant="outline" size="sm" onClick={handlePrint} className="vdm-full-btn">
                   <Printer size={15} />
                   <span>Vauçeri Çap Et</span>
                 </Button>
 
-                <a 
-                  href={`/vendor/bookings/${booking.id}`} 
-                  target="_blank" 
-                  rel="noreferrer" 
+                <Link
+                  to={`/bookings/${booking.id}`}
                   className="vdm-fullpage-link"
+                  onClick={onClose}
                 >
                   <ExternalLink size={14} />
                   <span>Tam Detal Səhifəsini Aç</span>
-                </a>
+                </Link>
               </div>
             </div>
           </div>

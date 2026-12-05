@@ -2,6 +2,7 @@ import { asyncHandler } from '../../core/utils.js';
 import currencyService from './currency.service.js';
 import geofenceService from './geofence.service.js';
 import i18nService from './i18n.service.js';
+import env from '../../config/env.js';
 import ApiError from '../../core/api.error.js';
 
 class CommonController {
@@ -16,15 +17,18 @@ class CommonController {
 
   convertCurrency = asyncHandler(async (req, res) => {
     const { amount, from = 'AZN', to = 'AZN' } = req.query;
-    if (!amount) throw ApiError.badRequest('Məbləğ (amount) daxil edilməlidir.');
-    const converted = currencyService.convert(parseFloat(amount), from, to);
+    const numericAmount = parseFloat(amount);
+    if (!amount || !Number.isFinite(numericAmount)) {
+      throw ApiError.badRequest('Etibarlı məbləğ (amount) daxil edilməlidir.');
+    }
+    const converted = currencyService.convert(numericAmount, from, to);
     return res.json({
       status: 'success',
       msg: 'Valyuta konversiyası uğurla tamamlandı',
       data: {
-        originalAmount: parseFloat(amount),
-        fromCurrency: from.toUpperCase(),
-        toCurrency: to.toUpperCase(),
+        originalAmount: numericAmount,
+        fromCurrency: String(from).toUpperCase(),
+        toCurrency: String(to).toUpperCase(),
         convertedAmount: converted
       }
     });
@@ -59,9 +63,8 @@ class CommonController {
     }
 
     const relativeUrl = `/public/uploads/${req.file.filename}`;
-    const host = req.get('host');
-    const protocol = req.protocol;
-    const fullUrl = `${protocol}://${host}${relativeUrl}`;
+    const apiBaseUrl = (env.API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '');
+    const fullUrl = `${apiBaseUrl}${relativeUrl}`;
 
     return res.status(201).json({
       status: 'success',

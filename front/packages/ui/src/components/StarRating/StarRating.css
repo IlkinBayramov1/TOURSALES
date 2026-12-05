@@ -25,35 +25,32 @@
 }
 
 .ui-star-interactive:hover {
-  transform: scale(1.15);
-}
-
-.ui-star-icon {
-  stroke-width: 1.5;
+  transform: scale(1.12);
 }
 
 .ui-star-filled {
-  fill: var(--accent-gold-400);
-  stroke: var(--accent-gold-400);
+  fill: var(--accent-gold-500);
+  stroke: var(--accent-gold-500);
 }
 
 .ui-star-half {
-  fill: url(#halfStarGrad);
-  stroke: var(--accent-gold-400);
+  fill: var(--accent-gold-200);
+  stroke: var(--accent-gold-500);
 }
 
 .ui-star-empty {
   fill: transparent;
-  stroke: var(--text-muted);
+  stroke: var(--border-strong);
 }
 
 .ui-star-score {
   font-weight: 700;
   color: var(--text-primary);
   font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .ui-star-count {
   color: var(--text-muted);
-  font-size: 0.825rem;
+  font-size: 0.8125rem;
 }

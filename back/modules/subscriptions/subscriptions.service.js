@@ -2,43 +2,151 @@ import prisma from '../../config/db.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+
+const parsePlanFeatures = (features) => {
+  if (Array.isArray(features)) return features;
+  if (typeof features === 'string') {
+    try {
+      const parsed = JSON.parse(features);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+const formatPlan = (plan) => {
+  const name = plan.name || '';
+  const domestic = Number(plan.domesticCommission || 0);
+  const foreign = Number(plan.foreignCommission || 0);
+  return {
+    id: plan.id,
+    name,
+    monthlyPrice: Number(plan.monthlyPrice || 0),
+    currency: 'AZN',
+    domesticCommission: domestic,
+    foreignCommission: foreign,
+    commissionRate: domestic,
+    maxTours: name.includes('Starter') ? 5 : name.includes('Pro') ? 50 : -1,
+    isPopular: name.includes('Pro') || name.includes('Peşəkar'),
+    features: parsePlanFeatures(plan.features),
+    createdAt: plan.createdAt,
+    updatedAt: plan.updatedAt
+  };
+};
+
+const parseSafeFloat = (val, fallback = undefined) => {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : fallback;
+};
 
 class SubscriptionsService {
   async getAllPlans() {
-    return prisma.subscriptionPlan.findMany();
+    const plans = await prisma.subscriptionPlan.findMany({
+      orderBy: { monthlyPrice: 'asc' }
+    });
+    return plans.map(formatPlan);
   }
 
   async createPlan(data) {
+    if (!data?.name || !String(data.name).trim()) {
+      throw ApiError.badRequest('Plan adı daxil edilməlidir.');
+    }
+
+    const monthlyPrice = parseSafeFloat(data.monthlyPrice, 0);
+    const commissionRateFallback = parseSafeFloat(data.commissionRate, 5);
+    const domesticCommission = parseSafeFloat(data.domesticCommission, commissionRateFallback);
+    const foreignCommission = parseSafeFloat(data.foreignCommission, domesticCommission);
+
+    if (monthlyPrice < 0 || domesticCommission < 0 || foreignCommission < 0) {
+      throw ApiError.badRequest('Qiymət və komissiya faizləri mənfi ola bilməz.');
+    }
+
     const id = await generateUniqueId('SP', 'subscriptionPlan');
-    return prisma.subscriptionPlan.create({
+    const created = await prisma.subscriptionPlan.create({
       data: {
         id,
-        name: data.name,
-        monthlyPrice: parseFloat(data.monthlyPrice),
-        domesticCommission: parseFloat(data.domesticCommission),
-        foreignCommission: parseFloat(data.foreignCommission),
-        features: JSON.stringify(data.features || [])
+        name: String(data.name).trim(),
+        monthlyPrice,
+        domesticCommission,
+        foreignCommission,
+        features: JSON.stringify(Array.isArray(data.features) ? data.features : [])
       }
     });
+    return formatPlan(created);
   }
 
   async updatePlan(id, data) {
-    return prisma.subscriptionPlan.update({
+    const existing = await prisma.subscriptionPlan.findUnique({ where: { id } });
+    if (!existing) throw ApiError.notFound('Abunəlik planı tapılmadı.');
+
+    const updateData = {};
+    if (data.name !== undefined && String(data.name).trim()) {
+      updateData.name = String(data.name).trim();
+    }
+
+    const monthlyPrice = parseSafeFloat(data.monthlyPrice);
+    if (monthlyPrice !== undefined) {
+      if (monthlyPrice < 0) throw ApiError.badRequest('Aylıq qiymət mənfi ola bilməz.');
+      updateData.monthlyPrice = monthlyPrice;
+    }
+
+    const commissionRate = parseSafeFloat(data.commissionRate);
+    const domesticCommission = parseSafeFloat(data.domesticCommission, commissionRate);
+    const foreignCommission = parseSafeFloat(data.foreignCommission, commissionRate);
+
+    if (domesticCommission !== undefined) {
+      if (domesticCommission < 0) throw ApiError.badRequest('Komissiya faizi mənfi ola bilməz.');
+      updateData.domesticCommission = domesticCommission;
+    }
+    if (foreignCommission !== undefined) {
+      if (foreignCommission < 0) throw ApiError.badRequest('Xarici tur komissiya faizi mənfi ola bilməz.');
+      updateData.foreignCommission = foreignCommission;
+    }
+
+    if (data.features !== undefined) {
+      updateData.features = JSON.stringify(Array.isArray(data.features) ? data.features : []);
+    }
+
+    const updated = await prisma.subscriptionPlan.update({
       where: { id },
-      data: {
-        name: data.name,
-        monthlyPrice: data.monthlyPrice ? parseFloat(data.monthlyPrice) : undefined,
-        domesticCommission: data.domesticCommission ? parseFloat(data.domesticCommission) : undefined,
-        foreignCommission: data.foreignCommission ? parseFloat(data.foreignCommission) : undefined,
-        features: data.features ? JSON.stringify(data.features) : undefined
-      }
+      data: updateData
     });
+    return formatPlan(updated);
+  }
+
+  async deletePlan(id) {
+    const existing = await prisma.subscriptionPlan.findUnique({ where: { id } });
+    if (!existing) throw ApiError.notFound('Abunəlik planı tapılmadı.');
+
+    const [activeCompaniesCount, paymentsCount] = await Promise.all([
+      prisma.company.count({ where: { planId: id, deletedAt: null } }),
+      prisma.subscriptionPayment.count({ where: { planId: id } })
+    ]);
+
+    if (activeCompaniesCount > 0) {
+      throw ApiError.badRequest(
+        `Bu abunəlik planı hazırda ${activeCompaniesCount} aktiv şirkət tərəfindən istifadə olunur və silinə bilməz.`
+      );
+    }
+    if (paymentsCount > 0) {
+      throw ApiError.badRequest(
+        'Bu abunəlik planı üzrə mövcud ödəniş tarixçəsi olduğu üçün silinə bilməz.'
+      );
+    }
+
+    await prisma.subscriptionPlan.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async getSubscribers() {
     const companies = await prisma.company.findMany({
       where: {
-        planId: { not: null }
+        planId: { not: null },
+        deletedAt: null
       },
       include: {
         plan: true,
@@ -99,36 +207,22 @@ class SubscriptionsService {
       include: { plan: true }
     });
 
-    if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
+    if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
 
-    const activeToursCount = await prisma.tour.count({
-      where: { companyId, deletedAt: null }
-    });
-
-    const activeMembersCount = await prisma.user.count({
-      where: { companyId, deletedAt: null }
-    });
-
-    const activeApiKeysCount = await prisma.apiKey.count({
-      where: { companyId, status: 'Active' }
-    });
+    const [activeToursCount, activeMembersCount, activeApiKeysCount] = await Promise.all([
+      prisma.tour.count({ where: { companyId, deletedAt: null } }),
+      prisma.user.count({ where: { companyId, deletedAt: null } }),
+      prisma.apiKey.count({ where: { companyId, status: 'Active' } })
+    ]);
 
     let plan = company.plan;
     if (!plan) {
-      plan = await prisma.subscriptionPlan.findFirst({
-        where: { name: { contains: 'Pro' } }
-      }) || await prisma.subscriptionPlan.findFirst();
+      plan =
+        (await prisma.subscriptionPlan.findFirst({ where: { name: { contains: 'Pro' } } })) ||
+        (await prisma.subscriptionPlan.findFirst());
     }
 
-    let parsedFeatures = [];
-    if (plan?.features) {
-      try {
-        parsedFeatures = JSON.parse(plan.features);
-      } catch (e) {
-        parsedFeatures = [];
-      }
-    }
-
+    const parsedFeatures = parsePlanFeatures(plan?.features);
     const planName = plan ? plan.name : 'Peşəkar (Pro)';
     const maxTours = planName.includes('Starter') ? 5 : planName.includes('Pro') ? 50 : -1;
     const maxMembers = planName.includes('Starter') ? 1 : planName.includes('Pro') ? 5 : -1;
@@ -181,7 +275,7 @@ class SubscriptionsService {
       paymentDate: p.paymentDate,
       dueDate: p.dueDate,
       status: p.status,
-      paymentMethod: 'Balansdan çıxılma'
+      paymentMethod: p.status === 'Pending' ? 'Ödəniş gözlənilir' : 'Platforma Hesablaşma Balansı'
     }));
   }
 
@@ -205,12 +299,12 @@ class SubscriptionsService {
       status: payment.status,
       currency: 'AZN',
       seller: {
-        name: 'TOURSALES MMC',
-        voen: '1405987121',
-        address: 'Nizami küç. 142, Bakı, Azərbaycan',
-        email: 'billing@toursales.az',
-        phone: '+994 (12) 400-00-00',
-        iban: 'AZ45IBAZ38010000000000123456'
+        name: process.env.PLATFORM_LEGAL_NAME || 'TOURSALES MMC',
+        voen: process.env.PLATFORM_VOEN || 'Təyin edilməyib',
+        address: process.env.PLATFORM_ADDRESS || 'Bakı, Azərbaycan',
+        email: process.env.PLATFORM_BILLING_EMAIL || 'billing@toursales.az',
+        phone: process.env.SUPPORT_PHONE || 'Təyin edilməyib',
+        iban: process.env.PLATFORM_IBAN || 'Təyin edilməyib'
       },
       customer: {
         id: company.id,
@@ -233,7 +327,7 @@ class SubscriptionsService {
       subtotal: amount,
       tax: 0.0,
       total: amount,
-      paymentMethod: 'Platforma Hesablaşma Balansı'
+      paymentMethod: payment.status === 'Pending' ? 'Bank Köçürməsi / Onlayn Ödəniş Gözlənilir' : 'Platforma Hesablaşma Balansı'
     };
   }
 
@@ -245,23 +339,25 @@ class SubscriptionsService {
     return {
       success: true,
       autoRenewSubscription: updated.autoRenewSubscription,
-      message: updated.autoRenewSubscription 
-        ? 'Abunəliyin avtomatik yenilənməsi aktivləşdirildi.' 
+      message: updated.autoRenewSubscription
+        ? 'Abunəliyin avtomatik yenilənməsi aktivləşdirildi.'
         : 'Abunəliyin avtomatik yenilənməsi dayandırıldı.'
     };
   }
 
-  async changePlan(companyId, payload) {
+  async changePlan(companyId, payload, actorRole = ROLES.VENDOR) {
     const planId = typeof payload === 'string' ? payload : payload.planId;
-    const billingCycle = payload?.billingCycle || 'MONTHLY'; // 'MONTHLY' | 'YEARLY'
-    const paymentMethod = (payload?.paymentMethod || (payload?.payFromBalance === false ? 'CARD' : 'BALANCE')).toUpperCase(); // 'BALANCE' | 'CARD' | 'BANK_TRANSFER'
+    const billingCycle = (payload?.billingCycle || 'MONTHLY').toUpperCase(); // 'MONTHLY' | 'YEARLY'
+    const paymentMethod = (
+      payload?.paymentMethod || (payload?.payFromBalance === false ? 'CARD' : 'BALANCE')
+    ).toUpperCase(); // 'BALANCE' | 'CARD' | 'BANK_TRANSFER'
+    const isSuperAdmin = actorRole === ROLES.SUPERADMIN;
 
-    const [company, plan] = await Promise.all([
-      prisma.company.findUnique({ where: { id: companyId }, include: { plan: true } }),
-      prisma.subscriptionPlan.findUnique({ where: { id: planId } })
-    ]);
+    if (!['BALANCE', 'CARD', 'BANK_TRANSFER'].includes(paymentMethod)) {
+      throw ApiError.badRequest('Keçərsiz ödəniş üsulu.');
+    }
 
-    if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
+    const plan = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
     if (!plan) throw ApiError.notFound('Abunəlik planı tapılmadı.');
 
     // 1. Ağıllı Downgrade Guard (Aktiv turlar limiti yoxlanışı)
@@ -281,22 +377,7 @@ class SubscriptionsService {
     const monthlyPrice = Number(plan.monthlyPrice || 0);
     let chargeAmount = 0;
     if (monthlyPrice > 0) {
-      if (billingCycle === 'YEARLY') {
-        chargeAmount = Math.round(monthlyPrice * 12 * 0.8); // 20% endirim
-      } else {
-        chargeAmount = monthlyPrice;
-      }
-    }
-
-    const currentBalance = Number(company.availableBalance || 0);
-
-    // 3. Balans yoxlanışı (Əgər paymentMethod === 'BALANCE' və qiymət > 0)
-    if (chargeAmount > 0 && paymentMethod === 'BALANCE') {
-      if (currentBalance < chargeAmount) {
-        throw ApiError.badRequest(
-          `Platforma balansınızda kifayət qədər vəsait yoxdur. Tələb olunan: ${chargeAmount} AZN, Mövcud balans: ${currentBalance.toFixed(2)} AZN. Zəhmət olmasa, Bank Kartı və ya B2B Faktura ilə ödəniş edin.`
-        );
-      }
+      chargeAmount = billingCycle === 'YEARLY' ? Math.round(monthlyPrice * 12 * 0.8) : monthlyPrice;
     }
 
     const nextBillingDate = new Date();
@@ -306,25 +387,54 @@ class SubscriptionsService {
       nextBillingDate.setDate(nextBillingDate.getDate() + 30);
     }
 
-    // 4. İcra (Transaction)
-    const result = await prisma.$transaction(async (tx) => {
-      let updatedCompany = company;
-      const isBankTransfer = chargeAmount > 0 && paymentMethod === 'BANK_TRANSFER';
+    const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
+    const txId = await generateUniqueId('TX', 'transaction');
 
-      if (chargeAmount > 0 && paymentMethod === 'BALANCE') {
-        const newBal = currentBalance - chargeAmount;
+    // 3. Atomik İcra ($transaction daxilində balans yoxlaması və plan aktivasiyası)
+    const result = await prisma.$transaction(async (tx) => {
+      const company = await tx.company.findUnique({
+        where: { id: companyId },
+        include: { plan: true }
+      });
+      if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
+
+      let updatedCompany = company;
+      let paymentStatus = 'Paid';
+
+      if (chargeAmount === 0) {
+        // Pulsuz plan (Starter) - dərhal aktivləşir
         updatedCompany = await tx.company.update({
           where: { id: companyId },
-          data: {
-            planId,
-            availableBalance: newBal,
-            nextBillingDate
+          data: { planId, nextBillingDate },
+          include: { plan: true }
+        });
+      } else if (paymentMethod === 'BALANCE') {
+        // Atomik balans yoxlaması və çıxılması (race condition qoruması)
+        const deducted = await tx.company.updateMany({
+          where: {
+            id: companyId,
+            deletedAt: null,
+            availableBalance: { gte: chargeAmount }
           },
+          data: {
+            availableBalance: { decrement: chargeAmount },
+            planId,
+            nextBillingDate
+          }
+        });
+
+        if (deducted.count === 0) {
+          const currentBalance = Number(company.availableBalance || 0);
+          throw ApiError.badRequest(
+            `Platforma balansınızda kifayət qədər vəsait yoxdur. Tələb olunan: ${chargeAmount} AZN, Mövcud balans: ${currentBalance.toFixed(2)} AZN. Zəhmət olmasa, balansınızı artırın və ya faktura ilə ödəniş edin.`
+          );
+        }
+
+        updatedCompany = await tx.company.findUnique({
+          where: { id: companyId },
           include: { plan: true }
         });
 
-        // Ledger Tranzaksiyası (Debet / Outflow)
-        const txId = await generateUniqueId('TX', 'transaction');
         await tx.transaction.create({
           data: {
             id: txId,
@@ -337,18 +447,14 @@ class SubscriptionsService {
             description: `${plan.name} abunəlik haqqı (Balansdan ödəniş, ${billingCycle === 'YEARLY' ? 'İllik -20%' : 'Aylıq'})`
           }
         });
-      } else if (chargeAmount > 0 && paymentMethod === 'CARD') {
-        // Onlayn kart ödənişi (Kapital/Pasha simulyasiyası - dərhal aktivləşir)
+      } else if (isSuperAdmin) {
+        // Yalnız SuperAdmin ödənişli planı birbaşa aktivləşdirə bilər
         updatedCompany = await tx.company.update({
           where: { id: companyId },
-          data: {
-            planId,
-            nextBillingDate
-          },
+          data: { planId, nextBillingDate },
           include: { plan: true }
         });
 
-        const txId = await generateUniqueId('TX', 'transaction');
         await tx.transaction.create({
           data: {
             id: txId,
@@ -358,34 +464,27 @@ class SubscriptionsService {
             commission: 0,
             netAmount: 0,
             status: 'Completed',
-            description: `${plan.name} abunəlik haqqı (Onlayn Bank Kartı, ${billingCycle === 'YEARLY' ? 'İllik -20%' : 'Aylıq'})`
+            description: `${plan.name} abunəlik haqqı (SuperAdmin aktivasiyası, ${paymentMethod})`
           }
         });
-      } else if (isBankTransfer) {
-        // B2B Bank Köçürməsi: Faktura yaradılır
-        updatedCompany = await tx.company.update({
-          where: { id: companyId },
-          data: {
-            planId,
-            nextBillingDate
-          },
-          include: { plan: true }
-        });
       } else {
-        // Pulsuz plan (Starter)
-        updatedCompany = await tx.company.update({
-          where: { id: companyId },
+        // CARD və ya BANK_TRANSFER: ödəniş təsdiqi olmadan plan dərhal yüksəldilmir!
+        // Pending statuslu abunəlik fakturası yaradılır.
+        paymentStatus = 'Pending';
+
+        await tx.transaction.create({
           data: {
-            planId,
-            nextBillingDate
-          },
-          include: { plan: true }
+            id: txId,
+            companyId,
+            type: 'SUBSCRIPTION',
+            amount: chargeAmount,
+            commission: 0,
+            netAmount: 0,
+            status: 'Pending',
+            description: `${plan.name} abunəlik fakturası (${paymentMethod === 'CARD' ? 'Onlayn Kart' : 'Bank Köçürməsi'}, ${billingCycle === 'YEARLY' ? 'İllik -20%' : 'Aylıq'}) - Ödəniş təsdiqi gözlənilir`
+          }
         });
       }
-
-      // Create SubscriptionPayment invoice
-      const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
-      const paymentStatus = isBankTransfer ? 'Pending' : 'Paid';
 
       await tx.subscriptionPayment.create({
         data: {
@@ -407,10 +506,10 @@ class SubscriptionsService {
       };
     });
 
-    let successMsg = `Abunəlik planınız uğurla '${plan.name}' (${billingCycle === 'YEARLY' ? 'İllik' : 'Aylıq'}) olaraq aktivləşdirildi.`;
-    if (paymentMethod === 'BANK_TRANSFER' && chargeAmount > 0) {
-      successMsg = `'${plan.name}' planı üçün #${result.paymentId} nömrəli rəsmi hesablaşma fakturası tərtib edildi. Bank köçürməsi təsdiq edildikdən sonra status yenilənəcəkdir.`;
-    }
+    const isPending = result.paymentStatus === 'Pending';
+    const successMsg = isPending
+      ? `'${plan.name}' planı üçün #${result.paymentId} nömrəli ödəniş fakturası yaradıldı. Ödəniş təsdiq edildikdən sonra abunəlik planınız aktivləşdiriləcəkdir.`
+      : `Abunəlik planınız uğurla '${plan.name}' (${billingCycle === 'YEARLY' ? 'İllik' : 'Aylıq'}) olaraq aktivləşdirildi.`;
 
     return {
       success: true,
@@ -418,6 +517,7 @@ class SubscriptionsService {
       paymentId: result.paymentId,
       status: result.paymentStatus,
       paymentMethod,
+      planActivated: !isPending,
       company: result.updatedCompany
     };
   }
@@ -425,7 +525,6 @@ class SubscriptionsService {
   // --- AUTOMATED CRON RENEWALS ---
   async processSubscriptionAutoRenewals() {
     const now = new Date();
-    // 1. Vaxtı çatmış və avtomatik yenilənməsi aktiv olan şirkətləri tap
     const dueCompanies = await prisma.company.findMany({
       where: {
         planId: { not: null },
@@ -452,14 +551,10 @@ class SubscriptionsService {
         if (!plan) continue;
 
         const monthlyPrice = Number(plan.monthlyPrice || 0);
-        const currentBalance = Number(company.availableBalance || 0);
-
-        // Növbəti hesablaşma tarixi (30 gün sonra)
-        const nextDate = new Date(company.nextBillingDate || now);
+        const nextDate = new Date(Math.max(now.getTime(), new Date(company.nextBillingDate || now).getTime()));
         nextDate.setDate(nextDate.getDate() + 30);
 
         if (monthlyPrice === 0) {
-          // Pulsuz plan (Starter) - birbaşa 30 gün uzadılır
           await prisma.company.update({
             where: { id: company.id },
             data: { nextBillingDate: nextDate }
@@ -468,20 +563,25 @@ class SubscriptionsService {
           continue;
         }
 
-        // Ödənişli plan (Pro / Enterprise)
-        if (currentBalance >= monthlyPrice) {
-          // Balans kifayətdir: Balansdan çıxılır və uzadılır
-          await prisma.$transaction(async (tx) => {
-            const newBal = currentBalance - monthlyPrice;
-            await tx.company.update({
-              where: { id: company.id },
-              data: {
-                availableBalance: newBal,
-                nextBillingDate: nextDate
-              }
-            });
+        const txId = await generateUniqueId('TX', 'transaction');
+        const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
 
-            const txId = await generateUniqueId('TX', 'transaction');
+        const outcome = await prisma.$transaction(async (tx) => {
+          // Atomik balans yoxlaması və çıxılması
+          const deducted = await tx.company.updateMany({
+            where: {
+              id: company.id,
+              deletedAt: null,
+              autoRenewSubscription: true,
+              availableBalance: { gte: monthlyPrice }
+            },
+            data: {
+              availableBalance: { decrement: monthlyPrice },
+              nextBillingDate: nextDate
+            }
+          });
+
+          if (deducted.count > 0) {
             await tx.transaction.create({
               data: {
                 id: txId,
@@ -495,7 +595,6 @@ class SubscriptionsService {
               }
             });
 
-            const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
             await tx.subscriptionPayment.create({
               data: {
                 id: paymentId,
@@ -507,12 +606,18 @@ class SubscriptionsService {
                 dueDate: nextDate
               }
             });
+            return 'RENEWED';
+          }
+
+          // Balans kifayət deyil: Overdue qeydi yaradılır və sonsuz gündəlik dövrün qarşısını almaq üçün autoRenewSubscription deaktiv edilir
+          await tx.company.update({
+            where: { id: company.id },
+            data: {
+              autoRenewSubscription: false
+            }
           });
-          results.renewed++;
-        } else {
-          // Balans kifayət deyil: Overdue qeydi yaradılır
-          const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
-          await prisma.subscriptionPayment.create({
+
+          await tx.subscriptionPayment.create({
             data: {
               id: paymentId,
               companyId: company.id,
@@ -523,8 +628,13 @@ class SubscriptionsService {
               dueDate: company.nextBillingDate || now
             }
           });
+          return 'OVERDUE';
+        });
+
+        if (outcome === 'RENEWED') {
+          results.renewed++;
+        } else {
           results.failedDueToBalance++;
-          console.warn(`[Auto-Renew] Şirkət ${company.id} üçün balans çatışmadı (${currentBalance} < ${monthlyPrice}). 'Overdue' qeydi yaradıldı.`);
         }
       } catch (err) {
         results.errors++;

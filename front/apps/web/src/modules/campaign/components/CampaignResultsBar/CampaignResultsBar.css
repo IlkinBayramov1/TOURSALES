@@ -1,0 +1,95 @@
+/* ==========================================================================
+   CAMPAIGN RESULTS BAR (SIMPLE & MINIMALIST - NO ICONS)
+   ========================================================================== */
+
+.web-campaign-results-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  margin-bottom: 24px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.web-campaign-results-count-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.web-campaign-count-number {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.web-campaign-count-label {
+  font-size: 0.92rem;
+  color: #64748b;
+}
+
+.web-campaign-active-reset-btn {
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #2563eb;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.web-campaign-active-reset-btn:hover {
+  background-color: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+/* Sort Dropdown */
+.web-campaign-sort-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.web-campaign-sort-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.web-campaign-sort-select {
+  height: 36px;
+  padding: 0 10px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  color: #0f172a;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.web-campaign-sort-select:focus {
+  border-color: #2563eb;
+  background-color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .web-campaign-results-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .web-campaign-sort-wrap {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

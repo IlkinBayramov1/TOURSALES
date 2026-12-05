@@ -3,97 +3,135 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 
+const REQUIRED_ACCOUNT_DEFINITIONS = [
+  { type: 'ASSET', name: 'Customer Receivable / Clearing' },
+  { type: 'REVENUE', name: 'Platform Commission Revenue' },
+  { type: 'LIABILITY', name: 'Vendor Payable Account' }
+];
+
+const toDecimal4 = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    throw ApiError.badRequest('Keçərsiz maliyyə məbləği.');
+  }
+  return new Prisma.Decimal(num.toFixed(4));
+};
+
+const generateDistinctId = async (prefix, modelName, usedIds = new Set()) => {
+  let id = await generateUniqueId(prefix, modelName);
+  while (usedIds.has(id)) {
+    id = await generateUniqueId(prefix, modelName);
+  }
+  usedIds.add(id);
+  return id;
+};
+
 class LedgerService {
-  // Şirkət üçün standart maliyyə hesablarının yaradılması (Asset, Liability, Revenue, Expense)
+  // Şirkət üçün 3 ayrı standart maliyyə hesabının yaradılması (ASSET, REVENUE, LIABILITY)
   async getOrCreateCompanyAccounts(companyId, tx = prisma) {
-    let companyAccounts = await tx.ledgerAccount.findMany({
+    const existingAccounts = await tx.ledgerAccount.findMany({
       where: { companyId }
     });
 
-    if (companyAccounts.length === 0) {
-      const payableId = await generateUniqueId('LA', 'ledgerAccount');
-      const payableAccount = await tx.ledgerAccount.create({
-        data: {
-          id: payableId,
-          companyId,
-          type: 'LIABILITY',
-          name: 'Vendor Payable Account',
-          currency: 'AZN'
-        }
-      });
-      companyAccounts.push(payableAccount);
+    const accountsByType = new Map(existingAccounts.map((acc) => [acc.type, acc]));
+    const usedIds = new Set(existingAccounts.map((acc) => acc.id));
+
+    for (const def of REQUIRED_ACCOUNT_DEFINITIONS) {
+      if (!accountsByType.has(def.type)) {
+        const accountId = await generateDistinctId('LA', 'ledgerAccount', usedIds);
+        const created = await tx.ledgerAccount.create({
+          data: {
+            id: accountId,
+            companyId,
+            type: def.type,
+            name: def.name,
+            currency: 'AZN'
+          }
+        });
+        accountsByType.set(def.type, created);
+        existingAccounts.push(created);
+      }
     }
 
-    return companyAccounts;
+    return existingAccounts;
   }
 
-  // Atomik İkiqat Yazılış (Double-Entry Posting) with Prisma Decimal Precision
-  // Total Debit MUST equal Total Credit (Decimal.equals)
+  // Atomik İkiqat Yazılış (Double-Entry Posting) with Decimal(19, 4) Precision
   async recordBookingSale({ bookingId, companyId, totalAmount, commissionAmount, netAmount, description }, tx = prisma) {
-    const journalId = await generateUniqueId('JRN', 'ledgerEntry');
-    const totalDec = new Prisma.Decimal(totalAmount);
-    const commDec = new Prisma.Decimal(commissionAmount);
-    const netDec = new Prisma.Decimal(netAmount);
+    const usedEntryIds = new Set();
+    const journalId = await generateDistinctId('JRN', 'ledgerEntry', usedEntryIds);
 
-    // Strict Decimal validation: totalDec === commDec + netDec
-    if (!totalDec.equals(commDec.add(netDec))) {
+    const totalDec = toDecimal4(totalAmount);
+    const commDec = toDecimal4(commissionAmount);
+    let netDec = toDecimal4(netAmount);
+
+    // Integer-cent / 4-decimal tolerance check (prevents IEEE-754 float mismatch false 400s)
+    const diff = totalDec.sub(commDec.add(netDec)).abs();
+    if (diff.gt(new Prisma.Decimal('0.0100'))) {
       throw ApiError.badRequest('Ledger balans uyğunsuzluğu: Toplam Debit Kreditə bərabər deyil.');
+    }
+    if (!diff.isZero()) {
+      netDec = toDecimal4(totalDec.sub(commDec).toString());
     }
 
     const companyAccounts = await this.getOrCreateCompanyAccounts(companyId, tx);
-    const vendorPayableAccount = companyAccounts.find(a => a.type === 'LIABILITY');
+    const assetAccount = companyAccounts.find((a) => a.type === 'ASSET');
+    const revenueAccount = companyAccounts.find((a) => a.type === 'REVENUE');
+    const liabilityAccount = companyAccounts.find((a) => a.type === 'LIABILITY');
 
-    // 1. Customer Payment Asset (Debit +TotalAmount)
-    const entry1Id = await generateUniqueId('LE', 'ledgerEntry');
+    const zero = new Prisma.Decimal('0.0000');
+
+    // 1. ASSET: Customer Receivable / Clearing (DEBIT +TotalAmount)
+    const entry1Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
     await tx.ledgerEntry.create({
       data: {
         id: entry1Id,
         journalId,
-        accountId: vendorPayableAccount.id,
+        accountId: assetAccount.id,
         bookingId,
         entryType: 'DEBIT',
         debit: totalDec,
-        credit: new Prisma.Decimal(0),
+        credit: zero,
         currency: 'AZN',
         referenceType: 'BOOKING_SALE',
         referenceId: bookingId,
-        description: description || `Bilet satışı: Total ${totalDec.toString()} AZN`
+        description: description || `Bilet satışı: Total ${totalDec.toFixed(2)} AZN`
       }
     });
 
-    // 2. Platform Commission Revenue (Credit +CommissionAmount)
-    const entry2Id = await generateUniqueId('LE', 'ledgerEntry');
+    // 2. REVENUE: Platform Commission Revenue (CREDIT +CommissionAmount)
+    const entry2Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
     await tx.ledgerEntry.create({
       data: {
         id: entry2Id,
         journalId,
-        accountId: vendorPayableAccount.id,
+        accountId: revenueAccount.id,
         bookingId,
         entryType: 'CREDIT',
-        debit: new Prisma.Decimal(0),
+        debit: zero,
         credit: commDec,
         currency: 'AZN',
         referenceType: 'PLATFORM_COMMISSION',
         referenceId: bookingId,
-        description: `Platforma komissiyası: ${commDec.toString()} AZN`
+        description: `Platforma komissiyası: ${commDec.toFixed(2)} AZN`
       }
     });
 
-    // 3. Vendor Payable Liability (Credit +NetAmount)
-    const entry3Id = await generateUniqueId('LE', 'ledgerEntry');
+    // 3. LIABILITY: Vendor Payable Account (CREDIT +NetAmount)
+    const entry3Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
     await tx.ledgerEntry.create({
       data: {
         id: entry3Id,
         journalId,
-        accountId: vendorPayableAccount.id,
+        accountId: liabilityAccount.id,
         bookingId,
         entryType: 'CREDIT',
-        debit: new Prisma.Decimal(0),
+        debit: zero,
         credit: netDec,
         currency: 'AZN',
         referenceType: 'VENDOR_PAYABLE',
         referenceId: bookingId,
-        description: `Vendor xalis gəliri: ${netDec.toString()} AZN`
+        description: `Vendor xalis gəliri: ${netDec.toFixed(2)} AZN`
       }
     });
 
@@ -102,44 +140,48 @@ class LedgerService {
 
   // Reversal Posting for Refunds or Adjustments (Strictly Immutable Ledger)
   async recordReversalEntry({ originalJournalId, bookingId, companyId, refundAmount, reason }, tx = prisma) {
-    const journalId = await generateUniqueId('JRN', 'ledgerEntry');
-    const refundDec = new Prisma.Decimal(refundAmount);
-    const companyAccounts = await this.getOrCreateCompanyAccounts(companyId, tx);
-    const vendorPayableAccount = companyAccounts.find(a => a.type === 'LIABILITY');
+    const usedEntryIds = new Set();
+    const journalId = await generateDistinctId('JRN', 'ledgerEntry', usedEntryIds);
+    const refundDec = toDecimal4(Math.abs(Number(refundAmount)));
+    const zero = new Prisma.Decimal('0.0000');
 
-    // Debit Vendor Payable Liability / Refund Adjustment
-    const entry1Id = await generateUniqueId('LE', 'ledgerEntry');
+    const companyAccounts = await this.getOrCreateCompanyAccounts(companyId, tx);
+    const assetAccount = companyAccounts.find((a) => a.type === 'ASSET');
+    const liabilityAccount = companyAccounts.find((a) => a.type === 'LIABILITY');
+
+    // 1. LIABILITY: Debit Vendor Payable Liability (reduce payable)
+    const entry1Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
     await tx.ledgerEntry.create({
       data: {
         id: entry1Id,
         journalId,
-        accountId: vendorPayableAccount.id,
+        accountId: liabilityAccount.id,
         bookingId,
         entryType: 'DEBIT',
         debit: refundDec,
-        credit: new Prisma.Decimal(0),
+        credit: zero,
         currency: 'AZN',
         referenceType: 'REFUND_REVERSAL',
         referenceId: originalJournalId,
-        description: reason || `Geri qaytarılma (Refund Reversal): ${refundDec.toString()} AZN`
+        description: reason || `Geri qaytarılma (Refund Reversal): ${refundDec.toFixed(2)} AZN`
       }
     });
 
-    // Credit Customer Refund Account
-    const entry2Id = await generateUniqueId('LE', 'ledgerEntry');
+    // 2. ASSET: Credit Customer Receivable / Clearing (cash outflow)
+    const entry2Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
     await tx.ledgerEntry.create({
       data: {
         id: entry2Id,
         journalId,
-        accountId: vendorPayableAccount.id,
+        accountId: assetAccount.id,
         bookingId,
         entryType: 'CREDIT',
-        debit: new Prisma.Decimal(0),
+        debit: zero,
         credit: refundDec,
         currency: 'AZN',
         referenceType: 'REFUND_EXECUTION',
         referenceId: originalJournalId,
-        description: `Müştəriyə qaytarılan məbləğ: ${refundDec.toString()} AZN`
+        description: `Müştəriyə qaytarılan məbləğ: ${refundDec.toFixed(2)} AZN`
       }
     });
 
@@ -157,11 +199,107 @@ class LedgerService {
       where,
       include: {
         account: {
-          select: { name: true, type: true }
+          select: { name: true, type: true, companyId: true }
         }
       },
       orderBy: { createdAt: 'desc' }
     });
+  }
+
+  // Admin Paneli üçün filter və səhifələməli Ledger siyahısı
+  async getLedgerEntries(filters = {}) {
+    const { companyId, accountType, referenceType, startDate, endDate, search } = filters;
+    const page = Math.max(1, parseInt(filters.page, 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(filters.limit, 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const where = {};
+    if (companyId || accountType) {
+      where.account = {};
+      if (companyId) where.account.companyId = companyId;
+      if (accountType) where.account.type = accountType;
+    }
+    if (referenceType) {
+      where.referenceType = referenceType;
+    }
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) where.createdAt.gte = new Date(startDate);
+      if (endDate) where.createdAt.lte = new Date(endDate);
+    }
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { id: { contains: q } },
+        { journalId: { contains: q } },
+        { bookingId: { contains: q } },
+        { description: { contains: q } }
+      ];
+    }
+
+    const [entries, total] = await Promise.all([
+      prisma.ledgerEntry.findMany({
+        where,
+        include: {
+          account: {
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              companyId: true,
+              company: { select: { name: true } }
+            }
+          }
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit
+      }),
+      prisma.ledgerEntry.count({ where })
+    ]);
+
+    const items = entries.map((e) => ({
+      id: e.id,
+      journalId: e.journalId,
+      accountId: e.accountId,
+      account: e.account?.name || e.referenceType || 'LEDGER',
+      accountType: e.account?.type || null,
+      companyId: e.account?.companyId || null,
+      companyName: e.account?.company?.name || null,
+      bookingId: e.bookingId || null,
+      payoutId: e.payoutId || null,
+      entryType: e.entryType,
+      debit: Number(e.debit || 0),
+      credit: Number(e.credit || 0),
+      currency: e.currency || 'AZN',
+      referenceType: e.referenceType || null,
+      referenceId: e.referenceId || null,
+      description: e.description || '',
+      createdAt: e.createdAt.toISOString()
+    }));
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1
+      }
+    };
+  }
+
+  async checkLedgerBalance() {
+    const agg = await prisma.ledgerEntry.aggregate({
+      _sum: { debit: true, credit: true }
+    });
+    const totalDebit = Number(agg._sum.debit || 0);
+    const totalCredit = Number(agg._sum.credit || 0);
+    return {
+      totalDebit,
+      totalCredit,
+      isBalanced: Math.abs(totalDebit - totalCredit) <= 0.01
+    };
   }
 }
 

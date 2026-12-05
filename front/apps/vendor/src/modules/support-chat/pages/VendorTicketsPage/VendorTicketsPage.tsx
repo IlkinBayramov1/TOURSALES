@@ -88,6 +88,15 @@ export const VendorTicketsPage: React.FC = () => {
   const [newPriority, setNewPriority] = useState('MEDIUM');
   const [creatingTicket, setCreatingTicket] = useState(false);
 
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const fetchTickets = useCallback(async () => {
     setLoading(true);
     try {
@@ -95,7 +104,7 @@ export const VendorTicketsPage: React.FC = () => {
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         priority: priorityFilter !== 'ALL' ? priorityFilter : undefined,
         category: categoryFilter !== 'ALL' ? categoryFilter : undefined,
-        search: searchQuery.trim() || undefined,
+        search: debouncedSearch || undefined,
       });
 
       setTickets(res.tickets || []);
@@ -107,7 +116,7 @@ export const VendorTicketsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, priorityFilter, categoryFilter, searchQuery]);
+  }, [statusFilter, priorityFilter, categoryFilter, debouncedSearch]);
 
   useEffect(() => {
     fetchTickets();
@@ -401,7 +410,7 @@ export const VendorTicketsPage: React.FC = () => {
     { key: 'ALL', label: 'Bütün Biletlər', count: stats.total },
     { key: 'OPEN', label: 'Açıq & İcrada', count: stats.open },
     { key: 'WAITING_CUSTOMER', label: 'Müştəri Gözləyir', count: stats.waiting },
-    { key: 'ESCALATED_TO_ADMIN', label: '⚠️ Arbitrajda', count: stats.escalated, isWarning: true },
+    { key: 'ESCALATED_TO_ADMIN', label: 'Arbitrajda', count: stats.escalated, isWarning: true },
     { key: 'RESOLVED', label: 'Həll Edilmiş', count: stats.resolved },
     { key: 'CLOSED', label: 'Bağlanmış', count: stats.closed },
   ];

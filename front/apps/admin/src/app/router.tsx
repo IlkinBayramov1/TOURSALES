@@ -28,6 +28,10 @@ import { CmsManagePage } from '../modules/cms-manage/pages/CmsManagePage/CmsMana
 // Arbitration & Disputes (Faza 4)
 import { DisputesArbitrationPage } from '../modules/disputes/pages/DisputesArbitrationPage/DisputesArbitrationPage';
 
+// Users & Moderation (Faza 6)
+import { UsersManagePage } from '../modules/users/pages/UsersManagePage/UsersManagePage';
+import { ModerationPage } from '../modules/moderation/pages/ModerationPage/ModerationPage';
+
 export const router = createBrowserRouter([
   {
     path: '/login',
@@ -50,6 +54,14 @@ export const router = createBrowserRouter([
           {
             path: '/companies/:id',
             element: <CompanyDetailPage />,
+          },
+          {
+            path: '/users',
+            element: <UsersManagePage />,
+          },
+          {
+            path: '/moderation',
+            element: <ModerationPage />,
           },
           {
             path: '/subscriptions',

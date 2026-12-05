@@ -11,11 +11,13 @@ import { AdPackagesGrid } from '../../components/AdPackagesGrid/AdPackagesGrid';
 import { CreateAdModal } from '../../components/CreateAdModal/CreateAdModal';
 import { CreatePromoModal } from '../../components/CreatePromoModal/CreatePromoModal';
 import { AdDetailModal } from '../../components/AdDetailModal/AdDetailModal';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './AdsDashboardPage.css';
 
 type AdsTab = 'ADS' | 'PROMOS' | 'PACKAGES';
 
 export const AdsDashboardPage: React.FC = () => {
+  const toast = useVendorToast();
   const [activeTab, setActiveTab] = useState<AdsTab>('ADS');
   const [loading, setLoading] = useState(true);
 
@@ -95,7 +97,7 @@ export const AdsDashboardPage: React.FC = () => {
         p.description?.toLowerCase().includes(searchLower);
 
       const isExpired = new Date(p.endDate) < new Date() || p.status === 'Expired';
-      const effectiveStatus = isExpired ? 'Expired' : 'Active';
+      const effectiveStatus = isExpired ? 'Expired' : (p.status === 'Paused' ? 'Paused' : 'Active');
       const matchStatus = statusFilter === 'ALL' || effectiveStatus === statusFilter;
 
       return matchSearch && matchStatus;
@@ -108,7 +110,7 @@ export const AdsDashboardPage: React.FC = () => {
       await vendorAdsApi.toggleStatus(id);
       await loadData();
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Status dəyişdirilərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Status dəyişdirilərkən xəta baş verdi');
     }
   };
 
@@ -116,8 +118,9 @@ export const AdsDashboardPage: React.FC = () => {
     try {
       await vendorAdsApi.deleteAd(id);
       await loadData();
+      toast.success('Reklam silindi.');
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Reklam silinərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Reklam silinərkən xəta baş verdi');
     }
   };
 
@@ -125,8 +128,9 @@ export const AdsDashboardPage: React.FC = () => {
     try {
       await vendorAdsApi.deletePromoCode(id);
       await loadData();
+      toast.success('Promokod silindi.');
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Promokod silinərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Promokod silinərkən xəta baş verdi');
     }
   };
 
@@ -135,7 +139,7 @@ export const AdsDashboardPage: React.FC = () => {
       await vendorAdsApi.togglePromoStatus(id);
       await loadData();
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Promokod statusu dəyişdirilərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Promokod statusu dəyişdirilərkən xəta baş verdi');
     }
   };
 

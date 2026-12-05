@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { PaymentMethod, Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
 import { CheckoutTimer } from './components/CheckoutTimer/CheckoutTimer';
@@ -6,8 +6,11 @@ import { PaymentMethodSelector } from './components/PaymentMethodSelector/Paymen
 import { OrderSummaryPanel } from './components/OrderSummaryPanel/OrderSummaryPanel';
 import { bookingApi } from '@/modules/booking/api/bookingApi';
 import { Button, Spinner, Modal } from '@toursales/ui';
-import { ArrowLeft, Copy, Check, Terminal, ExternalLink, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Copy, Check, Terminal, ExternalLink, PlaneTakeoff } from 'lucide-react';
 import { useToast } from '@/shared/context/ToastContext';
+import { useAuth } from '@/shared/context/AuthContext';
+import { useCurrency } from '@/shared/context/CurrencyContext';
+import { formatDate } from '@/shared/utils/formatters';
 import { parseApiError } from '@/shared/api/errorHandler';
 import './CheckoutPage.css';
 
@@ -21,7 +24,10 @@ interface TerminalModalState {
 }
 
 export const CheckoutPage: React.FC = () => {
-  const { tourId } = useParams<{ tourId: string }>();
+  const { user } = useAuth();
+  const { formatPrice } = useCurrency();
+  const { tourId, bookingId } = useParams<{ tourId?: string; bookingId?: string }>();
+  const activeTourId = tourId || bookingId;
   const navigate = useNavigate();
   const { addToast } = useToast();
 
@@ -44,24 +50,37 @@ export const CheckoutPage: React.FC = () => {
   useEffect(() => {
     const raw = sessionStorage.getItem('toursales_checkout_data');
     if (!raw) {
-      navigate(`/tours/${tourId}`);
+      if (activeTourId) {
+        navigate(`/tours/${activeTourId}`);
+      } else {
+        navigate('/catalog');
+      }
       return;
     }
     try {
-      setBookingData(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      setBookingData(parsed);
+      if (parsed?.tour?.type === 'FOREIGN') {
+        setPaymentMethod('STRIPE');
+      }
     } catch {
-      navigate(`/tours/${tourId}`);
+      if (activeTourId) {
+        navigate(`/tours/${activeTourId}`);
+      } else {
+        navigate('/catalog');
+      }
     }
-  }, [tourId, navigate]);
+  }, [activeTourId, navigate]);
 
-  const handleTimerExpire = () => {
+  const handleTimerExpire = useCallback(() => {
     addToast({
       type: 'warning',
       message: 'Ödəniş üçün ayrılan vaxt bitdi. Zəhmət olmasa tura qayıdaraq yerləri yenidən seçin.',
     });
     sessionStorage.removeItem('toursales_checkout_data');
-    navigate(`/booking/${tourId}`);
-  };
+    const returnPath = activeTourId ? `/booking/${activeTourId}` : '/catalog';
+    navigate(returnPath);
+  }, [activeTourId, addToast, navigate]);
 
   const handleCopyTerminalCode = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -71,11 +90,19 @@ export const CheckoutPage: React.FC = () => {
   };
 
   const tourPrice = Number((bookingData?.tour as any)?.price ?? (bookingData?.tour as any)?.basePrice ?? 0);
-  const totalAmount =
-    bookingData?.priceBreakdown?.totalPrice ?? (tourPrice * (bookingData?.selectedSeats.length || 1));
+  const isForeignTour = bookingData?.tour?.type === 'FOREIGN';
+  const seatsCount = isForeignTour
+    ? (bookingData?.passengers?.length || 1)
+    : (bookingData?.selectedSeats?.length || 1);
+  const totalAmount = Number(
+    bookingData?.priceBreakdown?.totalPrice ??
+    (bookingData?.priceBreakdown as any)?.totalAmountAZN ??
+    (tourPrice * seatsCount)
+  );
 
   const isDepositAllowed = bookingData?.tour?.allowDeposit !== false;
   const depositPercent = Number(bookingData?.tour?.depositPercentage || 30);
+  const remainingPercent = Math.max(0, 100 - depositPercent);
   const depositAmount = Math.round(((totalAmount * depositPercent) / 100) * 100) / 100;
   const remainingAmount = Math.max(0, totalAmount - depositAmount);
 
@@ -93,10 +120,15 @@ export const CheckoutPage: React.FC = () => {
 
     try {
       const primary = bookingData.passengers[0];
-      const fullName = primary?.fullName || 'Müştəri Sərnişin';
+      const fullName = primary?.fullName || user?.name || 'Müştəri Sərnişin';
       const parts = fullName.trim().split(/\s+/);
       const passengerName = parts[0] || 'Müştəri';
       const passengerSurname = parts.slice(1).join(' ') || 'Sərnişin';
+      const contactEmail = user?.email || (primary as any)?.email || '';
+      const contactNumber = primary?.phone || (user as any)?.phoneNumber || user?.phone || '';
+      const passengerPassport = isForeignTour
+        ? (primary?.passportNumber || primary?.finCode || primary?.idNumber || undefined)
+        : (primary?.finCode || primary?.idNumber || primary?.passportNumber || undefined);
 
       // 1. Create booking in backend with paymentType (FULL / DEPOSIT)
       const booking = await bookingApi.createBooking({
@@ -111,9 +143,11 @@ export const CheckoutPage: React.FC = () => {
         ...({
           passengerName,
           passengerSurname,
-          contactNumber: primary?.phone || '+994500000000',
-          contactEmail: 'guest@toursales.az',
-          seats: bookingData.selectedSeats.length,
+          passengerPassport,
+          contactNumber,
+          contactEmail,
+          userId: user?.id,
+          seats: seatsCount,
           paidAmount: isTerminal ? 0 : chargeAmount,
           paymentStatus: isTerminal ? 'PENDING' : (paymentScheme === 'DEPOSIT' ? 'PARTIALLY_PAID' : 'PAID'),
         } as any),
@@ -123,7 +157,7 @@ export const CheckoutPage: React.FC = () => {
       const providerKey =
         paymentMethod === 'KAPITAL_BANK' ? 'KAPITAL' : paymentMethod;
 
-      await bookingApi.initPayment({
+      const paymentRes = await bookingApi.initPayment({
         bookingId: booking.id,
         amount: chargeAmount,
         currency: bookingData.tour.currency || 'AZN',
@@ -146,11 +180,29 @@ export const CheckoutPage: React.FC = () => {
           currency: bookingData.tour.currency || 'AZN',
         });
       } else {
+        const redirectUrl = paymentRes?.paymentUrl || paymentRes?.redirectUrl || paymentRes?.checkoutUrl;
+        if (redirectUrl) {
+          sessionStorage.removeItem('toursales_checkout_data');
+          window.location.href = redirectUrl;
+          return;
+        }
+
+        if (import.meta.env.DEV) {
+          try {
+            await bookingApi.simulateSuccess({
+              bookingId: booking.id,
+              paymentType: paymentScheme,
+              amount: chargeAmount,
+            });
+          } catch {
+            // continue
+          }
+        }
         // Card payment success
         if (paymentScheme === 'DEPOSIT') {
           addToast({
             type: 'success',
-            message: `30% depozit ödənişi uğurla tamamlandı! Qalan ${remainingAmount} AZN üçün ödəniş linki nömrənizə göndərildi.`,
+            message: `${depositPercent}% depozit ödənişi uğurla tamamlandı! Qalan ${formatPrice(remainingAmount)} üçün ödəniş linki nömrənizə göndərildi.`,
           });
         } else {
           addToast({
@@ -181,12 +233,30 @@ export const CheckoutPage: React.FC = () => {
   return (
     <div className="web-checkout-page">
       <div className="web-container">
-        {/* Checkout Urgency Timer */}
-        <CheckoutTimer onExpire={handleTimerExpire} />
+        {/* Checkout Urgency Timer (only for domestic tours with locked seats) */}
+        {!isForeignTour && bookingData.selectedSeats.length > 0 && (
+          <CheckoutTimer initialSeconds={600} onExpire={handleTimerExpire} />
+        )}
 
         <div className="web-checkout-layout">
           {/* Left Column: Payment Scheme + Payment Method Selection */}
           <div className="web-checkout-left">
+            {/* International Travel Alert Banner */}
+            {bookingData.tour.type === 'FOREIGN' && (
+              <div className="web-foreign-travel-notice-card">
+                <div className="foreign-notice-icon-wrap">
+                  <PlaneTakeoff size={24} />
+                </div>
+                <div className="foreign-notice-body">
+                  <h4 className="foreign-notice-title">Beynəlxalq Səyahət və Pasport Qaydası</h4>
+                  <p className="foreign-notice-desc">
+                    Xarici pasportunuzun etibarlılıq müddəti turun bitmə tarixindən etibarən ən azı <strong>6 ay</strong> olmalıdır.
+                    Beynəlxalq aviabilet, baqaj qeydiyyatı və tibbi sığorta təminatınız daxil etdiyiniz pasport məlumatlarına əsasən rəsmiləşdiriləcəkdir.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* 1. FinTech Payment Scheme Selector (Full vs 30% Deposit) */}
             {isDepositAllowed && (
               <div className="web-payment-scheme-card">
@@ -203,7 +273,7 @@ export const CheckoutPage: React.FC = () => {
                   >
                     <div className="scheme-pill-title">100% Tam Ödəniş</div>
                     <div className="scheme-pill-sub">Birdəfəlik və ya Taksitlə</div>
-                    <div className="scheme-pill-price">{totalAmount.toFixed(2)} {bookingData.tour.currency || 'AZN'}</div>
+                    <div className="scheme-pill-price">{formatPrice(totalAmount)}</div>
                   </button>
 
                   <button
@@ -212,9 +282,9 @@ export const CheckoutPage: React.FC = () => {
                     onClick={() => setPaymentScheme('DEPOSIT')}
                   >
                     <div className="scheme-pill-badge">Çox Satılan</div>
-                    <div className="scheme-pill-title">30% Depozit Seçimi</div>
-                    <div className="scheme-pill-sub">İndi cəmi 30%, qalan 70% sonra</div>
-                    <div className="scheme-pill-price">{depositAmount.toFixed(2)} {bookingData.tour.currency || 'AZN'} indi</div>
+                    <div className="scheme-pill-title">{depositPercent}% Depozit Seçimi</div>
+                    <div className="scheme-pill-sub">İndi cəmi {depositPercent}%, qalan {remainingPercent}% sonra</div>
+                    <div className="scheme-pill-price">{formatPrice(depositAmount)} indi</div>
                   </button>
                 </div>
 
@@ -224,21 +294,21 @@ export const CheckoutPage: React.FC = () => {
                       <div className="step-badge active">
                         <span className="step-num">1</span>
                         <div className="step-info">
-                          <strong>İndi Ödənilir (30%):</strong>
-                          <span>{depositAmount.toFixed(2)} {bookingData.tour.currency || 'AZN'}</span>
+                          <strong>İndi Ödənilir ({depositPercent}%):</strong>
+                          <span>{formatPrice(depositAmount)}</span>
                         </div>
                       </div>
                       <div className="step-divider" />
                       <div className="step-badge future">
                         <span className="step-num">2</span>
                         <div className="step-info">
-                          <strong>Qalan 70% (Son tarix: {depositDueDate.toLocaleDateString('az-AZ')}):</strong>
-                          <span>{remainingAmount.toFixed(2)} {bookingData.tour.currency || 'AZN'}</span>
+                          <strong>Qalan {remainingPercent}% (Son tarix: {formatDate(depositDueDate)}):</strong>
+                          <span>{formatPrice(remainingAmount)}</span>
                         </div>
                       </div>
                     </div>
                     <p className="deposit-note-text">
-                      💡 Yerləriniz dərhal adınıza rəsmi qeydiyyata alınır. Qalan 70% məbləği turun çıxışına {dueDays} gün qalmışadək WhatsApp ilə göndəriləcək 1-klik ödəniş linki vasitəsilə rahatlıqla tamamlaya bilərsiniz.
+                      Yerləriniz dərhal adınıza rəsmi qeydiyyata alınır. Qalan {remainingPercent}% məbləği turun çıxışına {dueDays} gün qalmışadək WhatsApp ilə göndəriləcək 1-klik ödəniş linki vasitəsilə rahatlıqla tamamlaya bilərsiniz.
                     </p>
                   </div>
                 )}
@@ -254,10 +324,11 @@ export const CheckoutPage: React.FC = () => {
               selectedInstallment={installmentMonths}
               onSelectInstallment={setInstallmentMonths}
               onCardDetected={setDetectedCard}
+              isForeignTour={bookingData.tour.type === 'FOREIGN'}
             />
 
             <div className="web-checkout-back-link">
-              <Link to={`/booking/${tourId}`}>
+              <Link to={`/booking/${activeTourId || bookingData.tour.id}`}>
                 <Button variant="ghost">
                   <ArrowLeft size={16} />
                   <span>Sərnişin məlumatlarını redaktə et</span>
@@ -299,10 +370,17 @@ export const CheckoutPage: React.FC = () => {
           size="md"
         >
           <div className="web-terminal-modal-body">
-            <p className="terminal-modal-desc">
-              Rezervasiyanız qeydə alındı və oturacaqlarınız <strong>12 saat</strong> müddətinə bloklandı.
-              Aşağıdakı kodu istənilən <strong>{terminalModal.provider}</strong> terminalında daxil edərək nağd ödəniş edə bilərsiniz.
-            </p>
+            {bookingData.tour.type === 'FOREIGN' ? (
+              <p className="terminal-modal-desc">
+                Rezervasiyanız qeydə alındı və xarici tur yerləriniz <strong>12 saat</strong> müddətinə bloklandı.
+                Nəzərə alın ki, bu ödəniş kodu <strong>yalnız Azərbaycan ərazisindəki {terminalModal.provider} terminallarında</strong> nağd qəbul olunur.
+              </p>
+            ) : (
+              <p className="terminal-modal-desc">
+                Rezervasiyanız qeydə alındı və oturacaqlarınız <strong>12 saat</strong> müddətinə bloklandı.
+                Aşağıdakı kodu istənilən <strong>{terminalModal.provider}</strong> terminalında daxil edərək nağd ödəniş edə bilərsiniz.
+              </p>
+            )}
 
             <div className="terminal-code-display-box">
               <span className="code-label">Terminal Ödəniş Kodu:</span>

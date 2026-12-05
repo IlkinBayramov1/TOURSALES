@@ -122,7 +122,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
             </div>
 
             <div className="reset-security-hint">
-              <span>ℹ️ Əməkdaş ilk dəfə sistemə daxil olduqdan sonra öz profilindən bu şifrəni istədiyi vaxt dəyişə bilər.</span>
+              <span>Əməkdaş ilk dəfə sistemə daxil olduqdan sonra öz profilindən bu şifrəni istədiyi vaxt dəyişə bilər.</span>
             </div>
 
             <div className="reset-modal-actions">

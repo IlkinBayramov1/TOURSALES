@@ -21,8 +21,10 @@ import {
   ShieldAlert,
   Sparkles
 } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { vendorHotelApi, CreateRoomPayload, CalendarBulkUpdateItem } from '../../api/vendorHotelApi';
 import { Hotel, RoomType, RoomAvailabilityMatrixItem } from '@toursales/types';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './RoomCalendarMatrixPage.css';
 
 // Azerbaijani day names
@@ -45,6 +47,8 @@ const AZ_DAYS: Record<string, string> = {
 
 export const RoomCalendarMatrixPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const toast = useVendorToast();
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
   const [hotel, setHotel] = useState<Hotel | null>(null);
   const [rooms, setRooms] = useState<RoomType[]>([]);
@@ -143,7 +147,7 @@ export const RoomCalendarMatrixPage: React.FC = () => {
         date: item.date,
         priceOverride: overridePrice ? Number(overridePrice) : undefined,
         availableCount: overrideCount ? Number(overrideCount) : undefined,
-        isBlocked: bulkBlock,
+        isBlocked: bulkBlock ? true : item.isBlocked,
       }));
 
       await vendorHotelApi.bulkUpdateCalendar(id, selectedRoomId, updates);
@@ -219,10 +223,14 @@ export const RoomCalendarMatrixPage: React.FC = () => {
   };
 
   // Reset all to Base Price
-  const handleResetToBasePrice = async () => {
+  const handleResetToBasePrice = () => {
     if (!id || !selectedRoomId || !selectedRoom) return;
-    if (!window.confirm('Bütün xüsusi qiymət artımlarını silib otağın baza qiymətinə qayıtmaq istədiyinizə əminsiniz?')) return;
+    setIsResetConfirmOpen(true);
+  };
 
+  const confirmResetToBasePrice = async () => {
+    if (!id || !selectedRoomId || !selectedRoom) return;
+    setIsResetConfirmOpen(false);
     setUpdating(true);
     setFeedback(null);
 
@@ -287,9 +295,8 @@ export const RoomCalendarMatrixPage: React.FC = () => {
       setEditingDay(null);
       await loadMatrix();
       setFeedback(`${editingDay.date} tarixi üçün məlumatlar uğurla yeniləndi!`);
-    } catch (err) {
-      console.error('Save day edit error:', err);
-      alert('Yeniləmə zamanı xəta baş verdi.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Yeniləmə zamanı xəta baş verdi.');
     } finally {
       setSavingDay(false);
     }
@@ -321,8 +328,7 @@ export const RoomCalendarMatrixPage: React.FC = () => {
       setNewRoomName('');
       setFeedback(`"${created.name}" otaq növü yaradıldı və təqvimi açıldı!`);
     } catch (err: any) {
-      console.error('Create room error:', err);
-      alert('Otaq yaradılarkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Otaq yaradılarkən xəta baş verdi.');
     } finally {
       setCreatingRoom(false);
     }
@@ -820,6 +826,17 @@ export const RoomCalendarMatrixPage: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmModal
+        isOpen={isResetConfirmOpen}
+        title="Baza Qiymətə Sıfırla"
+        message="Bütün xüsusi qiymət artımlarını silib otağın baza qiymətinə qayıtmaq istədiyinizə əminsiniz?"
+        confirmText="Sıfırla"
+        cancelText="Ləğv et"
+        variant="warning"
+        isLoading={updating}
+        onConfirm={confirmResetToBasePrice}
+        onCancel={() => setIsResetConfirmOpen(false)}
+      />
     </div>
   );
 };

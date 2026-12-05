@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { guideApi } from '../../guideApi';
 import { GuideTourItem, GuideStaffItem, AssignGuidePayload } from '@toursales/types';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './GuideToursPage.css';
 
 // Helper for clean Azerbaijani date formatting (No M04 / M10 bugs)
@@ -45,6 +47,9 @@ export const formatAzDate = (dateStr?: string | Date): string => {
 };
 
 export const GuideToursPage: React.FC = () => {
+  const { activeAgencyRole } = useVendorAuth();
+  const canAssignGuide = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const toast = useVendorToast();
   const [tours, setTours] = useState<GuideTourItem[]>([]);
   const [staff, setStaff] = useState<GuideStaffItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,7 +125,7 @@ export const GuideToursPage: React.FC = () => {
         fetchToursAndStaff();
       }, 900);
     } catch (err: any) {
-      alert('Təyinat zamanı xəta: ' + (err?.response?.data?.message || err.message));
+      toast.error('Təyinat zamanı xəta: ' + (err?.response?.data?.msg || err?.response?.data?.message || err.message));
     } finally {
       setAssignSaving(false);
     }
@@ -307,13 +312,15 @@ export const GuideToursPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <button
-                      className="guide-btn-gear"
-                      onClick={() => handleOpenAssignModal(t)}
-                      title="Bələdçi və Nəqliyyat Tənzimləməsi"
-                    >
-                      <Settings size={15} />
-                    </button>
+                    {canAssignGuide && (
+                      <button
+                        className="guide-btn-gear"
+                        onClick={() => handleOpenAssignModal(t)}
+                        title="Bələdçi və Nəqliyyat Tənzimləməsi"
+                      >
+                        <Settings size={15} />
+                      </button>
+                    )}
                   </div>
 
                   {/* Meta items */}
@@ -349,7 +356,7 @@ export const GuideToursPage: React.FC = () => {
                             </a>
                           )}
                         </div>
-                      ) : (
+                      ) : canAssignGuide ? (
                         <div
                           className="guide-unassigned-chip"
                           onClick={() => handleOpenAssignModal(t)}
@@ -360,6 +367,11 @@ export const GuideToursPage: React.FC = () => {
                           <span>Bələdçi təyin edilməyib</span>
                           <span className="chip-action-btn">+ Təyin Et</span>
                         </div>
+                      ) : (
+                        <div className="guide-unassigned-chip">
+                          <UserX size={14} color="#ea580c" />
+                          <span>Bələdçi təyin edilməyib</span>
+                        </div>
                       )}
                     </div>
 
@@ -367,7 +379,7 @@ export const GuideToursPage: React.FC = () => {
                     <div className="guide-tour-meta-item">
                       <Bus size={15} color="#8b5cf6" />
                       <span>
-                        Avtobus: <strong>{t.busPlateNumber || '99-XX-000'}</strong>{' '}
+                        Avtobus: <strong>{t.busPlateNumber || 'Təyin edilməyib'}</strong>{' '}
                         {t.driverName && `(${t.driverName})`}
                       </span>
                       {t.driverPhone && (

@@ -4,46 +4,56 @@ import {
   Search, MapPin, Calendar, Users, Star, ShieldCheck, Gift,
   ArrowRight, ChevronRight, ChevronLeft, Percent, PlaneTakeoff, 
   Bus, Flame, Crown, Sparkles, Coffee, Umbrella, HelpCircle, 
-  Heart, Copy, Check, Building2, Tag
+  Copy, Check, CheckCircle2, Building2, Tag, CreditCard
 } from 'lucide-react';
-import { Tour, Ad, CompanyPublic, CampaignPromo } from '@toursales/types';
+import { Tour, Ad, CompanyPublic, CampaignPromo, Hotel } from '@toursales/types';
 import { tourApi } from '../../modules/tour/api/tourApi';
+import { TourCard } from '../../modules/tour/components/TourCard/TourCard';
 import { adsApi } from '../../modules/ads/api/adsApi';
 import { companyApi } from '../../modules/company/api/companyApi';
 import { campaignApi } from '../../modules/campaign/api/campaignApi';
+import { hotelApi } from '../../modules/hotel/api/hotelApi';
+import { useAuth } from '../../shared/context/AuthContext';
 import { useCurrency } from '../../shared/context/CurrencyContext';
 import { useToast } from '../../shared/context/ToastContext';
-import { useFavorites } from '../../shared/context/FavoritesContext';
-import { formatDate } from '../../shared/utils/formatters';
 import './HomePage.css';
 
 // Fallback high-res platform banners when vendor ads are initializing
 const DEFAULT_HERO_SLIDES = [
   {
     id: 'default-1',
-    title: 'Yay tətili planlarına <span>indidən başlayın.</span>',
+    title: 'Yay tətili planlarına',
+    titleHighlight: 'indidən başlayın.',
     subtitle: 'Bütün beynəlxalq istiqamətlərdə 30%-dək qənaət və lisenziyalı agentlik zəmanəti.',
     image: 'https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&q=80&w=2000',
     badge: 'Erkən Rezervasiya',
     link: '/tours?category=FOREIGN',
+    price: 450,
+    tourType: 'FOREIGN',
     isAd: false,
   },
   {
     id: 'default-2',
-    title: 'Dağların zirvəsində <span>unudulmaz anlar.</span>',
+    title: 'Dağların zirvəsində',
+    titleHighlight: 'unudulmaz anlar.',
     subtitle: 'Şahdağ, Quba və Qəbələ turlarında canlı oturacaq seçimi ilə yerinizi zəmanətə alın.',
     image: 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=2000',
     badge: 'Daxili Turlar',
     link: '/tours?category=DOMESTIC',
+    price: 25,
+    tourType: 'DOMESTIC',
     isAd: false,
   },
   {
     id: 'default-3',
-    title: 'Kapadokyanın <span>sehrli səması.</span>',
+    title: 'Kapadokyanın',
+    titleHighlight: 'sehrli səması.',
     subtitle: 'Hava şarları, yeraltı şəhərlər və premium otellərdə qrup və fərdi səyahətlər.',
     image: 'https://images.unsplash.com/photo-1506459225024-1428097a7e18?auto=format&fit=crop&q=80&w=2000',
     badge: 'Kəşf Et',
     link: '/tours',
+    price: 290,
+    tourType: 'FOREIGN',
     isAd: false,
   },
 ];
@@ -58,6 +68,7 @@ const TRENDING_DESTINATIONS = [
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
   const { formatPrice } = useCurrency();
   const { success } = useToast();
 
@@ -65,18 +76,18 @@ export const HomePage: React.FC = () => {
   const [heroSlides, setHeroSlides] = useState<any[]>(DEFAULT_HERO_SLIDES);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [tours, setTours] = useState<Tour[]>([]);
+  const [featuredHotels, setFeaturedHotels] = useState<Hotel[]>([]);
+  const [trendingDestinations, setTrendingDestinations] = useState<any[]>(TRENDING_DESTINATIONS);
   const [companies, setCompanies] = useState<CompanyPublic[]>([]);
   const [activeCampaign, setActiveCampaign] = useState<CampaignPromo | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Global Wishlist & Favorites
-  const { isFavorite, toggleFavorite } = useFavorites();
-
-  // Search Engine State
+  // Search Engine State (Multi-Tab)
+  const [searchTab, setSearchTab] = useState<'DOMESTIC' | 'FOREIGN' | 'HOTEL'>('DOMESTIC');
   const [searchDestination, setSearchDestination] = useState('');
   const [searchDate, setSearchDate] = useState('');
-  const [searchPax, setSearchPax] = useState('');
+  const [searchPax, setSearchPax] = useState('2');
 
   // 1. Fetch Dynamic Data from APIs
   useEffect(() => {
@@ -86,12 +97,14 @@ export const HomePage: React.FC = () => {
       try {
         setLoading(true);
 
-        // Fetch vendor ads, tours, companies and active campaigns in parallel
-        const [adsRes, toursRes, companiesRes, campaignsRes] = await Promise.allSettled([
+        // Fetch vendor ads, tours, hotels, trending destinations, companies and active campaigns in parallel
+        const [adsRes, toursRes, companiesRes, campaignsRes, destRes, hotelsRes] = await Promise.allSettled([
           adsApi.getPublicAds('HERO', 5),
           tourApi.getTours({ limit: 20 }),
           companyApi.getPublicCompanies(8),
           campaignApi.getActiveCampaigns(),
+          tourApi.getTrendingDestinations(),
+          hotelApi.searchHotels({ limit: 4 }),
         ]);
 
         if (!isMounted) return;
@@ -103,13 +116,42 @@ export const HomePage: React.FC = () => {
             if (!img && ad.tour?.images) {
               img = Array.isArray(ad.tour.images) ? ad.tour.images[0] : ad.tour.images;
             }
+
+            // Sanitize ad title and subtitle to prevent test gibberish or duplicated titles
+            const rawTitle = (ad.title || '').trim();
+            const hasVowels = /[aeiouyəöüıi]/i.test(rawTitle);
+            const isGibberish = !rawTitle || rawTitle.length < 3 || !hasVowels || /^[bcdfghjklmnpqrstvwxyz]{4,}$/i.test(rawTitle) || /^[a-z0-9_-]{8,}$/i.test(rawTitle);
+            const tourTitle = ad.tour?.title || '';
+            const displayTitle = isGibberish ? (tourTitle || 'Eksklüziv Səyahət Təklifi') : rawTitle;
+            const companyTag = ad.companyName ? `• ${ad.companyName}` : '';
+            
+            const rawDesc = (((ad as any).description || (ad.tour as any)?.description || '') as string).trim();
+            const descHasVowels = /[aeiouyəöüıi]/i.test(rawDesc);
+            const isDescGibberish = !rawDesc || rawDesc.length < 6 || !descHasVowels;
+
+            let displaySubtitle = '';
+            if (!isDescGibberish) {
+              displaySubtitle = rawDesc;
+            } else if (tourTitle && tourTitle !== displayTitle) {
+              displaySubtitle = `${tourTitle} — Xüsusi partnyor təklifi və endirimli qiymət.`;
+            } else if (ad.tour?.type === 'FOREIGN') {
+              displaySubtitle = 'Uçuş, transfer, 4-5* oteldə yerləşmə və səyahət sığortası daxil tam paket.';
+            } else if (ad.tour?.type === 'DOMESTIC') {
+              displaySubtitle = 'Komfortlu nəqliyyat, peşəkar bələdçi və canlı oturacaq seçimi ilə zəmanətli tur.';
+            } else {
+              displaySubtitle = 'Lisenziyalı partnyor agentlikdən rəsmi səyahət zəmanəti və xüsusi qiymət.';
+            }
+
             return {
               id: ad.id,
-              title: `${ad.title} <span>${ad.companyName ? `• ${ad.companyName}` : ''}</span>`,
-              subtitle: ad.tour ? `${ad.tour.title} — Xüsusi partnyor təklifi` : 'Lisenziyalı turizm agentliyindən eksklüziv səyahət.',
+              title: displayTitle,
+              titleHighlight: companyTag,
+              subtitle: displaySubtitle,
               image: img || 'https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&q=80&w=2000',
               badge: ad.companyName ? `Sponsorlu • ${ad.companyName}` : 'Sponsorlu Təklif',
               link: ad.tourId ? `/tours/${ad.tourId}` : (ad.linkUrl || '/tours'),
+              price: ad.tour?.price,
+              tourType: ad.tour?.type,
               isAd: true,
               ad,
             };
@@ -125,6 +167,16 @@ export const HomePage: React.FC = () => {
         // Process Tours
         if (toursRes.status === 'fulfilled' && toursRes.value?.data) {
           setTours(toursRes.value.data);
+        }
+
+        // Process Trending Destinations from database
+        if (destRes.status === 'fulfilled' && destRes.value && destRes.value.length > 0) {
+          setTrendingDestinations(destRes.value);
+        }
+
+        // Process Featured Hotels & Resorts
+        if (hotelsRes.status === 'fulfilled' && hotelsRes.value?.hotels && hotelsRes.value.hotels.length > 0) {
+          setFeaturedHotels(hotelsRes.value.hotels);
         }
 
         // Process Companies
@@ -176,13 +228,25 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  // Search execution
+  // Search execution (Multi-Tab routing)
   const handleSearch = () => {
     const params = new URLSearchParams();
     if (searchDestination.trim()) params.append('q', searchDestination.trim());
     if (searchDate.trim()) params.append('date', searchDate.trim());
     if (searchPax.trim()) params.append('pax', searchPax.trim());
-    navigate(`/tours?${params.toString()}`);
+
+    if (searchTab === 'HOTEL') {
+      if (searchDestination.trim()) {
+        params.append('city', searchDestination.trim());
+      }
+      navigate(`/hotels?${params.toString()}`);
+    } else if (searchTab === 'FOREIGN') {
+      params.append('type', 'FOREIGN');
+      navigate(`/tours?${params.toString()}`);
+    } else {
+      params.append('type', 'DOMESTIC');
+      navigate(`/tours?${params.toString()}`);
+    }
   };
 
   // Promo code copy handler
@@ -195,20 +259,6 @@ export const HomePage: React.FC = () => {
     setTimeout(() => setCopiedCode(false), 3000);
   };
 
-  // Image extraction helper
-  const getTourImage = (images?: string[] | string): string => {
-    if (Array.isArray(images) && images.length > 0 && images[0]) return images[0];
-    if (typeof images === 'string') {
-      try {
-        const parsed = JSON.parse(images);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
-      } catch {
-        if (images.startsWith('http')) return images;
-      }
-    }
-    return 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=800';
-  };
-
   // Segmented Tour Lists
   const vipTours = tours.filter((t) => t.isVIP || (t.company?.rating && t.company.rating >= 4.8)).slice(0, 4);
   const domesticTours = tours.filter((t) => t.type === 'DOMESTIC' || !t.destinationCountry || t.destinationCountry.toLowerCase().includes('az')).slice(0, 4);
@@ -218,85 +268,6 @@ export const HomePage: React.FC = () => {
   const finalVipTours = vipTours.length > 0 ? vipTours : tours.slice(0, 4);
   const finalDomesticTours = domesticTours.length > 0 ? domesticTours : tours.slice(0, 4);
   const finalForeignTours = foreignTours.length > 0 ? foreignTours : tours.slice(2, 6);
-
-  // Card Renderer for Dynamic Tour
-  const renderTourCard = (tour: Tour, isDomestic = false, isVIP = false) => {
-    const tourImage = getTourImage(tour.images);
-    const companyName = tour.company?.name || tour.company?.legalName || 'Rəsmi Partnyor';
-    const rating = tour.company?.rating || 5.0;
-    const tourPrice = tour.price ?? tour.basePrice ?? 0;
-    const loyaltyPoints = Math.max(15, Math.round(tourPrice * 0.05));
-    const isSaved = isFavorite(tour.id);
-    const isVipCard = isVIP || Boolean(tour.isVIP);
-
-    return (
-      <div 
-        key={tour.id} 
-        className={`web-tour-product-card ${isVipCard ? 'web-vip-tour-card' : ''}`}
-        onClick={() => navigate(`/tours/${tour.id}`)}
-      >
-        <div className="web-tour-thumbnail-wrapper">
-          <img src={tourImage} alt={tour.title} className="web-tour-img" loading="lazy" />
-          
-          {isVipCard && (
-            <div className="web-vip-badge">
-              <Crown size={14} /> VIP Paket
-            </div>
-          )}
-          {!isVipCard && tour.availableSeats !== undefined && tour.availableSeats <= 5 && (
-            <span className="web-floating-card-badge">Son {tour.availableSeats} yer!</span>
-          )}
-          
-          <button 
-            className={`web-wishlist-btn ${isSaved ? 'web-wishlist-active' : ''}`}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              toggleFavorite(tour);
-            }}
-            aria-label={isSaved ? "Seçilmişlərdən çıxar" : "Sevimlilərə əlavə et"}
-          >
-            <Heart size={18} fill={isSaved ? '#ff385c' : 'none'} color={isSaved ? '#ff385c' : 'currentColor'} />
-          </button>
-          
-          <div className="web-loyalty-points-indicator">
-            <Gift size={12} />
-            <span>+{loyaltyPoints} Xal</span>
-          </div>
-        </div>
-
-        <div className="web-tour-product-meta-body">
-          <div className="web-operator-row">
-            <div className="web-operator-title-group">
-              <ShieldCheck size={14} className={isVipCard ? 'web-verified-icon-vip' : 'web-verified-icon'} />
-              <span className="web-operator-company-name">{companyName}</span>
-            </div>
-            <div className="web-rating-info-group">
-              <Star size={14} className="web-star-rating-icon" />
-              <span>{rating.toFixed(1)}</span>
-            </div>
-          </div>
-
-          <h3 className="web-tour-title-heading">{tour.title}</h3>
-          
-          <span className="web-tour-calendar-timeline">
-            {tour.type === 'DOMESTIC' ? <Bus size={14} /> : <PlaneTakeoff size={14} />} 
-            {tour.startDate ? formatDate(tour.startDate) : 'Hər həftəsonu'}
-          </span>
-
-          <div className="web-tour-price-row">
-            <div className="web-price-meta-block">
-              <span>Başlayan qiymətlərlə</span>
-              <h4>{formatPrice(tourPrice)}</h4>
-            </div>
-            <button className={isVipCard ? 'web-btn-product-redirect-vip' : 'web-btn-product-redirect'}>
-              Yer Seç
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   // Skeleton Card Renderer
   const renderSkeletonCard = (key: number) => (
@@ -337,8 +308,47 @@ export const HomePage: React.FC = () => {
                       <Flame size={14} /> {slide.badge}
                     </span>
                   )}
-                  <h1 className="web-hero-title" dangerouslySetInnerHTML={{ __html: slide.title }} />
+                  <h1 className="web-hero-title">
+                    {slide.title}
+                    {slide.titleHighlight ? (
+                      <>
+                        {' '}
+                        <span>{slide.titleHighlight}</span>
+                      </>
+                    ) : null}
+                  </h1>
                   <p className="web-hero-subtitle">{slide.subtitle}</p>
+
+                  <div className="web-hero-cta-action-row">
+                    <button 
+                      type="button" 
+                      className="web-hero-slide-cta-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSlideClick(slide);
+                      }}
+                    >
+                      <span>Turu İncələ</span>
+                      <ArrowRight size={16} />
+                    </button>
+
+                    {slide.price && (
+                      <span className="web-hero-price-pill">
+                        {formatPrice(Number(slide.price))}-dən başlayan qiymət
+                      </span>
+                    )}
+
+                    {slide.tourType === 'FOREIGN' && (
+                      <span className="web-hero-tour-type-pill foreign">
+                        <PlaneTakeoff size={13} /> Aviabilet & Otel Daxil
+                      </span>
+                    )}
+                    {slide.tourType === 'DOMESTIC' && (
+                      <span className="web-hero-tour-type-pill domestic">
+                        <Bus size={13} /> Komfortlu Nəqliyyat
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -358,36 +368,131 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* AI Concierge Interactive Prompt Bar */}
-        <div className="web-hero-ai-bar" onClick={() => window.dispatchEvent(new CustomEvent('open-ai-concierge'))}>
-          <div className="web-ai-bar-left">
-            <div className="web-ai-bar-badge">
-              <Sparkles size={14} /> AI Concierge
-            </div>
-            <span className="web-ai-bar-text">
-              "4 nəfərlik ailə üçün 450 AZN büdcə ilə Qəbələdə sakit istirahət..."
-            </span>
-          </div>
-          <div className="web-ai-bar-action">
-            <span>Süni İntellektlə Planla</span>
-            <ArrowRight size={14} />
-          </div>
-        </div>
-
         {/* Integrated Floating Bento Search Engine */}
         <div className="web-search-engine-container">
+          {/* AI Concierge Interactive Prompt Bar */}
+          <div className="web-hero-ai-bar" onClick={() => window.dispatchEvent(new CustomEvent('open-ai-concierge'))}>
+            <div className="web-ai-bar-left">
+              <span className="web-ai-bar-badge">
+                <Sparkles size={13} /> AI Concierge
+              </span>
+              <span className="web-ai-bar-text">
+                "4 nəfərlik ailə üçün 450 AZN büdcə ilə Qəbələdə sakit istirahət..."
+              </span>
+            </div>
+            <div className="web-ai-bar-action">
+              <span>Süni İntellektlə Planla</span>
+              <ArrowRight size={13} />
+            </div>
+          </div>
+          {/* Multi-Tab Selector Row */}
+          <div className="web-search-tabs-row" role="tablist">
+            <button 
+              type="button" 
+              role="tab"
+              aria-selected={searchTab === 'DOMESTIC'}
+              className={`web-search-tab-pill ${searchTab === 'DOMESTIC' ? 'active' : ''}`}
+              onClick={() => {
+                setSearchTab('DOMESTIC');
+                setSearchDestination('');
+              }}
+            >
+              <Bus size={15} />
+              <span>Daxili Turlar</span>
+            </button>
+
+            <button 
+              type="button" 
+              role="tab"
+              aria-selected={searchTab === 'FOREIGN'}
+              className={`web-search-tab-pill ${searchTab === 'FOREIGN' ? 'active' : ''}`}
+              onClick={() => {
+                setSearchTab('FOREIGN');
+                setSearchDestination('');
+              }}
+            >
+              <PlaneTakeoff size={15} />
+              <span>Xarici Turlar (Uçuş)</span>
+            </button>
+
+            <button 
+              type="button" 
+              role="tab"
+              aria-selected={searchTab === 'HOTEL'}
+              className={`web-search-tab-pill ${searchTab === 'HOTEL' ? 'active' : ''}`}
+              onClick={() => {
+                setSearchTab('HOTEL');
+                setSearchDestination('');
+              }}
+            >
+              <Building2 size={15} />
+              <span>Otellər & Rezortlar</span>
+            </button>
+          </div>
+
           <div className="web-search-inner-grid">
             <div className="web-search-field-group">
-              <div className="web-search-icon-field"><MapPin size={20} /></div>
+              <div className="web-search-icon-field">
+                {searchTab === 'DOMESTIC' && <MapPin size={20} />}
+                {searchTab === 'FOREIGN' && <PlaneTakeoff size={20} />}
+                {searchTab === 'HOTEL' && <Building2 size={20} />}
+              </div>
               <div className="web-search-text-fields">
-                <label>İstiqamət</label>
+                <label>
+                  {searchTab === 'DOMESTIC' && 'İstiqamət / Region'}
+                  {searchTab === 'FOREIGN' && 'Ölkə və ya Şəhər'}
+                  {searchTab === 'HOTEL' && 'Şəhər və ya Otel Adı'}
+                </label>
                 <input 
                   type="text" 
-                  placeholder="Hara səyahət etmək istəyirsiniz?" 
+                  list="search-destination-suggestions"
+                  placeholder={
+                    searchTab === 'DOMESTIC' 
+                      ? 'Quba, Şuşa, Şəki, Qəbələ...' 
+                      : searchTab === 'FOREIGN' 
+                      ? 'Türkiyə, Dubay, Gürcüstan, Misir...' 
+                      : 'Şahdağ, Qəbələ, Bakı, Şamaxı...'
+                  }
                   value={searchDestination}
                   onChange={(e) => setSearchDestination(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 />
+                <datalist id="search-destination-suggestions">
+                  {searchTab === 'DOMESTIC' && (
+                    <>
+                      <option value="Şuşa" />
+                      <option value="Xankəndi" />
+                      <option value="Quba & Şahdağ" />
+                      <option value="Qəbələ" />
+                      <option value="Şəki" />
+                      <option value="Lənkəran & Lerik" />
+                      <option value="Göygöl & Gəncə" />
+                      <option value="İsmayıllı" />
+                    </>
+                  )}
+                  {searchTab === 'FOREIGN' && (
+                    <>
+                      <option value="İstanbul, Türkiyə" />
+                      <option value="Dubay, BƏƏ" />
+                      <option value="Tbilisi, Gürcüstan" />
+                      <option value="Şarm əl-Şeyx, Misir" />
+                      <option value="Antalya, Türkiyə" />
+                      <option value="Kapadokya, Türkiyə" />
+                    </>
+                  )}
+                  {searchTab === 'HOTEL' && (
+                    <>
+                      <option value="Bakı" />
+                      <option value="Şahdağ" />
+                      <option value="Qəbələ" />
+                      <option value="Quba" />
+                      <option value="Şəki" />
+                      <option value="Şamaxı" />
+                      <option value="Lənkəran" />
+                      <option value="Naftalan" />
+                    </>
+                  )}
+                </datalist>
               </div>
             </div>
 
@@ -396,10 +501,12 @@ export const HomePage: React.FC = () => {
             <div className="web-search-field-group">
               <div className="web-search-icon-field"><Calendar size={20} /></div>
               <div className="web-search-text-fields">
-                <label>Tarix Aralığı</label>
+                <label>
+                  {searchTab === 'HOTEL' ? 'Giriş Tarixi' : searchTab === 'FOREIGN' ? 'Uçuş Tarixi' : 'Çıxış Tarixi'}
+                </label>
                 <input 
-                  type="text" 
-                  placeholder="Tarixi seçin (Məs: 2026)" 
+                  type="date" 
+                  min={new Date().toISOString().split('T')[0]}
                   value={searchDate}
                   onChange={(e) => setSearchDate(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -412,20 +519,25 @@ export const HomePage: React.FC = () => {
             <div className="web-search-field-group">
               <div className="web-search-icon-field"><Users size={20} /></div>
               <div className="web-search-text-fields">
-                <label>Sərnişin Sayı</label>
-                <input 
-                  type="text" 
-                  placeholder="Neçə nəfər?" 
+                <label>
+                  {searchTab === 'HOTEL' ? 'Qonaq Sayı' : 'Sərnişin Sayı'}
+                </label>
+                <select 
                   value={searchPax}
                   onChange={(e) => setSearchPax(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                />
+                >
+                  <option value="1">1 nəfər (Fərdi)</option>
+                  <option value="2">2 nəfər (Cütlük)</option>
+                  <option value="3">3 nəfər</option>
+                  <option value="4">4 nəfər (Ailə)</option>
+                  <option value="5">5+ nəfər (Qrup)</option>
+                </select>
               </div>
             </div>
 
             <button className="web-btn-search-execute" onClick={handleSearch}>
               <Search size={18} />
-              <span>Axtar</span>
+              <span>{searchTab === 'HOTEL' ? 'Otel Axtar' : 'Axtar'}</span>
             </button>
           </div>
         </div>
@@ -444,19 +556,19 @@ export const HomePage: React.FC = () => {
         <div className="web-tours-carousel">
           {loading 
             ? [1, 2, 3, 4].map(renderSkeletonCard)
-            : finalVipTours.map(tour => renderTourCard(tour, tour.type === 'DOMESTIC', true))
+            : finalVipTours.map(tour => <TourCard key={tour.id} tour={tour} />)
           }
         </div>
       </section>
 
-      {/* 3. TRENDING DESTINATIONS (Bento Grid) */}
+      {/* 3. TRENDING DESTINATIONS (Dynamic Database-Driven Bento Grid) */}
       <section className="web-destinations-section">
         <div className="web-section-header">
           <h2 className="web-section-main-title">Populyar İstiqamətlər</h2>
           <p className="web-section-sub-title">İstifadəçilərimizin ən çox üstünlük verdiyi şəhərlər və təbiət qoynunda məkanlar.</p>
         </div>
         <div className="web-destinations-grid">
-          {TRENDING_DESTINATIONS.map((dest) => (
+          {trendingDestinations.map((dest) => (
             <Link to={dest.link} key={dest.id} className="web-destination-card">
               <img src={dest.image} alt={dest.name} className="web-dest-image" loading="lazy" />
               <div className="web-dest-overlay">
@@ -480,10 +592,82 @@ export const HomePage: React.FC = () => {
         <div className="web-tours-carousel">
           {loading 
             ? [1, 2, 3, 4].map(renderSkeletonCard)
-            : finalDomesticTours.map(tour => renderTourCard(tour, true, false))
+            : finalDomesticTours.map(tour => <TourCard key={tour.id} tour={tour} />)
           }
         </div>
       </section>
+
+      {/* 4.5 SEÇİLMİŞ OTELLƏR VƏ REZORTLAR (Hotels & Resorts Showcase) */}
+      {featuredHotels.length > 0 && (
+        <section className="web-hotels-carousel-section">
+          <div className="web-section-header-flex">
+            <div>
+              <div className="web-hotel-section-tag"><Building2 size={16} /> Premium Yerləşmə</div>
+              <h2 className="web-section-main-title">Seçilmiş Otellər və Rezortlar</h2>
+              <p className="web-section-sub-title">Lüks dağ kurortları, sağlamlıq mərkəzləri və 4-5 ulduzlu otellərdə birbaşa rezervasiya.</p>
+            </div>
+            <Link to="/hotels" className="web-btn-view-all-links">Bütün Otellər <ArrowRight size={16} /></Link>
+          </div>
+          <div className="web-tours-carousel">
+            {featuredHotels.map(hotel => {
+              const hotelImage = hotel.featuredImage || (hotel.images && hotel.images[0]) || 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800';
+              const minPrice = hotel.minPrice || 120;
+              return (
+                <div 
+                  key={hotel.id} 
+                  className="web-tour-product-card web-hotel-product-card"
+                  onClick={() => navigate(`/hotels/${hotel.id}`)}
+                >
+                  <div className="web-tour-thumbnail-wrapper">
+                    <img src={hotelImage} alt={hotel.name} className="web-tour-img" loading="lazy" />
+                    <span className="web-floating-card-badge hotel-star">
+                      <Star size={11} fill="#f59e0b" color="#f59e0b" /> {hotel.starRating || 5} Ulduzlu Otel
+                    </span>
+                    <div className="web-hotel-city-badge">
+                      <MapPin size={11} /> {hotel.city || 'Azərbaycan'}
+                    </div>
+                  </div>
+
+                  <div className="web-tour-product-meta-body">
+                    <div className="web-operator-row">
+                      <span className="web-hotel-category-tag">{hotel.category?.replace(/_/g, ' ') || 'LUXURY RESORT'}</span>
+                      <div className="web-rating-info-group">
+                        <Star size={14} className="web-star-rating-icon" />
+                        <span>{(hotel.rating || 4.9).toFixed(1)}</span>
+                      </div>
+                    </div>
+
+                    <h3 className="web-tour-title-heading">{hotel.name}</h3>
+
+                    <div className="web-fintech-row">
+                      {hotel.allowInstallments && (
+                        <span className="web-fintech-tag installment">
+                          <CreditCard size={11} /> 12 ay 0% Taksit
+                        </span>
+                      )}
+                      {hotel.allowDeposit && (
+                        <span className="web-fintech-tag deposit">
+                          <Percent size={11} /> 30% Depozit
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="web-tour-price-row">
+                      <div className="web-price-meta-block">
+                        <span>1 Gecəlik Qiymət</span>
+                        <h4>{formatPrice(minPrice)}</h4>
+                      </div>
+                      <button className="web-btn-product-redirect">
+                        Otaq Seç
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 5. PARTNER TOURISM AGENCIES & COMPANIES SHOWCASE */}
       {companies.length > 0 && (
@@ -559,7 +743,7 @@ export const HomePage: React.FC = () => {
           <div className="web-custom-tour-visual">
             <div className="web-custom-tour-preview-card">
               <div className="web-ct-badge">Canlı Tender Rejimi</div>
-              <h4>Bakı ➔ Şəki ➔ Qax Marşrutu</h4>
+              <h4>Bakı — Şəki — Qax Marşrutu</h4>
               <p className="web-ct-preview-sub">Mercedes Vito (7 nəfərlik) • 4 Ulduz • Bələdçi daxil</p>
               <div className="web-ct-bids-pill">
                 <span className="web-ct-bid-count">5 Agentlik Təklif Etdi</span>
@@ -591,11 +775,11 @@ export const HomePage: React.FC = () => {
           <div className="web-campaign-body">
             <h4>
               {activeCampaign 
-                ? `${activeCampaign.discountValue}% Endirim — ${activeCampaign.promoCode}` 
+                ? `${activeCampaign.discountType === 'FIXED' ? `${activeCampaign.discountValue} AZN` : `${activeCampaign.discountValue}%`} Endirim — ${activeCampaign.promoCode}` 
                 : 'Xarici Səyahətlərdə Erkən Rezervasiya (Early Bird)'}
             </h4>
             <p>
-              {activeCampaign?.description || 'İlkin 20% ödəniş etməklə yerinizi sabitleyib qalan məbləği turun başlamasına 10 gün qalmış tamamlayın.'}
+              {activeCampaign?.description || 'İlkin 20% ödəniş etməklə yerinizi sabitləyib qalan məbləği turun başlamasına 10 gün qalmış tamamlayın.'}
             </p>
             {activeCampaign?.promoCode && (
               <div className="web-promo-code-container">
@@ -629,7 +813,7 @@ export const HomePage: React.FC = () => {
         <div className="web-tours-carousel">
           {loading 
             ? [1, 2, 3, 4].map(renderSkeletonCard)
-            : finalForeignTours.map(tour => renderTourCard(tour, false, false))
+            : finalForeignTours.map(tour => <TourCard key={tour.id} tour={tour} />)
           }
         </div>
       </section>
@@ -675,17 +859,25 @@ export const HomePage: React.FC = () => {
               </div>
               
               <div className="web-vcard-body">
-                <span className="web-vcard-label">İstifadə edilə bilən balans</span>
+                <span className="web-vcard-label">
+                  {isAuthenticated ? 'İstifadə edilə bilən balansınız' : 'Xoşgəldin Hədiyyəsi'}
+                </span>
                 <div className="web-vcard-points-wrap">
-                  <h2 className="web-vcard-points">1,420</h2>
+                  <h2 className="web-vcard-points">
+                    {isAuthenticated ? (user?.loyaltyPoints ?? 0).toLocaleString() : '+100'}
+                  </h2>
                   <span className="web-vcard-currency">XAL</span>
                 </div>
               </div>
 
               <div className="web-vcard-footer">
                 <div className="web-vcard-user">
-                  <span className="web-vcard-name">Sadiqlik Proqramı</span>
-                  <span className="web-vcard-member-since">Premium Üzv</span>
+                  <span className="web-vcard-name">
+                    {isAuthenticated ? (user?.name || 'Hörmətli İstifadəçi') : 'Qonaq İstifadəçi'}
+                  </span>
+                  <span className="web-vcard-member-since">
+                    {isAuthenticated ? 'Aktiv Üzv' : 'Qeydiyyatdan keç və qazan'}
+                  </span>
                 </div>
               </div>
 
@@ -707,7 +899,7 @@ export const HomePage: React.FC = () => {
 
         <div className="web-assurance-grid">
           <div className="web-assurance-item-card">
-            <div className="web-assurance-icon-frame"><CheckCircle2Icon /></div>
+            <div className="web-assurance-icon-frame"><CheckCircle2 size={24} strokeWidth={1.75} /></div>
             <h4>Yoxlanılmış Lisenziya (Verified)</h4>
             <p>Sistemə yalnız rəsmi dövlət reyestrindən keçmiş, hüquqi şəxs statuslu lisenziyalı agentliklər daxil ola bilər.</p>
           </div>
@@ -727,10 +919,3 @@ export const HomePage: React.FC = () => {
     </div>
   );
 };
-
-const CheckCircle2Icon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="10" />
-    <path d="m9 12 2 2 4-4" />
-  </svg>
-);

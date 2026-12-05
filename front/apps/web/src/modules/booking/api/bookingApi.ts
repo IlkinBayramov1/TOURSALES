@@ -16,10 +16,10 @@ export const bookingApi = {
     return res.data?.data;
   },
 
-  lockSeat: async (tourId: string, seatNumbers: number[]) => {
+  lockSeat: async (tourId: string, seatNumbers: number[], durationSeconds: number = 600) => {
     const res = await axiosClient.post<{ success: boolean; data: SeatLockResponse }>(
       API_ENDPOINTS.TOURS.LOCK_SEAT(tourId),
-      { seatNumbers }
+      { seatNumbers, durationSeconds }
     );
     return res.data?.data;
   },
@@ -28,6 +28,14 @@ export const bookingApi = {
     const res = await axiosClient.post(
       API_ENDPOINTS.TOURS.RELEASE_SEAT(tourId),
       { seatNumbers }
+    );
+    return res.data;
+  },
+
+  extendSeatLock: async (tourId: string, seatNumbers: number[], extensionSeconds: number = 600) => {
+    const res = await axiosClient.post(
+      API_ENDPOINTS.TOURS.EXTEND_SEAT(tourId),
+      { seatNumbers, extensionSeconds }
     );
     return res.data;
   },
@@ -64,7 +72,7 @@ export const bookingApi = {
 
   getBookingVoucher: async (bookingId: string) => {
     const res = await axiosClient.get<{ success: boolean; data: { voucher: any; qrToken: string } }>(
-      API_ENDPOINTS.BOOKINGS.VOUCHER(bookingId)
+      API_ENDPOINTS.VOUCHERS.DETAIL(bookingId)
     );
     return res.data?.data;
   },
@@ -108,7 +116,7 @@ export const bookingApi = {
 
   detectBin: async (payload: { cardNumberOrBin: string; amount?: number; currency?: string }) => {
     const res = await axiosClient.post<{ status: string; data: any }>(
-      '/payments/detect-bin',
+      API_ENDPOINTS.PAYMENTS.DETECT_BIN,
       payload
     );
     return res.data?.data;
@@ -116,7 +124,7 @@ export const bookingApi = {
 
   getBalanceInfo: async (bookingId: string, token?: string) => {
     const res = await axiosClient.get<{ status: string; data: any }>(
-      `/payments/balance-info/${bookingId}`,
+      API_ENDPOINTS.PAYMENTS.BALANCE_INFO(bookingId),
       { params: { token } }
     );
     return res.data?.data;
@@ -131,7 +139,7 @@ export const bookingApi = {
     cancelUrl?: string;
   }) => {
     const res = await axiosClient.post<{ status: string; data: any }>(
-      '/payments/pay-balance',
+      API_ENDPOINTS.PAYMENTS.PAY_BALANCE,
       payload
     );
     return res.data?.data;
@@ -139,14 +147,14 @@ export const bookingApi = {
 
   sendBalanceReminderWhatsApp: async (bookingId: string) => {
     const res = await axiosClient.post<{ status: string; msg: string; data: any }>(
-      `/bookings/notifications/whatsapp/balance-reminder/${bookingId}`
+      `/api/v1/bookings/notifications/whatsapp/balance-reminder/${bookingId}`
     );
     return res.data;
   },
 
   simulateSuccess: async (payload: { bookingId: string; paymentType?: string; amount?: number }) => {
     const res = await axiosClient.post<{ status: string; data: any }>(
-      '/payments/simulate-success',
+      API_ENDPOINTS.PAYMENTS.SIMULATE_SUCCESS,
       payload
     );
     return res.data?.data;

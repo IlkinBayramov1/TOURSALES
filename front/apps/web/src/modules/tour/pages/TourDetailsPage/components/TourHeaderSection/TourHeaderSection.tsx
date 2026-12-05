@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MapPin, Calendar, Star, Share2, Heart, Check } from 'lucide-react';
+import { MapPin, Calendar, Star, Share2, Heart, Check, Plane, Bus, AlertTriangle, Globe } from 'lucide-react';
 import { Tour } from '@toursales/types';
 import { Badge, Button } from '@toursales/ui';
 import { formatDate } from '@/shared/utils/formatters';
@@ -28,7 +28,15 @@ export const TourHeaderSection: React.FC<TourHeaderSectionProps> = ({ tour }) =>
     <div className="web-tour-header-section">
       <div className="web-tour-header-badges">
         <Badge variant={tour.type === 'DOMESTIC' ? 'primary' : 'info'} pill>
-          {tour.type === 'DOMESTIC' ? '🇦🇿 Daxili Tur' : '✈️ Xarici Tur'}
+          {tour.type === 'DOMESTIC' ? (
+            <>
+              <MapPin size={12} strokeWidth={1.75} /> Daxili Tur
+            </>
+          ) : (
+            <>
+              <Globe size={12} strokeWidth={1.75} /> Xarici Tur
+            </>
+          )}
         </Badge>
         {tour.isKarabakh && (
           <Badge variant="gold" pill>
@@ -36,8 +44,29 @@ export const TourHeaderSection: React.FC<TourHeaderSectionProps> = ({ tour }) =>
           </Badge>
         )}
         <Badge variant="neutral">
-          <MapPin size={12} /> {tour.region}
+          <MapPin size={12} strokeWidth={1.75} /> {tour.region}
         </Badge>
+        <Badge variant="info">
+          {tour.flightIncluded || tour.hasFlight ? (
+            <>
+              <Plane size={12} strokeWidth={1.75} /> Aviabilet Daxil
+            </>
+          ) : (
+            <>
+              <Bus size={12} strokeWidth={1.75} />{' '}
+              {tour.busType === 'SPRINTER' || (tour.capacity && tour.capacity <= 20)
+                ? 'VIP Sprinter'
+                : tour.busType === 'VIP_30'
+                ? 'VIP Neoplan (30 Yer)'
+                : 'Komfort Avtobus'}
+            </>
+          )}
+        </Badge>
+        {tour.availableSeats !== undefined && tour.availableSeats <= 5 && tour.availableSeats > 0 && (
+          <Badge variant="error" pill>
+            <AlertTriangle size={12} strokeWidth={1.75} /> Son {tour.availableSeats} yer qaldı
+          </Badge>
+        )}
       </div>
 
       <h1 className="web-tour-header-title">{tour.title}</h1>
@@ -45,7 +74,12 @@ export const TourHeaderSection: React.FC<TourHeaderSectionProps> = ({ tour }) =>
       <div className="web-tour-header-meta">
         <div className="web-tour-meta-item">
           <Calendar size={16} className="meta-icon" />
-          <span>{formatDate(tour.startDate)} — {formatDate(tour.endDate)}</span>
+          <span>
+            {tour.startDate ? formatDate(tour.startDate) : 'Hər həftəsonu'}
+            {tour.endDate && formatDate(tour.endDate) !== formatDate(tour.startDate)
+              ? ` — ${formatDate(tour.endDate)}`
+              : ''}
+          </span>
         </div>
 
         {tour.rating && (

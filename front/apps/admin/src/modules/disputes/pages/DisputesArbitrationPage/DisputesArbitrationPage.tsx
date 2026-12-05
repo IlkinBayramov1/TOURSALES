@@ -1,25 +1,47 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Button, Badge, Spinner } from '@toursales/ui';
 import {
   Scale,
-  ShieldAlert,
   Search,
-  CheckCircle2,
-  XCircle,
   AlertTriangle,
-  Loader2,
-  DollarSign,
+  AlertCircle,
+  RefreshCw,
   Send,
-  Eye,
-  X
+  MessageSquare,
+  X,
 } from 'lucide-react';
 import { adminDisputesApi } from '../../api/adminDisputesApi';
 import { SupportTicket } from '@toursales/types';
+import { useAdminToast } from '../../../../shared/context/AdminToastContext';
+import { formatAzDateTime, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
+import './DisputesArbitrationPage.css';
+
+const STATUS_LABELS: Record<string, string> = {
+  OPEN: 'Açıq',
+  IN_PROGRESS: 'İcradadır',
+  WAITING_CUSTOMER: 'Müştəri Cavabı Gözlənilir',
+  WAITING_VENDOR: 'Agentlik Cavabı Gözlənilir',
+  RESOLVED: 'Həll Edildi',
+  CLOSED: 'Bağlandı',
+  ESCALATED: 'Arbitraja Verilib',
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  REFUND: 'Geri Ödəniş',
+  BOOKING_ISSUE: 'Rezervasiya Problemi',
+  TOUR_QUALITY: 'Tur Keyfiyyəti',
+  PAYMENT: 'Ödəniş',
+  OTHER: 'Digər',
+};
 
 export const DisputesArbitrationPage: React.FC = () => {
+  const toast = useAdminToast();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filterEscalated, setFilterEscalated] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
@@ -28,20 +50,31 @@ export const DisputesArbitrationPage: React.FC = () => {
   const [rulingStatus, setRulingStatus] = useState('RESOLVED');
   const [submittingRuling, setSubmittingRuling] = useState(false);
 
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const fetchTickets = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await adminDisputesApi.getTickets({
         escalatedOnly: filterEscalated ? true : undefined,
-        search: searchQuery.trim() || undefined,
+        search: debouncedSearch || undefined,
       });
-      setTickets(data);
-    } catch (err) {
-      console.error('Failed to load tickets for admin:', err);
+      setTickets(Array.isArray(data) ? data : []);
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Mübahisəli biletlər yüklənmədi.'));
     } finally {
       setLoading(false);
     }
-  }, [filterEscalated, searchQuery]);
+  }, [filterEscalated, debouncedSearch]);
 
   useEffect(() => {
     fetchTickets();
@@ -53,12 +86,33 @@ export const DisputesArbitrationPage: React.FC = () => {
       const full = await adminDisputesApi.getTicket(id);
       setSelectedTicket(full);
       setResolutionReason(full.resolutionReason || '');
-      setApprovedRefund(full.approvedRefund ? String(full.approvedRefund) : '');
+      setApprovedRefund(full.approvedRefund != null ? String(full.approvedRefund) : '');
       setRulingStatus(full.status || 'RESOLVED');
-    } catch (err) {
-      console.error('Failed to get ticket:', err);
+      setReplyText('');
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Bilet detalları yüklənmədi.'));
     } finally {
       setModalLoading(false);
+    }
+  };
+
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket || !replyText.trim() || sendingReply) return;
+
+    setSendingReply(true);
+    try {
+      await adminDisputesApi.replyTicket(selectedTicket.id, {
+        message: replyText.trim(),
+      });
+      setReplyText('');
+      const refreshed = await adminDisputesApi.getTicket(selectedTicket.id);
+      setSelectedTicket(refreshed);
+      toast.success('Cavab göndərildi.');
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Cavab göndərilmədi.'));
+    } finally {
+      setSendingReply(false);
     }
   };
 
@@ -75,312 +129,313 @@ export const DisputesArbitrationPage: React.FC = () => {
         resolutionReason: resolutionReason.trim(),
       });
       setSelectedTicket(updated);
+      toast.success('Arbitraj qərarı tətbiq edildi.');
       fetchTickets();
-    } catch (err) {
-      console.error('Failed to submit arbitration ruling:', err);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Qərar tətbiq edilərkən xəta baş verdi.'));
     } finally {
       setSubmittingRuling(false);
     }
   };
 
+  const getStatusVariant = (status?: string) => {
+    const s = String(status || '').toUpperCase();
+    if (s === 'RESOLVED') return 'success';
+    if (s === 'CLOSED') return 'neutral';
+    if (s === 'WAITING_CUSTOMER' || s === 'WAITING_VENDOR') return 'warning';
+    return 'error';
+  };
+
   return (
-    <div style={{ padding: '24px 32px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+    <div className="disputes-page">
+      <div className="disputes-header">
         <div>
-          <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-            Arbitraj və Mübahisəli Biletlər
-          </h1>
-          <p style={{ color: '#64748b', fontSize: '0.9rem', margin: '4px 0 0' }}>
+          <h1 className="disputes-title">Arbitraj və Mübahisəli Biletlər</h1>
+          <p className="disputes-subtitle">
             Müştəri və turizm agentliyi arasında razılaşdırılmayan eskalasiya olunmuş şikayətlər
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div className="disputes-tabs">
           <button
             type="button"
-            onClick={() => setFilterEscalated(!filterEscalated)}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              background: filterEscalated ? '#fee2e2' : '#ffffff',
-              color: filterEscalated ? '#dc2626' : '#475569',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
+            onClick={() => setFilterEscalated(true)}
+            className={`disputes-tab-btn ${filterEscalated ? 'active' : ''}`}
           >
-            <ShieldAlert size={16} />
-            <span>{filterEscalated ? 'Yalnız Arbitraja Verilənlər' : 'Bütün Biletlər'}</span>
+            Yalnız Arbitraja Verilənlər
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterEscalated(false)}
+            className={`disputes-tab-btn ${!filterEscalated ? 'active' : ''}`}
+          >
+            Bütün Biletlər
           </button>
         </div>
       </div>
 
-      {/* Filter / Search Bar */}
-      <div
-        style={{
-          background: '#ffffff',
-          padding: 16,
-          borderRadius: 12,
-          border: '1px solid #e2e8f0',
-          marginBottom: 20,
-          display: 'flex',
-          gap: 12,
-        }}
-      >
-        <div style={{ position: 'relative', flex: 1 }}>
-          <Search size={16} style={{ position: 'absolute', left: 12, top: 11, color: '#94a3b8' }} />
+      {error && (
+        <div className="disputes-error-banner">
+          <span className="disputes-error-text">
+            <AlertCircle size={18} strokeWidth={1.75} />
+            {error}
+          </span>
+          <Button variant="secondary" size="sm" onClick={fetchTickets}>
+            <RefreshCw size={14} strokeWidth={1.75} />
+            Yenidən cəhd et
+          </Button>
+        </div>
+      )}
+
+      <div className="disputes-search-bar">
+        <div className="disputes-search-input-wrap">
+          <Search size={16} strokeWidth={1.75} className="disputes-search-icon" />
           <input
             type="text"
+            className="disputes-search-input"
             placeholder="Bilet №, müştəri və ya mövzu üzrə axtarış..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '8px 12px 8px 36px',
-              borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              fontSize: '0.9rem',
-              outline: 'none',
-            }}
+            onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <button
-          type="button"
-          onClick={fetchTickets}
-          style={{
-            padding: '8px 20px',
-            background: '#2563eb',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: 8,
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
+        <Button variant="primary" size="md" onClick={fetchTickets}>
           Axtar
-        </button>
+        </Button>
       </div>
 
-      {/* Table */}
-      <div style={{ background: '#ffffff', borderRadius: 14, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+      <div className="disputes-table-card">
         {loading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}>
-            <Loader2 size={32} className="animate-spin" color="#2563eb" />
+          <div className="disputes-loading-box">
+            <Spinner size="lg" />
+            <span>Biletlər yüklənir...</span>
           </div>
         ) : tickets.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
-            Arbitrajda gözləyən bilet yoxdur.
+          <div className="disputes-empty-box">
+            Arbitrajda gözləyən bilet tapılmadı.
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
-            <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Bilet №</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Müştəri</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Agentlik</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Mövzu</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Status</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Geri Qaytarılma</th>
-                <th style={{ padding: '14px 18px', color: '#475569', fontWeight: 700 }}>Əməliyyat</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tickets.map(ticket => (
-                <tr key={ticket.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '14px 18px', fontFamily: 'monospace', fontWeight: 700, color: '#2563eb' }}>
-                    {ticket.ticketNumber}
-                    {ticket.escalatedToAdmin && (
-                      <span style={{ display: 'block', fontSize: '0.7rem', color: '#dc2626', fontWeight: 700 }}>
-                        ⚠️ Arbitraj
-                      </span>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <div style={{ fontWeight: 600 }}>{ticket.user?.name || 'Müştəri'}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{ticket.user?.phoneNumber || ticket.user?.email}</div>
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <div style={{ fontWeight: 600 }}>{ticket.company?.name || '—'}</div>
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <div style={{ fontWeight: 600 }}>{ticket.subject}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{ticket.category}</div>
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <span
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        background: ticket.status === 'RESOLVED' ? '#ecfdf5' : '#fee2e2',
-                        color: ticket.status === 'RESOLVED' ? '#059669' : '#dc2626',
-                      }}
-                    >
-                      {ticket.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <div>Tələb: {ticket.requestedRefund ? `${ticket.requestedRefund} ₼` : '0 ₼'}</div>
-                    {ticket.approvedRefund !== undefined && ticket.approvedRefund !== null && (
-                      <div style={{ color: '#059669', fontWeight: 700, fontSize: '0.8rem' }}>
-                        Təsdiq: {ticket.approvedRefund} ₼
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 18px' }}>
-                    <button
-                      type="button"
-                      onClick={() => openTicketModal(ticket.id)}
-                      style={{
-                        padding: '6px 14px',
-                        borderRadius: 8,
-                        background: '#eff6ff',
-                        border: '1px solid #bfdbfe',
-                        color: '#2563eb',
-                        fontWeight: 600,
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Arbitraj Qərarı
-                    </button>
-                  </td>
+          <div className="disputes-table-scroll">
+            <table className="disputes-table">
+              <thead>
+                <tr>
+                  <th>Bilet №</th>
+                  <th>Müştəri</th>
+                  <th>Agentlik</th>
+                  <th>Mövzu</th>
+                  <th>Status</th>
+                  <th>Geri Qaytarılma</th>
+                  <th>Əməliyyat</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {tickets.map((ticket) => (
+                  <tr key={ticket.id}>
+                    <td>
+                      <span className="disputes-ticket-num">{ticket.ticketNumber}</span>
+                      {ticket.escalatedToAdmin && (
+                        <span className="disputes-escalated-tag">
+                          <AlertTriangle size={12} strokeWidth={2} />
+                          Arbitraj
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="disputes-cell-main">{ticket.user?.name || 'Müştəri'}</div>
+                      <div className="disputes-cell-sub">
+                        {ticket.user?.phoneNumber || ticket.user?.email || '-'}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="disputes-cell-main">{ticket.company?.name || '-'}</div>
+                    </td>
+                    <td>
+                      <div className="disputes-cell-main">{ticket.subject}</div>
+                      <div className="disputes-cell-sub">
+                        {CATEGORY_LABELS[ticket.category] || ticket.category}
+                      </div>
+                    </td>
+                    <td>
+                      <Badge variant={getStatusVariant(ticket.status)}>
+                        {STATUS_LABELS[ticket.status] || ticket.status}
+                      </Badge>
+                    </td>
+                    <td>
+                      <div>Tələb: {ticket.requestedRefund ? `${ticket.requestedRefund} AZN` : '0 AZN'}</div>
+                      {ticket.approvedRefund != null && (
+                        <div className="disputes-refund-approved">
+                          Təsdiq: {ticket.approvedRefund} AZN
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => openTicketModal(ticket.id)}
+                      >
+                        Arbitraj Qərarı
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      {/* Modal Ruling */}
-      {selectedTicket && (
+      {(selectedTicket || modalLoading) && (
         <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-          }}
-          onClick={() => setSelectedTicket(null)}
+          className="disputes-modal-overlay"
+          onClick={() => !modalLoading && setSelectedTicket(null)}
         >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: 16,
-              padding: 28,
-              width: 640,
-              maxWidth: '90vw',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Scale size={24} color="#dc2626" />
-                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a' }}>
-                  SuperAdmin Arbitraj Qərarı: {selectedTicket.ticketNumber}
-                </h3>
+          <div className="disputes-modal-card" onClick={(e) => e.stopPropagation()}>
+            {modalLoading && !selectedTicket ? (
+              <div className="disputes-loading-box">
+                <Spinner size="lg" />
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedTicket(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}
-              >
-                <X size={22} />
-              </button>
-            </div>
+            ) : selectedTicket ? (
+              <>
+                <div className="disputes-modal-header">
+                  <div className="disputes-modal-title-wrap">
+                    <Scale size={18} strokeWidth={1.75} color="#475569" />
+                    <h3 className="disputes-modal-title">
+                      SuperAdmin Arbitraj Qərarı: {selectedTicket.ticketNumber}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="disputes-modal-close"
+                    onClick={() => setSelectedTicket(null)}
+                    aria-label="Bağla"
+                  >
+                    <X size={20} strokeWidth={1.75} />
+                  </button>
+                </div>
 
-            <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', marginBottom: 16 }}>
-              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Müştəri İddiası / Təsvir:</div>
-              <div style={{ fontWeight: 600, color: '#1e293b', marginTop: 4 }}>{selectedTicket.description}</div>
-            </div>
+                <div className="disputes-claim-box">
+                  <div className="disputes-claim-label">Müştəri İddiası / Təsvir:</div>
+                  <div className="disputes-claim-text">{selectedTicket.description}</div>
+                </div>
 
-            {selectedTicket.internalNotes && (
-              <div style={{ background: '#fffbeb', padding: 14, borderRadius: 10, border: '1px solid #fde68a', marginBottom: 16 }}>
-                <div style={{ fontSize: '0.85rem', color: '#b45309', fontWeight: 700 }}>Agentliyin Daxili Qeydləri:</div>
-                <div style={{ color: '#92400e', marginTop: 4 }}>{selectedTicket.internalNotes}</div>
-              </div>
-            )}
+                {selectedTicket.internalNotes && (
+                  <div className="disputes-internal-box">
+                    <div className="disputes-internal-label">Agentliyin Daxili Qeydləri:</div>
+                    <div className="disputes-internal-text">{selectedTicket.internalNotes}</div>
+                  </div>
+                )}
 
-            <form onSubmit={handleApplyRuling}>
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Arbitraj Qərarı (Status)
-                </label>
-                <select
-                  value={rulingStatus}
-                  onChange={e => setRulingStatus(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
-                >
-                  <option value="RESOLVED">Həll Edildi (Müştəri lehinə və ya qarşılıqlı razılıq)</option>
-                  <option value="CLOSED">Bağlandı (Agentlik lehinə / Şikayət əsassız)</option>
-                  <option value="WAITING_CUSTOMER">Müştəridən Əlavə Sübut Tələb Edilir</option>
-                  <option value="WAITING_VENDOR">Agentlikdən Əlavə Məlumat Tələb Edilir</option>
-                </select>
-              </div>
+                <div className="disputes-thread-section">
+                  <div className="disputes-thread-header">
+                    <MessageSquare size={15} strokeWidth={1.75} />
+                    <span>Yazışma Tarixçəsi ({selectedTicket.messages?.length || 0})</span>
+                  </div>
 
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Təsdiq Edilən Platforma Qaytarılma Məbləği (AZN)
-                </label>
-                <input
-                  type="number"
-                  placeholder="Məsələn: 45"
-                  value={approvedRefund}
-                  onChange={e => setApprovedRefund(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
-                />
-              </div>
+                  <div className="disputes-thread-messages">
+                    {!selectedTicket.messages || selectedTicket.messages.length === 0 ? (
+                      <div className="disputes-thread-empty">Hələ mesaj yoxdur.</div>
+                    ) : (
+                      selectedTicket.messages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className={`disputes-msg-item ${msg.isInternalNote ? 'internal' : ''} ${
+                            msg.sender?.role === 'SuperAdmin' ? 'admin' : ''
+                          }`}
+                        >
+                          <div className="disputes-msg-meta">
+                            <strong>
+                              {msg.sender?.name || 'İstifadəçi'}{' '}
+                              {msg.sender?.role ? `(${msg.sender.role})` : ''}
+                            </strong>
+                            <span>{formatAzDateTime(msg.createdAt)}</span>
+                          </div>
+                          <div className="disputes-msg-body">{msg.message}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
 
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                  Arbitraj Qərarının Rəsmi Əsaslandırması (Resolution Reason)
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  placeholder="Platforma qaydalarına və tərəflərin təqdim etdiyi sübutlara əsasən..."
-                  value={resolutionReason}
-                  onChange={e => setResolutionReason(e.target.value)}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', resize: 'vertical' }}
-                />
-              </div>
+                  <form onSubmit={handleSendReply} className="disputes-reply-form">
+                    <input
+                      type="text"
+                      className="disputes-reply-input"
+                      placeholder="Müştəri və agentliyə rəsmi arbitraj mesajı yazın..."
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      size="sm"
+                      isLoading={sendingReply}
+                      disabled={!replyText.trim()}
+                    >
+                      <Send size={14} strokeWidth={1.75} />
+                      <span>Göndər</span>
+                    </Button>
+                  </form>
+                </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTicket(null)}
-                  style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer' }}
-                >
-                  Ləğv et
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingRuling}
-                  style={{
-                    padding: '8px 22px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: '#dc2626',
-                    color: '#ffffff',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {submittingRuling ? 'Qərar Verilir...' : 'Qərarı Təsdiq Et'}
-                </button>
-              </div>
-            </form>
+                <form onSubmit={handleApplyRuling} className="disputes-ruling-form">
+                  <div className="disputes-form-group">
+                    <label>Arbitraj Qərarı (Status)</label>
+                    <select
+                      className="disputes-form-control"
+                      value={rulingStatus}
+                      onChange={(e) => setRulingStatus(e.target.value)}
+                    >
+                      <option value="RESOLVED">Həll Edildi (Müştəri lehinə və ya qarşılıqlı razılıq)</option>
+                      <option value="CLOSED">Bağlandı (Agentlik lehinə / Şikayət əsassız)</option>
+                      <option value="WAITING_CUSTOMER">Müştəridən Əlavə Sübut Tələb Edilir</option>
+                      <option value="WAITING_VENDOR">Agentlikdən Əlavə Məlumat Tələb Edilir</option>
+                    </select>
+                  </div>
+
+                  <div className="disputes-form-group">
+                    <label>Təsdiq Edilən Platforma Qaytarılma Məbləği (AZN)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="disputes-form-control"
+                      placeholder="Məsələn: 45"
+                      value={approvedRefund}
+                      onChange={(e) => setApprovedRefund(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="disputes-form-group">
+                    <label>Arbitraj Qərarının Rəsmi Əsaslandırması</label>
+                    <textarea
+                      rows={3}
+                      required
+                      className="disputes-form-control"
+                      placeholder="Platforma qaydalarına və tərəflərin təqdim etdiyi sübutlara əsasən..."
+                      value={resolutionReason}
+                      onChange={(e) => setResolutionReason(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="disputes-form-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setSelectedTicket(null)}
+                      disabled={submittingRuling}
+                    >
+                      Ləğv et
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="danger"
+                      isLoading={submittingRuling}
+                    >
+                      Qərarı Təsdiq Et
+                    </Button>
+                  </div>
+                </form>
+              </>
+            ) : null}
           </div>
         </div>
       )}

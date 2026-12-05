@@ -1,0 +1,265 @@
+/* ==========================================================================
+   FOREIGN SEARCH TOOLBAR - SKY & OCEAN GLASSMORPHIC CAPSULE
+   ========================================================================== */
+
+.web-foreign-search-toolbar {
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 20px;
+  padding: 1.25rem 1.5rem;
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.5), 0 0 22px rgba(56, 189, 248, 0.1);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='light'] .web-foreign-search-toolbar {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(2, 132, 199, 0.35);
+  box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.12), 0 0 20px rgba(2, 132, 199, 0.08);
+}
+
+.web-foreign-search-grid {
+  display: grid;
+  grid-template-columns: 2fr 1.3fr 1.3fr 1.4fr 1.3fr;
+  gap: 1rem;
+  align-items: flex-end;
+}
+
+.web-foreign-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.web-foreign-field-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary, #94a3b8);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+[data-theme='light'] .web-foreign-field-label {
+  color: #475569;
+}
+
+.web-field-icon {
+  color: #38bdf8;
+}
+
+[data-theme='light'] .web-field-icon {
+  color: #0284c7;
+}
+
+.web-foreign-input-wrapper,
+.web-foreign-select-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.web-foreign-input,
+.web-foreign-select {
+  width: 100%;
+  height: 44px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 0 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #ffffff;
+  outline: none;
+  transition: all 0.2s ease;
+  font-family: inherit;
+}
+
+[data-theme='light'] .web-foreign-input,
+[data-theme='light'] .web-foreign-select {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+}
+
+.web-foreign-input:focus,
+.web-foreign-select:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+  background: rgba(15, 23, 42, 0.85);
+}
+
+[data-theme='light'] .web-foreign-input:focus,
+[data-theme='light'] .web-foreign-select:focus {
+  background: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+.web-foreign-input::placeholder {
+  color: rgba(148, 163, 184, 0.7);
+}
+
+[data-theme='light'] .web-foreign-input::placeholder {
+  color: #94a3b8;
+}
+
+.web-foreign-clear-btn {
+  position: absolute;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.web-foreign-clear-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #ef4444;
+}
+
+/* Tarix inputu üçün stil */
+.web-date-input::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
+  cursor: pointer;
+}
+
+[data-theme='light'] .web-date-input::-webkit-calendar-picker-indicator {
+  filter: none;
+}
+
+/* Select stil */
+.web-foreign-select {
+  cursor: pointer;
+  padding-right: 1.5rem;
+}
+
+.web-foreign-select option {
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 0.5rem;
+}
+
+[data-theme='light'] .web-foreign-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+/* ==========================================================================
+   TOOLBAR FOOTER & RESET
+   ========================================================================== */
+
+.web-foreign-toolbar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  animation: fadeIn 0.25s ease;
+}
+
+[data-theme='light'] .web-foreign-toolbar-footer {
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.web-foreign-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 0.3rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+[data-theme='light'] .web-foreign-active-badge {
+  color: #0284c7;
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.25);
+}
+
+.web-foreign-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 8px;
+  padding: 0.35rem 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.web-foreign-reset-btn:hover {
+  background: rgba(239, 68, 68, 0.2);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   RESPONSIVELİK
+   ========================================================================== */
+
+@media (max-width: 1024px) {
+  .web-foreign-search-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  
+  .web-search-field-main {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .web-foreign-search-toolbar {
+    padding: 1rem;
+    border-radius: 16px;
+  }
+
+  .web-foreign-search-grid {
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+  }
+
+  .web-search-field-main {
+    grid-column: span 1;
+  }
+
+  .web-foreign-toolbar-footer {
+    flex-direction: column;
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+
+  .web-foreign-reset-btn {
+    justify-content: center;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

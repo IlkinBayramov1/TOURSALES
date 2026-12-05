@@ -3,7 +3,67 @@ import app from './app.js';
 import env from './config/env.js';
 import prisma from './config/db.js';
 import { notificationsService } from './modules/notifications/notifications.service.js';
-import { startCronJobs } from './utils/cron-jobs.js';
+import * as cronJobs from './utils/cron-jobs.js';
+
+const PORT = env.PORT || 5000;
+const server = http.createServer(app);
+
+let isShuttingDown = false;
+
+// Graceful Shutdown Handler
+const gracefulShutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  console.log(`[SHUTDOWN] ${signal} siqnalı alındı. Graceful shutdown başladılır...`);
+
+  // Maximum 10 saniyə ərzində məcburi dayandırma
+  const forceExitTimer = setTimeout(() => {
+    console.error('[SHUTDOWN] Məcburi dayandırma (Timeout: 10s).');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
+  try {
+    cronJobs.stopCronJobs?.();
+    console.log('[SHUTDOWN] Cron işləri dayandırıldı.');
+  } catch (err) {
+    console.error('[SHUTDOWN ERROR] Cron işlərini dayandırarkən xəta:', err);
+  }
+
+  try {
+    if (notificationsService.io) {
+      await new Promise((resolve) => {
+        notificationsService.io.close(() => resolve());
+      });
+      console.log('[SHUTDOWN] Socket.IO serveri bağlandı.');
+    }
+  } catch (err) {
+    console.error('[SHUTDOWN ERROR] Socket.IO serverini bağlayarkən xəta:', err);
+  }
+
+  try {
+    if (server.listening) {
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+      });
+      console.log('[SHUTDOWN] HTTP serveri bağlandı.');
+    }
+  } catch (err) {
+    console.error('[SHUTDOWN ERROR] HTTP serverini bağlayarkən xəta:', err);
+  }
+
+  try {
+    await prisma.$disconnect();
+    console.log('[SHUTDOWN] Database bağlantısı təhlükəsiz bağlandı.');
+    clearTimeout(forceExitTimer);
+    process.exit(0);
+  } catch (err) {
+    console.error('[SHUTDOWN ERROR] Database bağlantısını bağlayarkən xəta:', err);
+    clearTimeout(forceExitTimer);
+    process.exit(1);
+  }
+};
 
 // Catch Uncaught Exceptions
 process.on('uncaughtException', (err) => {
@@ -11,19 +71,19 @@ process.on('uncaughtException', (err) => {
   process.exit(1);
 });
 
-// Catch Unhandled Rejections
+// Catch Unhandled Rejections safely without crashing on transient errors in development
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('[CRITICAL] Unhandled Rejection at:', promise, 'reason:', reason);
+  const details = reason instanceof Error
+    ? { message: reason.message, stack: reason.stack }
+    : { reason };
+  console.error('[CRITICAL] Unhandled Promise Rejection detected:', details, { promise });
 });
-
-const PORT = env.PORT || 5000;
-const server = http.createServer(app);
 
 // WebSocket (Socket.io) serverini başladırıq
 notificationsService.initialize(server);
 
 // Gündəlik Cron Job-ları işə salırıq
-startCronJobs();
+cronJobs.startCronJobs();
 
 // Verilənlər bazasını əvvəlcədən qoşuruq və serveri dinləməyə başlayırıq (Cold-start gecikməsini aradan qaldırır)
 const startServer = async () => {
@@ -43,28 +103,6 @@ const startServer = async () => {
 };
 
 startServer();
-
-// Graceful Shutdown Handler
-const gracefulShutdown = async (signal) => {
-  console.log(`[SHUTDOWN] ${signal} siqnalı alındı. Graceful shutdown başladılır...`);
-  server.close(async () => {
-    console.log('[SHUTDOWN] HTTP və WebSocket serverləri bağlandı.');
-    try {
-      await prisma.$disconnect();
-      console.log('[SHUTDOWN] Database bağlantısı təhlükəsiz bağlandı.');
-      process.exit(0);
-    } catch (err) {
-      console.error('[SHUTDOWN ERROR] Database bağlantısını bağlayarkən xəta:', err);
-      process.exit(1);
-    }
-  });
-
-  // Maximum 10 saniyə ərzində məcburi dayandırma
-  setTimeout(() => {
-    console.error('[SHUTDOWN] Məcburi dayandırma (Timeout: 10s).');
-    process.exit(1);
-  }, 10000);
-};
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));

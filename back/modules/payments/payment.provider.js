@@ -1,9 +1,43 @@
 import crypto from 'crypto';
+import env from '../../config/env.js';
 import ApiError from '../../core/api.error.js';
 
+const timingSafeHexEqual = (providedHex, expectedHex) => {
+  if (typeof providedHex !== 'string' || typeof expectedHex !== 'string') return false;
+  const cleanProvided = providedHex.trim().toLowerCase();
+  const cleanExpected = expectedHex.trim().toLowerCase();
+  if (cleanProvided.length !== cleanExpected.length) return false;
+  if (!/^[0-9a-f]+$/.test(cleanProvided)) return false;
+
+  const bufA = Buffer.from(cleanProvided, 'hex');
+  const bufB = Buffer.from(cleanExpected, 'hex');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+};
+
+const getLowercaseHeader = (headers = {}, headerNames = []) => {
+  const normalized = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    normalized[k.toLowerCase()] = v;
+  }
+  for (const name of headerNames) {
+    const val = normalized[name.toLowerCase()];
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return null;
+};
+
 export class PaymentProvider {
-  constructor(name) {
+  constructor(name, signatureHeaders = ['x-webhook-signature']) {
     this.name = name;
+    this.signatureHeaders = signatureHeaders;
+  }
+
+  getWebhookSecret() {
+    const providerSpecific = process.env[`${this.name}_WEBHOOK_SECRET`];
+    return (providerSpecific && providerSpecific.trim()) || (env.PAYMENT_WEBHOOK_SECRET && env.PAYMENT_WEBHOOK_SECRET.trim()) || '';
   }
 
   async createPayment(data) {
@@ -18,17 +52,76 @@ export class PaymentProvider {
     throw new Error('refund metodu tətbiq olunmalıdır');
   }
 
-  verifyWebhook(headers, payload) {
-    throw new Error('verifyWebhook metodu tətbiq olunmalıdır');
+  verifyHmacSignature(headers, payload, rawBody = null, options = {}) {
+    const secret = this.getWebhookSecret();
+    const signatureHeader = getLowercaseHeader(headers, this.signatureHeaders);
+    const isProduction = env.NODE_ENV === 'production';
+
+    if (!secret) {
+      if (isProduction) {
+        throw ApiError.internal(`${this.name} webhook gizli açarı konfiqurasiya edilməyib.`);
+      }
+      console.warn(`[PaymentProvider Warning] ${this.name} webhook secret not set; skipping HMAC verification in ${env.NODE_ENV} mode.`);
+      return true;
+    }
+
+    if (!signatureHeader) {
+      if (isProduction) {
+        throw ApiError.unauthorized(`${this.name} webhook imza başlığı əskikdir.`);
+      }
+      console.warn(`[PaymentProvider Warning] ${this.name} webhook signature header missing; bypassed in ${env.NODE_ENV} mode.`);
+      return true;
+    }
+
+    const bodyBuffer = Buffer.isBuffer(rawBody)
+      ? rawBody
+      : Buffer.from(typeof rawBody === 'string' ? rawBody : JSON.stringify(payload || {}), 'utf8');
+
+    // Stripe-style "t=timestamp,v1=hexDigest" support
+    if (options.stripeFormat && signatureHeader.includes('v1=')) {
+      const parts = signatureHeader.split(',').reduce((acc, part) => {
+        const [k, v] = part.split('=');
+        if (k && v) acc[k.trim()] = v.trim();
+        return acc;
+      }, {});
+
+      if (!parts.t || !parts.v1) {
+        throw ApiError.unauthorized(`${this.name} webhook imza formatı etibarsızdır.`);
+      }
+
+      const signedPayload = `${parts.t}.${bodyBuffer.toString('utf8')}`;
+      const expectedHex = crypto.createHmac('sha256', secret).update(signedPayload).digest('hex');
+
+      if (!timingSafeHexEqual(parts.v1, expectedHex)) {
+        throw ApiError.unauthorized(`${this.name} webhook HMAC imzası etibarsızdır.`);
+      }
+      return true;
+    }
+
+    const providedHex = signatureHeader.startsWith('sha256=')
+      ? signatureHeader.slice(7).trim()
+      : signatureHeader.trim();
+
+    const expectedHex = crypto.createHmac('sha256', secret).update(bodyBuffer).digest('hex');
+
+    if (!timingSafeHexEqual(providedHex, expectedHex)) {
+      throw ApiError.unauthorized(`${this.name} webhook HMAC imzası etibarsızdır.`);
+    }
+
+    return true;
+  }
+
+  verifyWebhook(headers, payload, rawBody = null) {
+    return this.verifyHmacSignature(headers, payload, rawBody);
   }
 }
 
 export class StripeAdapter extends PaymentProvider {
   constructor() {
-    super('STRIPE');
+    super('STRIPE', ['stripe-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, currency = 'AZN', returnUrl, cancelUrl }) {
+  async createPayment({ bookingId, amount, currency = 'AZN' }) {
     const providerTransactionId = `STRIPE_${bookingId}_${Date.now()}`;
     return {
       provider: this.name,
@@ -42,26 +135,21 @@ export class StripeAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `re_${Date.now()}` };
   }
 
-  verifyWebhook(headers, payload) {
-    // Stripe Signature Verification Logic
-    const signature = headers['stripe-signature'];
-    if (!signature && process.env.NODE_ENV === 'production') {
-      throw ApiError.unauthorized('Stripe webhook imza başlığı əskikdir.');
-    }
-    return true;
+  verifyWebhook(headers, payload, rawBody = null) {
+    return this.verifyHmacSignature(headers, payload, rawBody, { stripeFormat: true });
   }
 }
 
 export class BirBankAdapter extends PaymentProvider {
   constructor() {
-    super('BIRBANK');
+    super('BIRBANK', ['x-birbank-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, currency = 'AZN', returnUrl, installmentMonths = 1 }) {
+  async createPayment({ bookingId, amount, installmentMonths = 1 }) {
     const providerTransactionId = `BIRBANK_${bookingId}_${Date.now()}`;
     const installmentQuery = installmentMonths > 1 ? `&installments=${installmentMonths}` : '';
     return {
@@ -77,25 +165,17 @@ export class BirBankAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `bb_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    const hmacHeader = headers['x-birbank-signature'];
-    if (!hmacHeader && process.env.NODE_ENV === 'production') {
-      throw ApiError.unauthorized('BirBank webhook HMAC imzası etibarsızdır.');
-    }
-    return true;
   }
 }
 
 export class KapitalAdapter extends PaymentProvider {
   constructor() {
-    super('KAPITAL');
+    super('KAPITAL', ['x-kapital-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, installmentMonths = 1 }) {
+  async createPayment({ bookingId, installmentMonths = 1 }) {
     const providerTransactionId = `KAPITAL_${bookingId}_${Date.now()}`;
     const installmentQuery = installmentMonths > 1 ? `?installments=${installmentMonths}` : '';
     return {
@@ -111,21 +191,17 @@ export class KapitalAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `kb_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    return true;
   }
 }
 
 export class EManatAdapter extends PaymentProvider {
   constructor() {
-    super('EMANAT');
+    super('EMANAT', ['x-emanat-checksum', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount }) {
+  async createPayment({ bookingId }) {
     const providerTransactionId = `EMANAT_${bookingId}_${Date.now()}`;
     return {
       provider: this.name,
@@ -139,25 +215,17 @@ export class EManatAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `em_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    const checksum = headers['x-emanat-checksum'];
-    if (!checksum && process.env.NODE_ENV === 'production') {
-      throw ApiError.unauthorized('E-Manat checksum imzası əskikdir.');
-    }
-    return true;
   }
 }
 
 export class MilliONAdapter extends PaymentProvider {
   constructor() {
-    super('MILLION');
+    super('MILLION', ['x-million-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount }) {
+  async createPayment({ bookingId }) {
     const providerTransactionId = `MILLION_${bookingId}_${Date.now()}`;
     return {
       provider: this.name,
@@ -171,21 +239,17 @@ export class MilliONAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `ml_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    return true;
   }
 }
 
 export class TamKartAdapter extends PaymentProvider {
   constructor() {
-    super('TAMKART');
+    super('TAMKART', ['x-tamkart-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, currency = 'AZN', returnUrl, installmentMonths = 1 }) {
+  async createPayment({ bookingId, amount, installmentMonths = 1 }) {
     const providerTransactionId = `TAMKART_${bookingId}_${Date.now()}`;
     const installmentQuery = installmentMonths > 1 ? `&installments=${installmentMonths}` : '';
     return {
@@ -201,25 +265,17 @@ export class TamKartAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `tk_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    const signature = headers['x-tamkart-signature'];
-    if (!signature && process.env.NODE_ENV === 'production') {
-      throw ApiError.unauthorized('Tamkart imza başlığı əskikdir.');
-    }
-    return true;
   }
 }
 
 export class BolkartAdapter extends PaymentProvider {
   constructor() {
-    super('BOLKART');
+    super('BOLKART', ['x-bolkart-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, currency = 'AZN', returnUrl, installmentMonths = 1 }) {
+  async createPayment({ bookingId, amount, installmentMonths = 1 }) {
     const providerTransactionId = `BOLKART_${bookingId}_${Date.now()}`;
     const installmentQuery = installmentMonths > 1 ? `&installments=${installmentMonths}` : '';
     return {
@@ -235,21 +291,17 @@ export class BolkartAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `bk_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    return true;
   }
 }
 
 export class AlbaliAdapter extends PaymentProvider {
   constructor() {
-    super('ALBALI');
+    super('ALBALI', ['x-albali-signature', 'x-webhook-signature']);
   }
 
-  async createPayment({ bookingId, amount, currency = 'AZN', returnUrl, installmentMonths = 1 }) {
+  async createPayment({ bookingId, amount, installmentMonths = 1 }) {
     const providerTransactionId = `ALBALI_${bookingId}_${Date.now()}`;
     const installmentQuery = installmentMonths > 1 ? `&installments=${installmentMonths}` : '';
     return {
@@ -265,11 +317,7 @@ export class AlbaliAdapter extends PaymentProvider {
     return { status: 'PAID', providerTransactionId };
   }
 
-  async refund(providerTransactionId, amount) {
+  async refund() {
     return { success: true, refundId: `ab_ref_${Date.now()}` };
-  }
-
-  verifyWebhook(headers, payload) {
-    return true;
   }
 }

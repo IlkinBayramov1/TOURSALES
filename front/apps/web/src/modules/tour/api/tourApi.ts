@@ -13,6 +13,11 @@ export const tourApi = {
     return res.data;
   },
 
+  getTrendingDestinations: async () => {
+    const res = await axiosClient.get<{ success: boolean; data: any[] }>(API_ENDPOINTS.TOURS.TRENDING_DESTINATIONS);
+    return res.data?.data || [];
+  },
+
   getTourById: async (id: string) => {
     const res = await axiosClient.get<{ success: boolean; data: Tour }>(API_ENDPOINTS.TOURS.DETAIL(id));
     return res.data?.data;
@@ -37,6 +42,25 @@ export const tourApi = {
 
   releaseSeat: async (id: string, seatNumbers: number[]) => {
     const res = await axiosClient.post(API_ENDPOINTS.TOURS.RELEASE_SEAT(id), { seatNumbers });
+    return res.data;
+  },
+
+  extendSeatLock: async (id: string, seatNumbers: number[], extensionSeconds: number = 600) => {
+    const res = await axiosClient.post(API_ENDPOINTS.TOURS.EXTEND_SEAT(id), { seatNumbers, extensionSeconds });
+    return res.data;
+  },
+
+  joinWaitingList: async (id: string) => {
+    const res = await axiosClient.post<{ success: boolean; data: any; msg?: string }>(
+      API_ENDPOINTS.TOURS.WAITING_LIST(id)
+    );
+    return res.data;
+  },
+
+  leaveWaitingList: async (id: string) => {
+    const res = await axiosClient.delete<{ success: boolean; data: any; msg?: string }>(
+      API_ENDPOINTS.TOURS.WAITING_LIST(id)
+    );
     return res.data;
   },
 

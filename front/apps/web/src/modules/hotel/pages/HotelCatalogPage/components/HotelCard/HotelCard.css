@@ -1,0 +1,206 @@
+/* ==========================================================================
+   HOTEL CARD (SIMPLE & MINIMALIST - NO ICONS)
+   ========================================================================== */
+
+.web-hotel-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.web-hotel-card:hover {
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+/* Media & Image */
+.web-hotel-card-media {
+  position: relative;
+  width: 100%;
+  height: 200px;
+  background-color: #f1f5f9;
+  overflow: hidden;
+}
+
+.web-hotel-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.web-hotel-card:hover .web-hotel-card-img {
+  transform: scale(1.03);
+}
+
+.web-hotel-card-badges {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.web-hotel-card-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.web-hotel-badge-star {
+  background-color: #0f172a;
+  color: #ffffff;
+}
+
+.web-hotel-badge-cat {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+/* Card Body */
+.web-hotel-card-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.web-hotel-card-location {
+  font-size: 0.82rem;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+.web-hotel-card-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 10px 0;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Amenities Tags */
+.web-hotel-card-amenities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.web-hotel-amenity-tag {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 0.74rem;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+/* Perks Row */
+.web-hotel-card-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.web-hotel-perk-text {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #047857;
+  background-color: #ecfdf5;
+  border: 1px solid #d1fae5;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+/* Footer & Price */
+.web-hotel-card-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.web-hotel-card-price-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.web-hotel-card-price-label {
+  font-size: 0.72rem;
+  color: #64748b;
+  text-transform: uppercase;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.web-hotel-card-price-val {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1;
+}
+
+.web-hotel-price-unit {
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: #64748b;
+}
+
+/* Action Button */
+.web-hotel-card-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #2563eb;
+  color: #ffffff;
+  padding: 9px 18px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.web-hotel-card-action-btn:hover {
+  background-color: #1d4ed8;
+}
+
+@media (max-width: 640px) {
+  .web-hotel-card-media {
+    height: 175px;
+  }
+
+  .web-hotel-card-body {
+    padding: 14px;
+  }
+
+  .web-hotel-card-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .web-hotel-card-action-btn {
+    width: 100%;
+  }
+}

@@ -6,43 +6,18 @@
 
 .team-kpi-card {
   background: #ffffff;
-  border-radius: 20px;
+  border-radius: 12px;
   border: 1px solid #e2e8f0;
-  padding: 24px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03);
+  gap: 8px;
   position: relative;
-  overflow: hidden;
-  transition: all 0.2s ease;
-}
-
-.team-kpi-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-}
-
-.team-kpi-card.total::before {
-  background: #2563eb;
-}
-.team-kpi-card.manager::before {
-  background: #0ea5e9;
-}
-.team-kpi-card.accountant::before {
-  background: #f59e0b;
-}
-.team-kpi-card.guide::before {
-  background: #10b981;
+  transition: border-color 0.15s ease;
 }
 
 .team-kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.06);
+  border-color: #cbd5e1;
 }
 
 .team-kpi-header {
@@ -52,42 +27,42 @@
 }
 
 .team-kpi-title {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
   color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .team-kpi-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .team-kpi-icon.total {
-  background: rgba(37, 99, 235, 0.1);
-  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
-.team-kpi-icon.manager {
-  background: rgba(14, 165, 233, 0.1);
-  color: #0ea5e9;
-}
-.team-kpi-icon.accountant {
-  background: rgba(245, 158, 11, 0.1);
-  color: #d97706;
-}
+
+.team-kpi-icon.manager,
+.team-kpi-icon.accountant,
 .team-kpi-icon.guide {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #475569;
 }
 
 .team-kpi-val {
-  font-size: 28px;
-  font-weight: 800;
+  font-size: 24px;
+  font-weight: 700;
   color: #0f172a;
   letter-spacing: -0.02em;
 }

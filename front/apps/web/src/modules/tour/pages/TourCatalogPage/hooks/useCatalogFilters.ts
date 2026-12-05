@@ -8,8 +8,11 @@ export const useCatalogFilters = () => {
     search: searchParams.get('search') || searchParams.get('q') || undefined,
     type: (searchParams.get('type') as TourType) || undefined,
     category: searchParams.get('category') || undefined,
+    transportType: searchParams.get('transportType') || undefined,
     companyId: searchParams.get('companyId') || undefined,
     region: searchParams.get('region') || undefined,
+    startDate: searchParams.get('date') || searchParams.get('startDate') || undefined,
+    rating: searchParams.get('rating') ? Number(searchParams.get('rating')) : undefined,
     minPrice: searchParams.get('minPrice') ? Number(searchParams.get('minPrice')) : undefined,
     maxPrice: searchParams.get('maxPrice') ? Number(searchParams.get('maxPrice')) : undefined,
     sortBy: (searchParams.get('sortBy') as any) || undefined,
@@ -20,10 +23,15 @@ export const useCatalogFilters = () => {
   const updateFilters = (newFilters: TourFilterParams) => {
     const params = new URLSearchParams();
     if (newFilters.search) params.set('search', newFilters.search);
-    if (newFilters.type) params.set('type', newFilters.type);
-    if (newFilters.category) params.set('category', newFilters.category);
+    if (newFilters.type) {
+      params.set('type', newFilters.type);
+      if (newFilters.category) params.set('category', newFilters.category);
+    }
+    if (newFilters.transportType) params.set('transportType', newFilters.transportType);
     if (newFilters.companyId) params.set('companyId', newFilters.companyId);
     if (newFilters.region) params.set('region', newFilters.region);
+    if (newFilters.startDate) params.set('date', newFilters.startDate);
+    if (newFilters.rating) params.set('rating', String(newFilters.rating));
     if (newFilters.minPrice !== undefined && newFilters.minPrice !== null) {
       params.set('minPrice', newFilters.minPrice.toString());
     }

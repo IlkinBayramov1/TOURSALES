@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { 
-  Calendar, 
-  Clock, 
-  User, 
-  ArrowLeft, 
-  Share2, 
-  Check, 
-  BookOpen 
+import {
+  Calendar,
+  Clock,
+  User,
+  ArrowLeft,
+  Share2,
+  Check,
 } from 'lucide-react';
 import { Spinner, Badge, Button } from '@toursales/ui';
 import { cmsApi, BlogPost } from '../../api/cmsApi';
+import { sanitizeCmsHtml } from '../../utils/sanitizeHtml';
 import './BlogDetailPage.css';
 
 export const BlogDetailPage: React.FC = () => {
@@ -47,9 +47,13 @@ export const BlogDetailPage: React.FC = () => {
         // Cancelled
       }
     } else {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch {
+        // Clipboard unavailable
+      }
     }
   };
 
@@ -73,12 +77,18 @@ export const BlogDetailPage: React.FC = () => {
     );
   }
 
+  const postTags = Array.isArray(post.tags) ? post.tags : [];
+  const safeContent = sanitizeCmsHtml(post.content);
+  const coverImage =
+    post.coverImage ||
+    'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+
   return (
     <article className="web-blog-detail-page">
       <div className="web-blog-detail-container">
         <div className="web-blog-detail-nav">
           <Link to="/blog" className="web-back-to-blogs">
-            <ArrowLeft size={16} />
+            <ArrowLeft size={16} strokeWidth={1.75} />
             <span>Bütün Məqalələrə Qayıt</span>
           </Link>
 
@@ -88,14 +98,14 @@ export const BlogDetailPage: React.FC = () => {
             onClick={handleShare}
             className="web-share-article-btn"
           >
-            {copied ? <Check size={16} /> : <Share2 size={16} />}
+            {copied ? <Check size={16} strokeWidth={1.75} /> : <Share2 size={16} strokeWidth={1.75} />}
             <span>{copied ? 'Link Kopyalandı' : 'Paylaş'}</span>
           </Button>
         </div>
 
         <header className="web-blog-article-header">
           <div className="web-blog-tags">
-            {post.tags.map((tag, i) => (
+            {postTags.map((tag, i) => (
               <Badge key={i} variant="primary" pill>
                 #{tag}
               </Badge>
@@ -106,35 +116,37 @@ export const BlogDetailPage: React.FC = () => {
 
           <div className="web-blog-author-meta">
             <div className="web-author-info">
-              <User size={16} />
-              <span>{post.author}</span>
+              <User size={16} strokeWidth={1.75} />
+              <span>{post.author || 'TOURSALES Redaksiyası'}</span>
             </div>
             <span>•</span>
             <div className="web-post-date">
-              <Calendar size={16} />
+              <Calendar size={16} strokeWidth={1.75} />
               <span>
-                {new Date(post.createdAt).toLocaleDateString('az-AZ', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
+                {post.createdAt
+                  ? new Date(post.createdAt).toLocaleDateString('az-AZ', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })
+                  : ''}
               </span>
             </div>
             <span>•</span>
             <div className="web-post-time">
-              <Clock size={16} />
-              <span>{post.readTimeMinutes} dəqiqəlik mütaliə</span>
+              <Clock size={16} strokeWidth={1.75} />
+              <span>{post.readTimeMinutes || 4} dəqiqəlik mütaliə</span>
             </div>
           </div>
         </header>
 
         <div className="web-blog-cover-banner">
-          <img src={post.coverImage} alt={post.title} />
+          <img src={coverImage} alt={post.title} />
         </div>
 
         <div
           className="web-blog-content-body"
-          dangerouslySetInnerHTML={{ __html: post.content }}
+          dangerouslySetInnerHTML={{ __html: safeContent }}
         />
 
         <div className="web-blog-footer-box">

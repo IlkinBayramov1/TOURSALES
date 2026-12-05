@@ -194,7 +194,7 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
         <div className="qr-video-wrapper">
           {cameraError ? (
             <div style={{ color: '#9ca3af', textAlign: 'center', padding: '1rem', fontSize: '0.875rem' }}>
-              <p>📷 Kamera aktiv deyil və ya icazə verilməyib.</p>
+              <p>Kamera aktiv deyil və ya icazə verilməyib.</p>
               <p style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>Bilet nömrəsini aşağıdakı xanaya daxil edə bilərsiniz.</p>
             </div>
           ) : (
@@ -203,6 +203,11 @@ export const CameraQrScannerModal: React.FC<CameraQrScannerModalProps> = ({
               <div className="qr-target-box">
                 <div className="qr-scan-line" />
               </div>
+              {typeof window !== 'undefined' && !('BarcodeDetector' in window) && (
+                <div style={{ position: 'absolute', bottom: 8, left: 8, right: 8, background: 'rgba(15, 23, 42, 0.85)', color: '#f8fafc', fontSize: '0.75rem', padding: '6px 10px', borderRadius: 6, textAlign: 'center' }}>
+                  Bu brauzer avtomatik QR oxumanı dəstəkləmir (iOS/Firefox). Bilet kodunu aşağıdakı xanaya əl ilə daxil edin.
+                </div>
+              )}
             </>
           )}
         </div>

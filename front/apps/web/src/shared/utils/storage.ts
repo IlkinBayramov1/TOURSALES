@@ -34,6 +34,15 @@ export const storage = {
     localStorage.removeItem('toursales_user');
   },
 
+  getGuestId: (): string => {
+    let gid = localStorage.getItem('toursales_guest_id');
+    if (!gid) {
+      gid = 'guest_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
+      localStorage.setItem('toursales_guest_id', gid);
+    }
+    return gid;
+  },
+
   clearAll: (): void => {
     localStorage.removeItem('toursales_access_token');
     localStorage.removeItem('toursales_refresh_token');

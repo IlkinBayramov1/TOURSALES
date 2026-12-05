@@ -390,7 +390,7 @@ echo json_encode(["received" => true]);
             className={`code-lang-btn ${lang === 'curl' ? 'active' : ''}`}
             onClick={() => setLang('curl')}
           >
-            {section === 'API' ? 'cURL' : 'Node.js'}
+            cURL
           </button>
           <button
             type="button"

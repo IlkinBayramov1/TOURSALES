@@ -30,7 +30,27 @@ import { BusConfigurator, BusType } from '../BusConfigurator/BusConfigurator';
 import { ItineraryBuilder } from '../ItineraryBuilder/ItineraryBuilder';
 import { CreateTourPayload } from '../../api/tourManageApi';
 import { uploadApi } from '@/shared/api/uploadApi';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './TourFormWizard.css';
+
+const getFutureDateString = (daysFromNow: number): string => {
+  const date = new Date();
+  date.setDate(date.getDate() + daysFromNow);
+  return date.toISOString().split('T')[0];
+};
+
+const KARABAKH_REGIONS = [
+  'shusha',
+  'lachin',
+  'khankendi',
+  'aghdam',
+  'kalbajar',
+  'fuzuli',
+  'jabrayil',
+  'zangilan',
+  'khojaly',
+  'sugovushan',
+];
 
 export interface RegionOption {
   value: string;
@@ -173,13 +193,16 @@ interface TourFormWizardProps {
   initialData?: Partial<CreateTourPayload>;
   onSubmit: (data: CreateTourPayload) => Promise<void>;
   isLoading?: boolean;
+  isEditMode?: boolean;
 }
 
 export const TourFormWizard: React.FC<TourFormWizardProps> = ({
   initialData,
   onSubmit,
   isLoading = false,
+  isEditMode = false,
 }) => {
+  const toast = useVendorToast();
   const [step, setStep] = useState<number>(1);
 
   // Form State
@@ -194,8 +217,8 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
     initialData?.destinationCountry || (initialData?.type === 'FOREIGN' ? 'Türkiyə, İstanbul' : '')
   );
   const [basePrice, setBasePrice] = useState(initialData?.basePrice?.toString() || '65');
-  const [startDate, setStartDate] = useState(initialData?.startDate?.split('T')[0] || '2026-04-10');
-  const [endDate, setEndDate] = useState(initialData?.endDate?.split('T')[0] || '2026-04-11');
+  const [startDate, setStartDate] = useState(initialData?.startDate?.split('T')[0] || getFutureDateString(1));
+  const [endDate, setEndDate] = useState(initialData?.endDate?.split('T')[0] || getFutureDateString(2));
   const [meetingPoint, setMeetingPoint] = useState(
     initialData?.meetingPoint || (initialData?.type === 'FOREIGN' ? 'Heydər Əliyev Beynəlxalq Hava Limanı (GYD), Terminal 1' : 'Gənclik m/s, Caspian Shopping qarşısı')
   );
@@ -207,7 +230,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
   // Foreign Tour Specifics
   const [hotelName, setHotelName] = useState(initialData?.hotelName || '');
   const [hotelCategory, setHotelCategory] = useState(initialData?.hotelCategory || '4*');
-  const [mealPlan, setMealPlan] = useState('Səhər yeməyi (BB)');
+  const [mealPlan, setMealPlan] = useState(initialData?.mealPlan || 'Səhər yeməyi (BB)');
   const [flightIncluded, setFlightIncluded] = useState<boolean>(
     initialData?.flightIncluded ?? (initialData?.hasFlight ?? true)
   );
@@ -272,6 +295,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
       if (initialData.capacity !== undefined) setCapacity(initialData.capacity);
       if (initialData.hotelName !== undefined) setHotelName(initialData.hotelName);
       if (initialData.hotelCategory !== undefined) setHotelCategory(initialData.hotelCategory);
+      if (initialData.mealPlan !== undefined) setMealPlan(initialData.mealPlan);
       if (initialData.flightIncluded !== undefined) setFlightIncluded(initialData.flightIncluded);
       if (initialData.passportVisaRequired !== undefined) setPassportVisaRequired(initialData.passportVisaRequired);
       if (initialData.itinerary && initialData.itinerary.length > 0) setItinerary(initialData.itinerary);
@@ -407,39 +431,48 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
     { num: 4, label: 'Təminatlar & Şəkillər' },
   ];
 
+  const validateStep1 = (): boolean => {
+    if (!title || !title.trim()) {
+      toast.error('Zəhmət olmasa turun başlığını daxil edin.');
+      return false;
+    }
+    if (!basePrice || parseFloat(basePrice) <= 0) {
+      toast.error('Zəhmət olmasa turun qiymətini daxil edin.');
+      return false;
+    }
+    if (!startDate || !endDate) {
+      toast.error('Zəhmət olmasa turun başlama və bitmə tarixini seçin.');
+      return false;
+    }
+    if (new Date(endDate) < new Date(startDate)) {
+      toast.error('Bitmə tarixi başlama tarixindən əvvəl ola bilməz.');
+      return false;
+    }
+    return true;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (step === 1) {
-      if (!title || !title.trim()) {
-        alert('Zəhmət olmasa turun başlığını daxil edin.');
-        return;
-      }
-      if (!basePrice || parseFloat(basePrice) <= 0) {
-        alert('Zəhmət olmasa turun qiymətini daxil edin.');
-        return;
-      }
-      if (!startDate) {
-        alert('Zəhmət olmasa turun başlama tarixini seçin.');
-        return;
-      }
+    if (step === 1 && !validateStep1()) {
+      return;
     }
     // Yalnız 4-cü mərhələdə form submit oluna bilər
     if (step < 4) {
       setStep((s) => s + 1);
       return;
     }
-    if (!title || !title.trim()) {
-      alert('Zəhmət olmasa 1-ci mərhələdə turun başlığını daxil edin.');
+    if (!validateStep1()) {
       setStep(1);
       return;
     }
     if (!imageUrl) {
-      alert('Zəhmət olmasa 4-cü mərhələdə turun əsas şəklini kompüterinizdən yükləyin və ya URL daxil edin.');
+      toast.error('Zəhmət olmasa 4-cü mərhələdə turun əsas şəklini kompüterinizdən yükləyin və ya URL daxil edin.');
       setStep(4);
       return;
     }
 
     const isForeign = type === 'FOREIGN';
+    const normalizedRegion = region.toLowerCase();
     const payload: CreateTourPayload = {
       title,
       description,
@@ -455,6 +488,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
       busType: isForeign ? undefined : busType,
       hotelName: isForeign ? (hotelName || destinationCountry || 'Standart Otel') : undefined,
       hotelCategory: isForeign ? hotelCategory : undefined,
+      mealPlan: isForeign ? mealPlan : undefined,
       flightIncluded: isForeign ? flightIncluded : false,
       passportVisaRequired: isForeign ? passportVisaRequired : false,
       hasFlight: isForeign ? flightIncluded : false,
@@ -462,7 +496,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
       inclusions: inclusionsText.split('\n').filter((s) => s.trim().length > 0),
       exclusions: exclusionsText.split('\n').filter((s) => s.trim().length > 0),
       itinerary,
-      isKarabakh: !isForeign && (region.toLowerCase().includes('shusha') || region.toLowerCase().includes('lachin') || region.toLowerCase().includes('khankendi')),
+      isKarabakh: !isForeign && KARABAKH_REGIONS.some((k) => normalizedRegion.includes(k)),
       allowInstallments,
       maxInstallmentMonths: allowInstallments ? maxInstallmentMonths : undefined,
       allowDeposit,
@@ -527,7 +561,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
                   <div className="vendor-category-text">
                     <div className="vendor-category-header-row">
                       <span className="vendor-category-title">Daxili Tur</span>
-                      <span className="vendor-category-flag">🇦🇿</span>
+                      <span className="vendor-category-flag">AZ</span>
                     </div>
                     <p className="vendor-category-desc">Azərbaycan və Qarabağ bölgələrinə avtobus və mikroavtobus səfərləri</p>
                   </div>
@@ -546,7 +580,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
                   <div className="vendor-category-text">
                     <div className="vendor-category-header-row">
                       <span className="vendor-category-title">Xarici Tur</span>
-                      <span className="vendor-category-flag">✈️</span>
+                      <span className="vendor-category-flag">INTL</span>
                     </div>
                     <p className="vendor-category-desc">Beynəlxalq ölkələrə, otel qonaqlamalı və aviabiletli paket turlar</p>
                   </div>
@@ -826,12 +860,12 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
                 value={hotelCategory}
                 onChange={(e) => setHotelCategory(e.target.value)}
               >
-                <option value="5*">⭐⭐⭐⭐⭐ 5 Ulduz (Lüks / 5*)</option>
-                <option value="4*">⭐⭐⭐⭐ 4 Ulduz (Komfort / 4*)</option>
-                <option value="3*">⭐⭐⭐ 3 Ulduz (Standart / 3*)</option>
-                <option value="Resort">🏖️ Resort / Çimərlik Oteli</option>
-                <option value="Boutique">🏰 Butik / Tarixi Otel</option>
-                <option value="Apart">🏢 Apart-Otel</option>
+                <option value="5*">5 Ulduz (Lüks / 5*)</option>
+                <option value="4*">4 Ulduz (Komfort / 4*)</option>
+                <option value="3*">3 Ulduz (Standart / 3*)</option>
+                <option value="Resort">Resort / Çimərlik Oteli</option>
+                <option value="Boutique">Butik / Tarixi Otel</option>
+                <option value="Apart">Apart-Otel</option>
               </select>
             </div>
 
@@ -842,12 +876,12 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
                 value={mealPlan}
                 onChange={(e) => setMealPlan(e.target.value)}
               >
-                <option value="Səhər yeməyi (BB)">🍳 Səhər yeməyi (BB - Bed & Breakfast)</option>
-                <option value="Yarım pansion (HB)">🍽️ Yarım pansion (HB - Səhər və Şam yeməyi)</option>
-                <option value="Tam pansion (FB)">🍲 Tam pansion (FB - 3 dəfə yemək)</option>
-                <option value="Hər şey daxil (All Inclusive)">🍹 Hər şey daxil (All Inclusive)</option>
-                <option value="Ultra All Inclusive (UAI)">👑 Ultra All Inclusive (UAI - 24 saat)</option>
-                <option value="Yeməksiz (RO)">❌ Yeməksiz (RO - Yalnız otaq)</option>
+                <option value="Səhər yeməyi (BB)">Səhər yeməyi (BB - Bed & Breakfast)</option>
+                <option value="Yarım pansion (HB)">Yarım pansion (HB - Səhər və Şam yeməyi)</option>
+                <option value="Tam pansion (FB)">Tam pansion (FB - 3 dəfə yemək)</option>
+                <option value="Hər şey daxil (All Inclusive)">Hər şey daxil (All Inclusive)</option>
+                <option value="Ultra All Inclusive (UAI)">Ultra All Inclusive (UAI - 24 saat)</option>
+                <option value="Yeməksiz (RO)">Yeməksiz (RO - Yalnız otaq)</option>
               </select>
             </div>
 
@@ -1130,6 +1164,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (step === 1 && !validateStep1()) return;
                 setStep((s) => Math.min(4, s + 1));
               }}
             >
@@ -1144,7 +1179,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
               isLoading={isLoading}
             >
               <Save size={16} />
-              <span>Turu Dərc Et və Satışa Burax</span>
+              <span>{isEditMode ? 'Dəyişiklikləri Yadda Saxla' : 'Turu Dərc Et və Satışa Burax'}</span>
             </Button>
           )}
         </div>

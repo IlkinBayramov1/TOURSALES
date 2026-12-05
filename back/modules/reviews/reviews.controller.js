@@ -15,7 +15,8 @@ class ReviewsController {
   });
 
   getTourReviews = asyncHandler(async (req, res) => {
-    const { tourId } = req.params;
+    const tourId = req.params.tourId || req.params.id;
+    if (!tourId) throw ApiError.badRequest('Tur ID daxil edilməlidir.');
     const result = await reviewsService.getTourReviews(tourId);
     return res.json({
       status: 'success',
@@ -32,6 +33,15 @@ class ReviewsController {
     return res.json({
       status: 'success',
       msg: 'Şirkətinizin müştəri məmnuniyyəti indeksi gətirildi.',
+      data: result
+    });
+  });
+
+  deleteReview = asyncHandler(async (req, res) => {
+    const result = await reviewsService.deleteReview(req.params.id);
+    return res.json({
+      status: 'success',
+      msg: 'Rəy uğurla silindi.',
       data: result
     });
   });

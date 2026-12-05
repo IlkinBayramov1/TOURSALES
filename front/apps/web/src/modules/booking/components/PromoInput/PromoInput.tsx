@@ -1,20 +1,30 @@
-import React, { useState } from 'react';
-import { Tag, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Tag, Check, X, AlertCircle } from 'lucide-react';
 import { Button } from '@toursales/ui';
+import { useCurrency } from '@/shared/context/CurrencyContext';
 import './PromoInput.css';
 
 interface PromoInputProps {
   onApplyPromo: (code: string) => void;
+  onRemovePromo?: () => void;
   appliedPromo?: string;
   discountAmount?: number;
+  promoError?: string | null;
 }
 
 export const PromoInput: React.FC<PromoInputProps> = ({
   onApplyPromo,
+  onRemovePromo,
   appliedPromo,
   discountAmount,
+  promoError,
 }) => {
+  const { formatPrice } = useCurrency();
   const [code, setCode] = useState(appliedPromo || '');
+
+  useEffect(() => {
+    setCode(appliedPromo || '');
+  }, [appliedPromo]);
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,13 +51,32 @@ export const PromoInput: React.FC<PromoInputProps> = ({
         </Button>
       </form>
 
-      {appliedPromo && (
-        <div className="web-promo-applied">
-          <Check size={14} />
-          <span>
-            <strong>{appliedPromo}</strong> promo kodu tətbiq edildi
-            {discountAmount ? ` (-${discountAmount} AZN)` : ''}
+      {promoError && (
+        <div className="web-promo-error" style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dc2626', fontSize: '0.82rem', marginTop: 6 }}>
+          <AlertCircle size={14} />
+          <span>{promoError}</span>
+        </div>
+      )}
+
+      {appliedPromo && !promoError && (
+        <div className="web-promo-applied" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Check size={14} />
+            <span>
+              <strong>{appliedPromo}</strong> promo kodu tətbiq edildi
+              {discountAmount ? ` (-${formatPrice(discountAmount)})` : ''}
+            </span>
           </span>
+          {onRemovePromo && (
+            <button
+              type="button"
+              onClick={onRemovePromo}
+              aria-label="Promo kodu sil"
+              style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
       )}
     </div>

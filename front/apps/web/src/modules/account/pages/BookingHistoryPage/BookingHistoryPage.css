@@ -1,39 +1,45 @@
-.web-account-layout-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2.5rem 1.5rem;
+/* Booking Kind Switcher */
+.web-booking-kind-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.web-account-grid {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 2.5rem;
-  align-items: start;
+.web-booking-kind-btn {
+  padding: 8px 16px;
+  border-radius: var(--radius-full, 9999px);
+  border: 1px solid var(--border-subtle, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-secondary, #475569);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
 }
 
-@media (max-width: 1024px) {
-  .web-account-grid {
-    grid-template-columns: 1fr;
-    gap: 1.5rem;
-  }
+.web-booking-kind-btn:hover {
+  border-color: var(--brand-primary, #1d4ed8);
+  color: var(--brand-primary, #1d4ed8);
 }
 
-.web-account-page-header {
-  margin-bottom: 2rem;
+.web-booking-kind-btn.active {
+  background: var(--navy-900, #0f172a);
+  color: #ffffff;
+  border-color: var(--navy-900, #0f172a);
 }
 
-.web-account-page-header h1 {
-  font-size: 1.875rem;
-  font-weight: 800;
-  color: var(--text-primary, #0f172a);
-  margin: 0 0 0.5rem 0;
-  letter-spacing: -0.025em;
+.web-hotel-inline-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 6px;
+  color: var(--brand-primary, #1d4ed8);
 }
 
-.web-account-page-header p {
-  color: var(--text-secondary, #64748b);
-  font-size: 0.9375rem;
-  margin: 0;
+.web-booking-remaining-note {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--accent-gold-600, #d97706);
+  font-weight: 600;
 }
 
 /* Controls row: Search + Tab Pills */

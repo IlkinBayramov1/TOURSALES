@@ -57,30 +57,21 @@ export const VendorHotelListPage: React.FC = () => {
   // Lodging KPIs Calculations
   const kpis = useMemo(() => {
     const totalHotelsCount = hotels.length;
-    // Estimate or sum total rooms count across hotels
-    const totalRoomsCount = hotels.reduce((sum, h) => {
-      const roomTypes = h.roomTypesCount || (h.rooms ? h.rooms.length : 2);
-      return sum + roomTypes * 10;
+    const totalRoomTypesCount = hotels.reduce((sum, h) => {
+      const roomTypes = h.rooms ? h.rooms.length : (h.roomTypesCount || 0);
+      return sum + roomTypes;
     }, 0);
 
     const activeBookingsCount = bookings.length;
     const totalRevenue = bookings.reduce((sum, b) => sum + (Number(b.totalAmount) || 0), 0);
     const paidRevenue = bookings.reduce((sum, b) => sum + (Number(b.paidAmount) || 0), 0);
+    const totalNights = bookings.reduce((acc, b) => acc + (b.nightsCount || 1), 0);
 
-    // Occupancy estimation (average 68% for active inventory or calculated from bookings)
-    const occupancyRate = totalRoomsCount > 0
-      ? Math.min(94, Math.max(45, Math.round(((activeBookingsCount * 3) / (totalRoomsCount || 1)) * 100) + 40))
-      : 0;
-
-    // Average Daily Rate (ADR)
-    const adr = totalHotelsCount > 0
-      ? Math.round((bookings.length > 0 ? (totalRevenue / (bookings.reduce((acc, b) => acc + (b.nightsCount || 1), 0) || 1)) : 165))
-      : 0;
+    const adr = totalNights > 0 ? Math.round(totalRevenue / totalNights) : 0;
 
     return {
       totalHotelsCount,
-      totalRoomsCount,
-      occupancyRate,
+      totalRoomTypesCount,
       adr,
       activeBookingsCount,
       totalRevenue,
@@ -146,53 +137,53 @@ export const VendorHotelListPage: React.FC = () => {
       {/* 2. Executive Hospitality KPI Analytics Bar */}
       <div className="vendor-hotel-kpi-grid">
         <div className="vendor-hotel-kpi-card">
-          <div className="vendor-hotel-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
-            <Building size={22} />
-          </div>
-          <div className="vendor-hotel-kpi-info">
-            <div className="vendor-hotel-kpi-value">{kpis.totalHotelsCount} Otel</div>
+          <div className="vendor-hotel-kpi-top">
             <div className="vendor-hotel-kpi-label">Aktiv Qonaqlama Obyekti</div>
+            <div className="vendor-hotel-kpi-icon">
+              <Building size={15} strokeWidth={1.75} />
+            </div>
           </div>
-          <div className="vendor-hotel-kpi-badge" style={{ background: '#dbeafe', color: '#1e40af' }}>
-            {kpis.totalRoomsCount} Otaq Fondu
-          </div>
-        </div>
-
-        <div className="vendor-hotel-kpi-card">
-          <div className="vendor-hotel-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
-            <TrendingUp size={22} />
-          </div>
-          <div className="vendor-hotel-kpi-info">
-            <div className="vendor-hotel-kpi-value">{kpis.occupancyRate}%</div>
-            <div className="vendor-hotel-kpi-label">30 Günlük Doluluq (Occupancy)</div>
-          </div>
-          <div className="vendor-hotel-kpi-badge" style={{ background: '#dcfce7', color: '#15803d' }}>
-            +14% Tələbat
+          <div className="vendor-hotel-kpi-value">{kpis.totalHotelsCount} Otel</div>
+          <div className="vendor-hotel-kpi-badge">
+            {kpis.totalRoomTypesCount} Otaq Növü
           </div>
         </div>
 
         <div className="vendor-hotel-kpi-card">
-          <div className="vendor-hotel-kpi-icon" style={{ background: '#faf5ff', color: '#9333ea' }}>
-            <Sparkles size={22} />
+          <div className="vendor-hotel-kpi-top">
+            <div className="vendor-hotel-kpi-label">Otel Rezervasiyaları</div>
+            <div className="vendor-hotel-kpi-icon">
+              <TrendingUp size={15} strokeWidth={1.75} />
+            </div>
           </div>
-          <div className="vendor-hotel-kpi-info">
-            <div className="vendor-hotel-kpi-value">{kpis.adr} ₼</div>
+          <div className="vendor-hotel-kpi-value">{kpis.activeBookingsCount}</div>
+          <div className="vendor-hotel-kpi-badge">
+            Aktiv Sifarişlər
+          </div>
+        </div>
+
+        <div className="vendor-hotel-kpi-card">
+          <div className="vendor-hotel-kpi-top">
             <div className="vendor-hotel-kpi-label">Orta Günlük Qiymət (ADR)</div>
+            <div className="vendor-hotel-kpi-icon">
+              <BedDouble size={15} strokeWidth={1.75} />
+            </div>
           </div>
-          <div className="vendor-hotel-kpi-badge" style={{ background: '#f3e8ff', color: '#7e22ce' }}>
-            Smart Yield Aktiv
+          <div className="vendor-hotel-kpi-value">{kpis.adr > 0 ? `${kpis.adr} ₼` : '—'}</div>
+          <div className="vendor-hotel-kpi-badge">
+            Faktiki Göstərici
           </div>
         </div>
 
         <div className="vendor-hotel-kpi-card">
-          <div className="vendor-hotel-kpi-icon" style={{ background: '#fffbeb', color: '#d97706' }}>
-            <DollarSign size={22} />
-          </div>
-          <div className="vendor-hotel-kpi-info">
-            <div className="vendor-hotel-kpi-value">{kpis.totalRevenue.toLocaleString()} ₼</div>
+          <div className="vendor-hotel-kpi-top">
             <div className="vendor-hotel-kpi-label">Cari Rezervasiya Dövriyyəsi</div>
+            <div className="vendor-hotel-kpi-icon">
+              <DollarSign size={15} strokeWidth={1.75} />
+            </div>
           </div>
-          <div className="vendor-hotel-kpi-badge" style={{ background: '#fef3c7', color: '#b45309' }}>
+          <div className="vendor-hotel-kpi-value">{kpis.totalRevenue.toLocaleString()} ₼</div>
+          <div className="vendor-hotel-kpi-badge">
             {kpis.paidRevenue.toLocaleString()} ₼ Ödənilib
           </div>
         </div>
@@ -213,8 +204,12 @@ export const VendorHotelListPage: React.FC = () => {
         <div className="vendor-hotel-category-tabs">
           {[
             { id: 'ALL', label: 'Bütün Otellər' },
-            { id: 'RESORT', label: 'Resort Kurortlar' },
-            { id: 'BOUTIQUE', label: 'Butik Otellər' },
+            { id: 'RESORT', label: 'Resort' },
+            { id: 'BOUTIQUE', label: 'Butik' },
+            { id: 'LUXURY', label: 'Lüks' },
+            { id: 'SPA', label: 'SPA' },
+            { id: 'BUSINESS', label: 'Biznes' },
+            { id: 'BUDGET', label: 'Büdcə' },
             { id: '5_STAR', label: '5 Ulduzlu' }
           ].map((tab) => (
             <button
@@ -252,13 +247,16 @@ export const VendorHotelListPage: React.FC = () => {
                 ? hotel.images[0]
                 : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80';
 
-            const roomCount = hotel.roomTypesCount || (hotel.rooms ? hotel.rooms.length : 2);
-            const categoryLabel =
-              hotel.category === 'RESORT'
-                ? 'Lüks Resort'
-                : hotel.category === 'BOUTIQUE'
-                ? 'Butik Otel'
-                : 'Şəhər Oteli';
+            const roomCount = hotel.rooms ? hotel.rooms.length : (hotel.roomTypesCount || 0);
+            const categoryLabelMap: Record<string, string> = {
+              RESORT: 'Resort',
+              BOUTIQUE: 'Butik Otel',
+              LUXURY: 'Lüks Otel',
+              SPA: 'SPA & Sağlamlıq',
+              BUSINESS: 'Biznes Otel',
+              BUDGET: 'Büdcə Oteli',
+            };
+            const categoryLabel = categoryLabelMap[hotel.category] || 'Şəhər Oteli';
 
             return (
               <div key={hotel.id} className="vendor-hotel-card">
@@ -300,7 +298,13 @@ export const VendorHotelListPage: React.FC = () => {
                     </div>
                     <div className="vendor-hotel-metric-item">
                       <TrendingUp size={14} color="#16a34a" />
-                      <span>Gecəsi <strong>{hotel.minPrice || (hotel.category === 'RESORT' ? 160 : 110)} ₼</strong>-dən</span>
+                      <span>
+                        {hotel.minPrice ? (
+                          <>Gecəsi <strong>{hotel.minPrice} ₼</strong>-dən</>
+                        ) : (
+                          'Qiymət təyin edilməyib'
+                        )}
+                      </span>
                     </div>
                   </div>
 

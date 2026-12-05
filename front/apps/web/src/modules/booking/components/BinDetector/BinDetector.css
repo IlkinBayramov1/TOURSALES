@@ -6,6 +6,54 @@
   animation: fadeIn 0.3s ease-out;
 }
 
+/* Quick Test Bar */
+.fintech-quick-test-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-test-label {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quick-test-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.quick-test-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.quick-test-pill:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+}
+
+.quick-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
 /* Card Preview Visual */
 .fintech-card-preview {
   position: relative;

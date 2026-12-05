@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Webhook, Send, Trash2, CheckCircle2, AlertCircle, Edit2, Copy, Check, ShieldCheck } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { WebhookConfig } from '@toursales/types';
 
 interface WebhooksTableProps {
@@ -20,6 +21,19 @@ export const WebhooksTable: React.FC<WebhooksTableProps> = ({
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; msg: string; success: boolean } | null>(null);
   const [copiedWhId, setCopiedWhId] = useState<string | null>(null);
+  const [pendingDeleteWebhook, setPendingDeleteWebhook] = useState<WebhookConfig | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteWebhook) return;
+    try {
+      setDeleting(true);
+      await onDelete(pendingDeleteWebhook.id);
+      setPendingDeleteWebhook(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleTest = async (id: string) => {
     try {
@@ -209,11 +223,7 @@ export const WebhooksTable: React.FC<WebhooksTableProps> = ({
                       type="button"
                       className="ad-action-btn delete"
                       title="Webhook-u Sil"
-                      onClick={() => {
-                        if (window.confirm(`"${wh.name}" webhook-unu silmək istədiyinizdən əminsiniz?`)) {
-                          onDelete(wh.id);
-                        }
-                      }}
+                      onClick={() => setPendingDeleteWebhook(wh)}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -240,6 +250,18 @@ export const WebhooksTable: React.FC<WebhooksTableProps> = ({
           })}
         </tbody>
       </table>
+
+      <ConfirmModal
+        isOpen={!!pendingDeleteWebhook}
+        title="Webhook-u Sil"
+        message={`"${pendingDeleteWebhook?.name || ''}" webhook-unu silmək istədiyinizdən əminsiniz?`}
+        confirmText="Sil"
+        cancelText="Ləğv et"
+        variant="danger"
+        isLoading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDeleteWebhook(null)}
+      />
     </div>
   );
 };

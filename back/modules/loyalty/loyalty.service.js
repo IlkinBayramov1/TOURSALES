@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
@@ -35,40 +36,68 @@ class LoyaltyService {
 
   // Müştərinin loyalty təklifindən xal ilə yararlanması
   async redeemOffer(userId, offerId) {
-    const offer = await prisma.loyaltyOffer.findUnique({ where: { id: offerId } });
-    if (!offer) throw ApiError.notFound('Təklif tapılmadı.');
-
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw ApiError.notFound('İstifadəçi tapılmadı.');
-
-    if (user.loyaltyPoints < offer.requiredPoints) {
-      throw ApiError.badRequest(`Kifayət qədər xalınız yoxdur. Lazım olan: ${offer.requiredPoints}, Sizdə olan: ${user.loyaltyPoints}`);
-    }
-
-    if (offer.maxUsage > 0 && offer.usedCount >= offer.maxUsage) {
-      throw ApiError.badRequest('Bu təklifin limiti dolub.');
-    }
-
     const historyId = await generateUniqueId('LYH', 'loyaltyHistory');
-    const voucherCode = `RW-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const voucherCode = `RW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-    // Atomik tranzaksiya
+    // Atomik tranzaksiya (bütün yoxlamalar və yeniləmələr tranzaksiya daxilində)
     return prisma.$transaction(async (tx) => {
-      // 1. İstifadəçi xalını azaldırıq
-      await tx.user.update({
+      const now = new Date();
+      const offer = await tx.loyaltyOffer.findUnique({ where: { id: offerId } });
+      if (!offer) throw ApiError.notFound('Təklif tapılmadı.');
+
+      if (offer.startDate && offer.startDate > now) {
+        throw ApiError.badRequest('Bu təklif hələ aktiv deyil.');
+      }
+      if (offer.endDate && offer.endDate < now) {
+        throw ApiError.badRequest('Bu təklifin müddəti bitib.');
+      }
+
+      const user = await tx.user.findUnique({
         where: { id: userId },
+        select: { id: true, loyaltyPoints: true }
+      });
+      if (!user) throw ApiError.notFound('İstifadəçi tapılmadı.');
+
+      if (user.loyaltyPoints < offer.requiredPoints) {
+        throw ApiError.badRequest(`Kifayət qədər xalınız yoxdur. Lazım olan: ${offer.requiredPoints}, Sizdə olan: ${user.loyaltyPoints}`);
+      }
+
+      // 1. Atomik xal çıxımı (yarış vəziyyətinə qarşı şərtli updateMany)
+      const userDebit = await tx.user.updateMany({
+        where: {
+          id: userId,
+          loyaltyPoints: { gte: offer.requiredPoints }
+        },
         data: {
           loyaltyPoints: { decrement: offer.requiredPoints }
         }
       });
+      if (userDebit.count === 0) {
+        throw ApiError.badRequest('Kifayət qədər xalınız yoxdur.');
+      }
 
-      // 2. Təklifin istifadə sayını artırırıq
-      await tx.loyaltyOffer.update({
-        where: { id: offerId },
-        data: {
-          usedCount: { increment: 1 }
+      // 2. Təklifin istifadə sayını atomik artırırıq (maxUsage > 0 olduqda limit yoxlanır)
+      if (offer.maxUsage > 0) {
+        const offerUpdate = await tx.loyaltyOffer.updateMany({
+          where: {
+            id: offerId,
+            usedCount: { lt: offer.maxUsage }
+          },
+          data: {
+            usedCount: { increment: 1 }
+          }
+        });
+        if (offerUpdate.count === 0) {
+          throw ApiError.badRequest('Bu təklifin limiti dolub.');
         }
-      });
+      } else {
+        await tx.loyaltyOffer.update({
+          where: { id: offerId },
+          data: {
+            usedCount: { increment: 1 }
+          }
+        });
+      }
 
       // 3. Xal tarixçəsi loqu yazırıq
       const log = await tx.loyaltyHistory.create({

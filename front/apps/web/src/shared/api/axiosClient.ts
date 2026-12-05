@@ -16,17 +16,26 @@ export const axiosClient = axios.create({
   },
 });
 
-// Attach Authorization Bearer token & normalize duplicate /api/v1 prefixes
+// Attach Authorization Bearer token & normalize duplicate /api/v1 prefixes safely
 axiosClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // Normalise URL to avoid duplicate /api/v1 if baseURL already ends with /api/v1
-    if (config.url && config.url.startsWith('/api/v1')) {
-      config.url = config.url.substring('/api/v1'.length);
+    const normalizedBase = (config.baseURL || '').replace(/\/+$/, '');
+    if (
+      config.url &&
+      normalizedBase.endsWith('/api/v1') &&
+      (config.url === '/api/v1' || config.url.startsWith('/api/v1/'))
+    ) {
+      config.url = config.url.substring('/api/v1'.length) || '/';
     }
 
     const token = storage.getToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    const guestId = storage.getGuestId();
+    if (guestId && config.headers) {
+      config.headers['x-guest-id'] = guestId;
     }
     return config;
   },
@@ -51,6 +60,13 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
+const emitForcedLogout = () => {
+  storage.clearAll();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('auth:logout'));
+  }
+};
+
 axiosClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
@@ -60,7 +76,7 @@ axiosClient.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthRoute && !originalRequest?._retry) {
       const refreshToken = storage.getRefreshToken();
       if (!refreshToken) {
-        storage.clearAll();
+        emitForcedLogout();
         return Promise.reject(error);
       }
 
@@ -81,7 +97,7 @@ axiosClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshEndpoint = `${getApiBaseUrl()}/auth/refresh-token`;
+        const refreshEndpoint = `${getApiBaseUrl().replace(/\/+$/, '')}/auth/refresh-token`;
         const res = await axios.post(refreshEndpoint, { refreshToken });
 
         const newToken = res.data?.data?.accessToken || res.data?.accessToken || res.data?.token;
@@ -102,7 +118,7 @@ axiosClient.interceptors.response.use(
         }
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        storage.clearAll();
+        emitForcedLogout();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;

@@ -1,7 +1,23 @@
 import React, { useState, useEffect } from 'react';
+import {
+  Laptop,
+  Smartphone,
+  Globe,
+  Check,
+  AlertTriangle,
+  ShieldCheck,
+  Eye,
+  Lock,
+  Circle,
+  LogOut,
+  KeyRound
+} from 'lucide-react';
 import { PasswordChangePayload, CompanySession } from '@toursales/types';
 import { Button } from '@toursales/ui';
 import { vendorProfileApi } from '../../vendorProfileApi';
+import { vendorAxiosClient } from '@/shared/api/vendorAxiosClient';
+import { VENDOR_ENDPOINTS } from '@/shared/api/vendorEndpoints';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './SecurityTab.css';
 
 interface SecurityTabProps {
@@ -123,12 +139,64 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
     }
   };
 
+  const { user, refreshProfile } = useVendorAuth();
+  const [twoFaEnabled, setTwoFaEnabled] = useState<boolean>(Boolean((user as any)?.twoFactorEnabled));
+  const [twoFaSetupData, setTwoFaSetupData] = useState<{ qrCodeUrl?: string; secret?: string } | null>(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [twoFaLoading, setTwoFaLoading] = useState(false);
+
+  const handleSetup2FA = async () => {
+    try {
+      setTwoFaLoading(true);
+      const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.AUTH.SETUP_2FA);
+      setTwoFaSetupData(res.data?.data || res.data);
+    } catch (err: any) {
+      setNotification({ type: 'error', text: err?.response?.data?.msg || '2FA quraşdırması başladılmadı.' });
+    } finally {
+      setTwoFaLoading(false);
+    }
+  };
+
+  const handleEnable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!twoFaCode.trim()) return;
+    try {
+      setTwoFaLoading(true);
+      await vendorAxiosClient.post(VENDOR_ENDPOINTS.AUTH.ENABLE_2FA, { code: twoFaCode.trim(), token: twoFaCode.trim() });
+      setTwoFaEnabled(true);
+      setTwoFaSetupData(null);
+      setTwoFaCode('');
+      await refreshProfile();
+      setNotification({ type: 'success', text: '2FA iki mərhələli qoruma aktivləşdirildi!' });
+    } catch (err: any) {
+      setNotification({ type: 'error', text: err?.response?.data?.msg || '2FA kodu yanlışdır.' });
+    } finally {
+      setTwoFaLoading(false);
+    }
+  };
+
+  const handleDisable2FA = async () => {
+    try {
+      setTwoFaLoading(true);
+      await vendorAxiosClient.post(VENDOR_ENDPOINTS.AUTH.DISABLE_2FA);
+      setTwoFaEnabled(false);
+      await refreshProfile();
+      setNotification({ type: 'success', text: '2FA iki mərhələli qoruma söndürüldü.' });
+    } catch (err: any) {
+      setNotification({ type: 'error', text: err?.response?.data?.msg || '2FA söndürülərkən xəta baş verdi.' });
+    } finally {
+      setTwoFaLoading(false);
+    }
+  };
+
   const getDeviceIcon = (deviceStr: string) => {
-    if (deviceStr.includes('PC') || deviceStr.includes('Windows')) return '💻';
-    if (deviceStr.includes('MacBook') || deviceStr.includes('Macintosh')) return '🍏';
-    if (deviceStr.includes('iOS') || deviceStr.includes('iPhone')) return '📱';
-    if (deviceStr.includes('Android')) return '🤖';
-    return '🌐';
+    if (deviceStr.includes('PC') || deviceStr.includes('Windows') || deviceStr.includes('MacBook') || deviceStr.includes('Macintosh')) {
+      return <Laptop size={18} strokeWidth={1.75} />;
+    }
+    if (deviceStr.includes('iOS') || deviceStr.includes('iPhone') || deviceStr.includes('Android')) {
+      return <Smartphone size={18} strokeWidth={1.75} />;
+    }
+    return <Globe size={18} strokeWidth={1.75} />;
   };
 
   return (
@@ -136,7 +204,7 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
       {notification && (
         <div className={`tab-notification ${notification.type}`}>
           <div className="notification-icon">
-            {notification.type === 'success' ? '✓' : '⚠️'}
+            {notification.type === 'success' ? <Check size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
           </div>
           <span>{notification.text}</span>
         </div>
@@ -144,7 +212,7 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
 
       {/* Account Security Header Status Card */}
       <div className="security-status-card">
-        <div className="security-status-icon">🛡️</div>
+        <div className="security-status-icon"><ShieldCheck size={22} strokeWidth={1.75} /></div>
         <div className="security-status-info">
           <div className="status-header-line">
             <h4>Hesab Təhlükəsizliyi & Giriş Qoruması</h4>
@@ -183,7 +251,7 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
                 onClick={() => setShowCurrent(!showCurrent)}
                 tabIndex={-1}
               >
-                {showCurrent ? '👁️' : '🔒'}
+                {showCurrent ? <Eye size={15} strokeWidth={1.75} /> : <Lock size={15} strokeWidth={1.75} />}
               </button>
             </div>
           </div>
@@ -208,7 +276,7 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
                   onClick={() => setShowNew(!showNew)}
                   tabIndex={-1}
                 >
-                  {showNew ? '👁️' : '🔒'}
+                  {showNew ? <Eye size={15} strokeWidth={1.75} /> : <Lock size={15} strokeWidth={1.75} />}
                 </button>
               </div>
 
@@ -252,7 +320,7 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
                   onClick={() => setShowConfirm(!showConfirm)}
                   tabIndex={-1}
                 >
-                  {showConfirm ? '👁️' : '🔒'}
+                  {showConfirm ? <Eye size={15} strokeWidth={1.75} /> : <Lock size={15} strokeWidth={1.75} />}
                 </button>
               </div>
             </div>
@@ -261,19 +329,19 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
           {/* Validation Checklist */}
           <div className="security-checklist">
             <div className={`checklist-item ${hasMinLength ? 'valid' : ''}`}>
-              <span className="chk-icon">{hasMinLength ? '✓' : '○'}</span>
+              <span className="chk-icon">{hasMinLength ? <Check size={13} strokeWidth={2} /> : <Circle size={12} strokeWidth={1.75} />}</span>
               <span>Ən azı 8 simvol</span>
             </div>
             <div className={`checklist-item ${hasLetter ? 'valid' : ''}`}>
-              <span className="chk-icon">{hasLetter ? '✓' : '○'}</span>
+              <span className="chk-icon">{hasLetter ? <Check size={13} strokeWidth={2} /> : <Circle size={12} strokeWidth={1.75} />}</span>
               <span>Ən azı bir hərf (a-z, A-Z)</span>
             </div>
             <div className={`checklist-item ${hasNumber ? 'valid' : ''}`}>
-              <span className="chk-icon">{hasNumber ? '✓' : '○'}</span>
+              <span className="chk-icon">{hasNumber ? <Check size={13} strokeWidth={2} /> : <Circle size={12} strokeWidth={1.75} />}</span>
               <span>Ən azı bir rəqəm (0-9)</span>
             </div>
             <div className={`checklist-item ${passwordsMatch ? 'valid' : ''}`}>
-              <span className="chk-icon">{passwordsMatch ? '✓' : '○'}</span>
+              <span className="chk-icon">{passwordsMatch ? <Check size={13} strokeWidth={2} /> : <Circle size={12} strokeWidth={1.75} />}</span>
               <span>Şifrələr bir-biri ilə eynidir</span>
             </div>
           </div>
@@ -306,7 +374,8 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
             disabled={revokingSessions || sessions.length <= 1}
             title="Cari brauzer xaricindəki bütün digər sessiyaları sonlandır"
           >
-            {revokingSessions ? 'Sonlandırılır...' : '🚫 Digər Sessiyalardan Çıxış Et'}
+            <LogOut size={14} strokeWidth={1.75} style={{ marginRight: 6 }} />
+            {revokingSessions ? 'Sonlandırılır...' : 'Digər Sessiyalardan Çıxış Et'}
           </button>
         </div>
 
@@ -346,18 +415,58 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({
         )}
       </div>
 
-      {/* SECTION 3: TWO-FACTOR AUTH (2FA) PREVIEW */}
+      {/* SECTION 3: TWO-FACTOR AUTH (2FA) */}
       <div className="form-card-section twofa-card-section">
         <div className="twofa-content-row">
-          <div className="twofa-icon-col">📱</div>
+          <div className="twofa-icon-col"><KeyRound size={22} strokeWidth={1.75} /></div>
           <div className="twofa-text-col">
             <div className="twofa-title-row">
               <h3 className="section-title">İki Mərhələli Təsdiqləmə (2FA)</h3>
-              <span className="coming-soon-badge">Tezliklə (V2.0)</span>
+              <span className={`coming-soon-badge ${twoFaEnabled ? 'active' : ''}`}>
+                {twoFaEnabled ? 'Aktivdir' : 'Deaktivdir'}
+              </span>
             </div>
             <p className="section-desc">
-              Hesabınıza giriş zamanı SMS və ya Google Authenticator vasitəsilə 6 rəqəmli təhlükəsizlik kodu tələb ediləcəkdir.
+              Hesabınıza giriş zamanı Authenticator tətbiqi vasitəsilə 6 rəqəmli təhlükəsizlik kodu tələb edilir.
             </p>
+
+            {twoFaEnabled ? (
+              <div style={{ marginTop: 12 }}>
+                <Button variant="danger" size="sm" onClick={handleDisable2FA} isLoading={twoFaLoading}>
+                  2FA Qorumasını Söndür
+                </Button>
+              </div>
+            ) : twoFaSetupData ? (
+              <form onSubmit={handleEnable2FA} style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {twoFaSetupData.qrCodeUrl && (
+                  <img src={twoFaSetupData.qrCodeUrl} alt="2FA QR" style={{ width: 140, height: 140, borderRadius: 8, border: '1px solid #e2e8f0' }} />
+                )}
+                {twoFaSetupData.secret && (
+                  <div style={{ fontSize: '0.8rem', color: '#475569' }}>
+                    Gizli açar: <strong style={{ fontFamily: 'monospace' }}>{twoFaSetupData.secret}</strong>
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="6 rəqəmli kod"
+                    maxLength={6}
+                    value={twoFaCode}
+                    onChange={(e) => setTwoFaCode(e.target.value)}
+                    style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', width: 160 }}
+                  />
+                  <Button type="submit" variant="primary" size="sm" isLoading={twoFaLoading}>
+                    Təsdiqlə və Aktiv Et
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div style={{ marginTop: 12 }}>
+                <Button variant="primary" size="sm" onClick={handleSetup2FA} isLoading={twoFaLoading}>
+                  2FA Quraşdırmasını Başlat
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>

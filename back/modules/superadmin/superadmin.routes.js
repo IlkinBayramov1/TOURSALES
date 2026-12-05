@@ -13,6 +13,7 @@ router.use(roleMiddleware(ROLES.SUPERADMIN));
 router.get('/dashboard', superAdminController.getDashboardStats);
 router.get('/dashboard/stats', superAdminController.getDashboardStats);
 router.get('/stats', superAdminController.getDashboardStats);
+router.get('/audit-logs', superAdminController.getAuditLogs);
 router.get('/', superAdminController.getDashboardStats);
 
 export default router;

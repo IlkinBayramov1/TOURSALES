@@ -22,6 +22,7 @@ import {
   History,
   Filter,
 } from 'lucide-react';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import {
   ResponsiveContainer,
   BarChart,
@@ -53,6 +54,8 @@ import './VendorAnalyticsDashboardPage.css';
 type PeriodType = 'ALL' | 'THIS_MONTH' | '30D' | '7D' | 'TODAY';
 
 export const VendorAnalyticsDashboardPage: React.FC = () => {
+  const { activeAgencyRole } = useVendorAuth();
+  const canEditYield = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
   // Period filter
   const [period, setPeriod] = useState<PeriodType>('ALL');
 
@@ -193,7 +196,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
     const rows = profitabilityData.routes.map((r) => {
       const yieldInfo = yieldOverview.find((y) => y.tourId === r.id);
       const appliedPrice = yieldInfo?.appliedPrice || r.basePrice;
-      const cost = r.type === 'DOMESTIC' ? Math.round(r.revenue * 0.55 + 150) : Math.round(r.revenue * 0.7 + 400);
+      const cost = Math.max(0, Math.round((r.revenue || 0) - (r.estimatedProfit || 0)));
 
       return [
         `"${r.title.replace(/"/g, '""')}"`,
@@ -220,6 +223,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Filtered Routes
@@ -259,7 +263,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
       <div className="vendor-analytics-header">
         <div>
           <div className="vendor-analytics-badge">
-            <Sparkles size={14} /> Dərin Analitika və Smart Yield Engine
+            Dərin Analitika və Smart Yield Engine
           </div>
           <h1>Gəlir, Doluluq və Satış İstilik Paneli</h1>
           <p>
@@ -329,59 +333,59 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
           {/* KPI Summary Grid - 5 Cards */}
           <div className="vendor-analytics-kpi-grid">
             <div className="vendor-kpi-card">
-              <div className="vendor-kpi-icon-wrap" style={{ background: '#ecfdf5', color: '#10b981' }}>
-                <DollarSign size={22} />
-              </div>
-              <div className="vendor-kpi-details">
-                <span className="vendor-kpi-value">
-                  {(profitabilityData?.totalRevenue || 0).toLocaleString()} AZN
-                </span>
+              <div className="vendor-kpi-top">
                 <span className="vendor-kpi-label">Toplam Dövriyyə</span>
+                <div className="vendor-kpi-icon-wrap">
+                  <DollarSign size={15} strokeWidth={1.75} />
+                </div>
               </div>
+              <span className="vendor-kpi-value">
+                {(profitabilityData?.totalRevenue || 0).toLocaleString()} AZN
+              </span>
             </div>
 
             <div className="vendor-kpi-card">
-              <div className="vendor-kpi-icon-wrap" style={{ background: '#eff6ff', color: '#2563eb' }}>
-                <TrendingUp size={22} />
-              </div>
-              <div className="vendor-kpi-details">
-                <span className="vendor-kpi-value">{profitabilityData?.avgOccupancy || 0}%</span>
+              <div className="vendor-kpi-top">
                 <span className="vendor-kpi-label">Orta Doluluq Əmsalı</span>
+                <div className="vendor-kpi-icon-wrap">
+                  <TrendingUp size={15} strokeWidth={1.75} />
+                </div>
               </div>
+              <span className="vendor-kpi-value">{profitabilityData?.avgOccupancy || 0}%</span>
             </div>
 
             <div className="vendor-kpi-card">
-              <div className="vendor-kpi-icon-wrap" style={{ background: '#fdf4ff', color: '#c026d3' }}>
-                <Users size={22} />
-              </div>
-              <div className="vendor-kpi-details">
-                <span className="vendor-kpi-value">{retentionData?.repeatRatePercent || 0}%</span>
+              <div className="vendor-kpi-top">
                 <span className="vendor-kpi-label">Təkrar Alış Əmsalı</span>
+                <div className="vendor-kpi-icon-wrap">
+                  <Users size={15} strokeWidth={1.75} />
+                </div>
               </div>
+              <span className="vendor-kpi-value">{retentionData?.repeatRatePercent || 0}%</span>
             </div>
 
             <div className="vendor-kpi-card">
-              <div className="vendor-kpi-icon-wrap" style={{ background: '#fff7ed', color: '#ea580c' }}>
-                <Clock size={22} />
-              </div>
-              <div className="vendor-kpi-details">
-                <span className="vendor-kpi-value" style={{ fontSize: '18px' }}>
-                  {heatmapData?.peakDay || 'Cümə'}, {heatmapData?.peakHour || '19:00'}
-                </span>
+              <div className="vendor-kpi-top">
                 <span className="vendor-kpi-label">Pik Rezervasiya Vaxtı</span>
+                <div className="vendor-kpi-icon-wrap">
+                  <Clock size={15} strokeWidth={1.75} />
+                </div>
               </div>
+              <span className="vendor-kpi-value" style={{ fontSize: '18px' }}>
+                {heatmapData?.peakDay && heatmapData?.peakHour ? `${heatmapData.peakDay}, ${heatmapData.peakHour}` : '—'}
+              </span>
             </div>
 
             <div className="vendor-kpi-card">
-              <div className="vendor-kpi-icon-wrap" style={{ background: '#fef3c7', color: '#d97706' }}>
-                <Zap size={22} />
-              </div>
-              <div className="vendor-kpi-details">
-                <span className="vendor-kpi-value" style={{ color: '#b45309' }}>
-                  +{totalYieldUplift > 0 ? totalYieldUplift : (profitabilityData?.totalRevenue ? Math.round(profitabilityData.totalRevenue * 0.12) : 0).toLocaleString()} AZN
-                </span>
+              <div className="vendor-kpi-top">
                 <span className="vendor-kpi-label">Smart Yield Qazancı</span>
+                <div className="vendor-kpi-icon-wrap">
+                  <Zap size={15} strokeWidth={1.75} />
+                </div>
               </div>
+              <span className="vendor-kpi-value">
+                +{totalYieldUplift.toLocaleString()} AZN
+              </span>
             </div>
           </div>
 
@@ -520,8 +524,14 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                 <div className="vendor-heatmap-hint">
                   <Info size={15} />
                   <span>
-                    💡 Müşahidə: Ən qaynar satışlar <strong>{heatmapData?.peakDay || 'Çərşənbə'}</strong> günü saat{' '}
-                    <strong>{heatmapData?.peakHour || '13:00'}</strong> radələrində qeydə alınır.
+                    {heatmapData?.peakDay && heatmapData?.peakHour ? (
+                      <>
+                        Müşahidə: Ən qaynar satışlar <strong>{heatmapData.peakDay}</strong> günü saat{' '}
+                        <strong>{heatmapData.peakHour}</strong> radələrində qeydə alınır.
+                      </>
+                    ) : (
+                      'Seçilmiş dövr üzrə pik saat məlumatı xanaların üzərində göstərilir.'
+                    )}
                   </span>
                 </div>
               )}
@@ -649,13 +659,13 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                   className={`vendor-filter-tab ${routeFilter === 'HIGH_OCC' ? 'active' : ''}`}
                   onClick={() => setRouteFilter('HIGH_OCC')}
                 >
-                  🔥 Yüksək Doluluq (≥70%)
+                  Yüksək Doluluq (≥70%)
                 </button>
                 <button
                   className={`vendor-filter-tab ${routeFilter === 'LOW_OCC' ? 'active' : ''}`}
                   onClick={() => setRouteFilter('LOW_OCC')}
                 >
-                  ⚡ Boş Qalan (&lt;40%)
+                  Boş Qalan (&lt;40%)
                 </button>
               </div>
             </div>
@@ -730,7 +740,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                               </span>
                             ) : isEarly ? (
                               <span className="vendor-yield-badge early">
-                                🌱 Early Bird (-{r.earlyBirdDiscount ?? 10}%)
+                                Early Bird (-{r.earlyBirdDiscount ?? 10}%)
                               </span>
                             ) : r.isDynamicPricingActive ? (
                               <span className="vendor-yield-badge standard active-ready">
@@ -741,13 +751,17 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                             )}
                           </td>
                           <td>
-                            <button
-                              className="vendor-btn-configure-yield"
-                              onClick={() => openYieldModal(r)}
-                            >
-                              <Sliders size={13} />
-                              <span>Qaydaları Tənzimlə</span>
-                            </button>
+                            {canEditYield ? (
+                              <button
+                                className="vendor-btn-configure-yield"
+                                onClick={() => openYieldModal(r)}
+                              >
+                                <Sliders size={13} />
+                                <span>Qaydaları Tənzimlə</span>
+                              </button>
+                            ) : (
+                              <span className="vendor-yield-badge standard">Yalnız Baxış</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -820,7 +834,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                               </span>
                             ) : log.ruleTriggered === 'EARLY_BIRD_DISCOUNT' ? (
                               <span className="vendor-yield-badge early">
-                                🌱 Early Bird (Erkən Rezervasiya)
+                                Early Bird (Erkən Rezervasiya)
                               </span>
                             ) : (
                               <span className="vendor-yield-badge standard">{log.ruleTriggered}</span>

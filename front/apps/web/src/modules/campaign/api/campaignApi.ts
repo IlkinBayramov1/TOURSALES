@@ -7,11 +7,13 @@ export interface CampaignOffer {
   title: string;
   subtitle: string;
   discountPercentage: number;
+  discountValue?: number;
+  discountType?: 'PERCENTAGE' | 'FIXED';
   promoCode: string;
   imageUrl: string;
   startDate: string;
   endDate: string;
-  targetCategory?: 'DOMESTIC' | 'FOREIGN' | 'ALL';
+  targetCategory?: 'DOMESTIC' | 'FOREIGN' | 'HOTEL' | 'ALL';
   minOrderAmount?: number;
   terms: string[];
 }
@@ -31,13 +33,26 @@ export const campaignApi = {
     return res.data;
   },
 
-  getSpecialOffers: async (): Promise<ApiResponse<CampaignOffer[]>> => {
+  getSpecialOffers: async (params?: { category?: string; q?: string }): Promise<ApiResponse<CampaignOffer[]>> => {
     try {
       const res = await axiosClient.get<ApiResponse<CampaignOffer[]>>(
-        API_ENDPOINTS.CAMPAIGNS.ACTIVE
+        API_ENDPOINTS.CAMPAIGNS.ACTIVE,
+        { params }
       );
       if (res.data?.data && res.data.data.length > 0) {
-        return res.data;
+        const normalized = res.data.data.map((offer) => ({
+          ...offer,
+          terms: Array.isArray(offer.terms) && offer.terms.length > 0 ? offer.terms : [
+            'Sifariş zamanı promokodu daxil edərək endirimdən yararlanın.',
+            'Online sifarişlərdə keçərlidir.',
+            'Bir nəfər tərəfindən maksimum 1 dəfə istifadə edilə bilər.'
+          ],
+          targetCategory: offer.targetCategory || 'ALL',
+        }));
+        return {
+          ...res.data,
+          data: normalized,
+        };
       }
     } catch {
       // fallback to curated special offers below
@@ -45,41 +60,7 @@ export const campaignApi = {
 
     return {
       success: true,
-      data: [
-        {
-          id: 'camp-1',
-          title: 'Qarabağ Zəfər Baharı Kampaniyası',
-          subtitle: 'Şuşa, Laçın və Kəlbəcər turlarına 15% xüsusi endirim!',
-          discountPercentage: 15,
-          promoCode: 'QARABAG15',
-          imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800',
-          startDate: '2026-03-01',
-          endDate: '2026-04-30',
-          targetCategory: 'DOMESTIC',
-          minOrderAmount: 50,
-          terms: [
-            'Bütün Qarabağ istiqamətli həftəsonu turlarına şamildir.',
-            'Bir nəfər tərəfindən maksimum 2 dəfə istifadə edilə bilər.',
-            'Digər kuponlarla birləşdirilə bilməz.',
-          ],
-        },
-        {
-          id: 'camp-2',
-          title: 'Erkən Rezervasiya - Yay 2026',
-          subtitle: 'Antalya, Tbilisi və Batumi yay turlarına indi rezerv edin, 20% qənaət edin.',
-          discountPercentage: 20,
-          promoCode: 'SUMMER20',
-          imageUrl: 'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?w=800',
-          startDate: '2026-02-01',
-          endDate: '2026-05-31',
-          targetCategory: 'FOREIGN',
-          minOrderAmount: 150,
-          terms: [
-            'Yalnız xarici istiqamətli qrup turlarında keçərlidir.',
-            'Tam ödəniş online edildikdə tətbiq olunur.',
-          ],
-        },
-      ],
+      data: [],
     };
   },
 
@@ -89,6 +70,12 @@ export const campaignApi = {
       bookingAmount: amount,
       tourId,
     });
-    return res.data;
+    const payload = res.data;
+    const discountAmount =
+      payload?.data?.discountAmount ?? payload?.discountAmount ?? 0;
+    return {
+      ...payload,
+      discountAmount,
+    };
   },
 };

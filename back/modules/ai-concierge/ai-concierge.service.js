@@ -1,11 +1,21 @@
 import prisma from '../../config/db.js';
 
+const safeParseImages = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return raw.startsWith('http') || raw.startsWith('/') ? [raw] : [];
+  }
+};
+
 export const aiConciergeService = {
   // Parse free-form natural language query
   parseTravelPrompt: (promptText = '') => {
-    const text = promptText.toLowerCase().trim();
+    const text = String(promptText || '').toLowerCase().trim();
 
-    // 1. Group / Pax detection
     let pax = 2;
     let groupType = 'COUPLE';
 
@@ -22,27 +32,25 @@ export const aiConciergeService = {
 
     const paxMatch = text.match(/(\d+)\s*(nəfər|adam|pax|person)/i);
     if (paxMatch) {
-      pax = parseInt(paxMatch[1], 10);
+      pax = Math.max(1, parseInt(paxMatch[1], 10));
     }
 
-    // 2. Budget detection
     let maxBudget = null;
     const budgetMatch = text.match(/(\d+)\s*(azn|manat|usd|\$|büdce|büdcə)/i) || text.match(/büdcə[^\d]*(\d+)/i);
     if (budgetMatch) {
       maxBudget = parseInt(budgetMatch[1], 10);
     }
 
-    // 3. Destinations & Regions
     const destinations = [];
     const regionKeywords = {
-      'Quba': ['quba', 'qusar', 'şahdağ', 'shahdag', 'qırmızı qəsəbə', 'xınalıq'],
-      'Qəbələ': ['qəbələ', 'qebele', 'nohurgöl', 'tufandağ', 'yeddi gözəl'],
-      'Şəki': ['şəki', 'sheki', 'xan sarayı', 'karvansaray', 'kiş'],
-      'Lənkəran': ['lənkəran', 'lenkeran', 'lerik', 'masallı', 'istisu'],
-      'Gəncə': ['gəncə', 'gence', 'göygöl', 'goygol', 'maralgöl'],
-      'İsmayıllı': ['ismayıllı', 'ismayilli', 'lahıc', 'lahic', 'ivanovka'],
-      'İstanbul': ['istanbul', 'türkiyə', 'turkey'],
-      'Dubay': ['dubay', 'dubai', 'bəə'],
+      Quba: ['quba', 'qusar', 'şahdağ', 'shahdag', 'qırmızı qəsəbə', 'xınalıq'],
+      Qəbələ: ['qəbələ', 'qebele', 'nohurgöl', 'tufandağ', 'yeddi gözəl'],
+      Şəki: ['şəki', 'sheki', 'xan sarayı', 'karvansaray', 'kiş'],
+      Lənkəran: ['lənkəran', 'lenkeran', 'lerik', 'masallı', 'istisu'],
+      Gəncə: ['gəncə', 'gence', 'göygöl', 'goygol', 'maralgöl'],
+      İsmayıllı: ['ismayıllı', 'ismayilli', 'lahıc', 'lahic', 'ivanovka'],
+      İstanbul: ['istanbul', 'türkiyə', 'turkey'],
+      Dubay: ['dubay', 'dubai', 'bəə'],
     };
 
     for (const [city, keywords] of Object.entries(regionKeywords)) {
@@ -51,17 +59,16 @@ export const aiConciergeService = {
       }
     }
 
-    // 4. Interest Tags
     const tags = [];
     const tagMap = {
-      'təbiət': ['təbiət', 'meşə', 'yaşıllıq', 'saf hava', 'park'],
-      'dağ': ['dağ', 'zirvə', 'şahdağ', 'tufandağ', 'xizək', 'qar'],
-      'göl': ['göl', 'nohurgöl', 'göygöl', 'su', 'qayıq'],
-      'şəlalə': ['şəlalə', 'afurca', 'yeddi gözəl', 'ləzə'],
-      'tarix': ['tarix', 'qala', 'muzey', 'abidə', 'saray', 'karvansaray'],
-      'sakitlik': ['sakit', 'istirahət', 'hüzur', 'relaks', 'spa'],
-      'kanat': ['kanat', 'teleferik', 'attraksion'],
-      'qastronomiya': ['yemək', 'mətbəx', 'plov', 'şirniyyat', 'kabab', 'piti'],
+      təbiət: ['təbiət', 'meşə', 'yaşıllıq', 'saf hava', 'park'],
+      dağ: ['dağ', 'zirvə', 'şahdağ', 'tufandağ', 'xizək', 'qar'],
+      göl: ['göl', 'nohurgöl', 'göygöl', 'su', 'qayıq'],
+      şəlalə: ['şəlalə', 'afurca', 'yeddi gözəl', 'ləzə'],
+      tarix: ['tarix', 'qala', 'muzey', 'abidə', 'saray', 'karvansaray'],
+      sakitlik: ['sakit', 'istirahət', 'hüzur', 'relaks', 'spa'],
+      kanat: ['kanat', 'teleferik', 'attraksion'],
+      qastronomiya: ['yemək', 'mətbəx', 'plov', 'şirniyyat', 'kabab', 'piti'],
     };
 
     for (const [tag, keywords] of Object.entries(tagMap)) {
@@ -70,9 +77,14 @@ export const aiConciergeService = {
       }
     }
 
-    // 5. Category (Domestic vs Foreign)
     let category = 'DOMESTIC';
-    if (text.includes('xarici') || text.includes('istanbul') || text.includes('dubay') || text.includes('türkiyə') || text.includes('viza')) {
+    if (
+      text.includes('xarici') ||
+      text.includes('istanbul') ||
+      text.includes('dubay') ||
+      text.includes('türkiyə') ||
+      text.includes('viza')
+    ) {
       category = 'FOREIGN';
     }
 
@@ -87,38 +99,62 @@ export const aiConciergeService = {
     };
   },
 
-  // Recommend packages based on criteria
+  // Recommend packages based on real DB tours only (no fake mock-1 fallback, no emojis)
   getRecommendations: async (promptText, userId = null) => {
     const criteria = aiConciergeService.parseTravelPrompt(promptText);
 
-    // Fetch active tours matching category
     const tours = await prisma.tour.findMany({
       where: {
         status: 'Active',
+        deletedAt: null,
+        company: {
+          status: 'Active',
+          deletedAt: null,
+        },
       },
       include: {
         company: {
           select: { id: true, name: true, logoUrl: true, rating: true },
         },
       },
-      take: 20,
+      take: 30,
     });
 
-    // Score and rank tours
-    const scoredTours = tours.map((tour) => {
-      let score = 50; // base score
-      const price = Number(tour.price);
-      const titleLower = tour.title.toLowerCase();
+    if (tours.length === 0) {
+      await prisma.aiSearchLog
+        .create({
+          data: {
+            userId: userId || null,
+            prompt: promptText,
+            parsedCriteria: JSON.stringify(criteria),
+            recommendedIds: JSON.stringify([]),
+          },
+        })
+        .catch((e) => console.error('Failed to log AI search:', e));
 
-      // Destination matching (+35 points)
+      return {
+        criteria,
+        advice:
+          'Hazırda sorğunuza uyğun aktiv tur paketi tapılmadı. Fərqli tarix, istiqamət və ya büdcə parametrləri ilə yenidən axtarış edə, yaxud Fərdi Tur Tenderi yaradaraq agentliklərdən birbaşa təklif ala bilərsiniz.',
+        packages: [],
+      };
+    }
+
+    const scoredTours = tours.map((tour) => {
+      let score = 50;
+      const price = Number(tour.price || 0);
+      const titleLower = (tour.title || '').toLowerCase();
+      const descLower = (tour.description || '').toLowerCase();
+
       if (criteria.destinations.length > 0) {
-        const matchesDest = criteria.destinations.some((d) => titleLower.includes(d.toLowerCase()));
+        const matchesDest = criteria.destinations.some(
+          (d) => titleLower.includes(d.toLowerCase()) || descLower.includes(d.toLowerCase())
+        );
         if (matchesDest) score += 35;
       } else {
         score += 15;
       }
 
-      // Budget matching (+25 points)
       if (criteria.maxBudget) {
         const estTotal = price * criteria.pax;
         if (estTotal <= criteria.maxBudget) {
@@ -130,21 +166,18 @@ export const aiConciergeService = {
         }
       }
 
-      // Category matching (+15 points)
       if (tour.type === criteria.category) {
         score += 15;
       }
 
-      // Tags matching
       criteria.tags.forEach((tag) => {
-        if (titleLower.includes(tag) || (tour.description && tour.description.toLowerCase().includes(tag))) {
+        if (titleLower.includes(tag) || descLower.includes(tag)) {
           score += 10;
         }
       });
 
-      // Rating bonus
       if (tour.company?.rating) {
-        score += Math.round(tour.company.rating * 2);
+        score += Math.round(Number(tour.company.rating) * 2);
       }
 
       return {
@@ -155,113 +188,94 @@ export const aiConciergeService = {
       };
     });
 
-    // Sort by calculatedScore descending
     scoredTours.sort((a, b) => b.calculatedScore - a.calculatedScore);
 
-    const fallbackTour = scoredTours[0] || {
-      id: 'mock-1',
-      title: 'Qəbələ & Şəki VIP Həftəsonu Turu',
-      price: 65,
-      type: 'DOMESTIC',
-      company: { name: 'AzTour MMC', rating: 4.9 },
-    };
+    const formatTour = (t) => ({
+      id: t.id,
+      title: t.title,
+      price: Number(t.price || 0),
+      estTotalPrice: Number(t.price || 0) * criteria.pax,
+      type: t.type,
+      startDate: t.startDate,
+      companyName: t.company?.name || 'Lisenziyalı Turizm Partnyoru',
+      rating: Number(t.company?.rating || 0),
+      images: safeParseImages(t.images),
+    });
 
-    // 3 Curated Packages:
-    // 1. Best Match (Overall highest score)
-    const bestMatch = scoredTours[0] || fallbackTour;
+    const packages = [];
+    const usedIds = new Set();
 
-    // 2. Best Value (Lowest price that is at least somewhat relevant)
+    // 1. Best Match
+    const bestMatch = scoredTours[0];
+    usedIds.add(bestMatch.id);
+    packages.push({
+      tier: 'BEST_MATCH',
+      badge: 'Ən Uyğun Seçim',
+      tagline: `${criteria.pax} nəfərlik qrupunuz və maraqlarınız üçün alqoritm tərəfindən ən yüksək uyğunluq balı toplayan səyahət.`,
+      tour: formatTour(bestMatch),
+      highlights: [
+        'Komfortlu nəqliyyat və peşəkar bələdçi müşayiəti',
+        'Marşrut boyu əsas tarixi və təbiət məkanlarına baxış',
+        'Rəsmi lisenziyalı turizm operatoru zəmanəti',
+      ],
+    });
+
+    // 2. Best Value
     const sortedByPrice = [...scoredTours].sort((a, b) => a.priceNumber - b.priceNumber);
-    const bestValue = sortedByPrice.find((t) => t.id !== bestMatch.id) || sortedByPrice[0] || bestMatch;
-
-    // 3. Luxury / VIP (Highest rated / premium)
-    const sortedByLuxury = [...scoredTours].sort((a, b) => (b.company?.rating || 0) - (a.company?.rating || 0));
-    const luxuryChoice = sortedByLuxury.find((t) => t.id !== bestMatch.id && t.id !== bestValue.id) || sortedByLuxury[0] || bestMatch;
-
-    const packages = [
-      {
-        badge: '🥇 Ən Uyğun Seçim (Best Match)',
-        tagline: `${criteria.pax} nəfərlik qrupunuz və maraqlarınız üçün alqoritm tərəfindən ən yüksək bal toplayan optimal səyahət.`,
-        tour: {
-          id: bestMatch.id,
-          title: bestMatch.title,
-          price: Number(bestMatch.price),
-          estTotalPrice: Number(bestMatch.price) * criteria.pax,
-          type: bestMatch.type,
-          startDate: bestMatch.startDate,
-          companyName: bestMatch.company?.name || 'Lisenziyalı Turizm Partnyoru',
-          rating: bestMatch.company?.rating || 4.9,
-          images: bestMatch.images ? JSON.parse(bestMatch.images || '[]') : [],
-        },
-        highlights: [
-          'Komfortlu nəqliyyat və peşəkar bələdçi müşayiəti',
-          'Təbiət və görməli yerlərdə foto-fasilələr',
-          'Müştəri məmnuniyyəti 98%+',
-        ],
-      },
-      {
-        badge: '🥈 Ən Qənaətcil Seçim (Best Value)',
-        tagline: 'Cibinizə qənaət edərək maksimum dolğun marşrut və unudulmaz təəssüratlar.',
-        tour: {
-          id: bestValue.id,
-          title: bestValue.title,
-          price: Number(bestValue.price),
-          estTotalPrice: Number(bestValue.price) * criteria.pax,
-          type: bestValue.type,
-          startDate: bestValue.startDate,
-          companyName: bestValue.company?.name || 'Premium Səyahət MMC',
-          rating: bestValue.company?.rating || 4.7,
-          images: bestValue.images ? JSON.parse(bestValue.images || '[]') : [],
-        },
+    const bestValue = sortedByPrice.find((t) => !usedIds.has(t.id));
+    if (bestValue) {
+      usedIds.add(bestValue.id);
+      packages.push({
+        tier: 'BEST_VALUE',
+        badge: 'Ən Qənaətcil Seçim',
+        tagline: 'Optimal büdcə çərçivəsində dolğun marşrut və etibarlı xidmət keyfiyyəti.',
+        tour: formatTour(bestValue),
         highlights: [
           'Sərfəli adambaşı qiymət',
-          'Səhər yeməyi və çay süfrəsi daxil',
-          '30% depozitlə bron imkanı',
+          'Şəffaf xidmət paketi və rahat planlama',
+          'Onlayn təsdiq və elektron QR vauçer',
         ],
-      },
-      {
-        badge: '🥉 Premium / VIP İstirahət (Luxury Choice)',
-        tagline: '5 ulduzlu otel qonaqlaması, VIP transfer və eksklüziv fərdi yanaşma.',
-        tour: {
-          id: luxuryChoice.id,
-          title: luxuryChoice.title,
-          price: Number(luxuryChoice.price),
-          estTotalPrice: Number(luxuryChoice.price) * criteria.pax,
-          type: luxuryChoice.type,
-          startDate: luxuryChoice.startDate,
-          companyName: luxuryChoice.company?.name || 'Royal Travel Club',
-          rating: luxuryChoice.company?.rating || 5.0,
-          images: luxuryChoice.images ? JSON.parse(luxuryChoice.images || '[]') : [],
-        },
+      });
+    }
+
+    // 3. Luxury / Premium Choice
+    const sortedByLuxury = [...scoredTours].sort(
+      (a, b) => Number(b.company?.rating || 0) - Number(a.company?.rating || 0) || b.priceNumber - a.priceNumber
+    );
+    const luxuryChoice = sortedByLuxury.find((t) => !usedIds.has(t.id));
+    if (luxuryChoice) {
+      usedIds.add(luxuryChoice.id);
+      packages.push({
+        tier: 'PREMIUM',
+        badge: 'Premium / VIP Seçim',
+        tagline: 'Yüksək reytinqli tərəfdaş agentlikdən genişləndirilmiş komfort və fərdi xidmət.',
+        tour: formatTour(luxuryChoice),
         highlights: [
-          'VIP səviyyəli transfer və limitsiz WiFi',
-          'Lüks oteldə spa və hovuz daxil',
-          'Xüsusi dequstasiya və milli şam yeməyi',
+          'Yüksək reytinqli tərəfdaş agentlik',
+          'Yüksək komfortlu transfer və yerləşdirmə',
+          'Prioritet müştəri dəstəyi',
         ],
-      },
-    ];
+      });
+    }
 
-    // Natural Azerbaijani Advice
-    const destText = criteria.destinations.length > 0 ? criteria.destinations.join(' və ') : 'Azərbaycanın füsunkar guşələri';
-    const adviceText = `Müşahidələrimizə əsasən, ${criteria.pax} nəfərlik ${
+    const destText =
+      criteria.destinations.length > 0 ? criteria.destinations.join(' və ') : 'Azərbaycanın aparıcı turizm bölgələri';
+    const adviceText = `Təhlilimizə əsasən, ${criteria.pax} nəfərlik ${
       criteria.groupType === 'FAMILY' ? 'ailəniz' : criteria.groupType === 'COUPLE' ? 'səyahətiniz' : 'qrupunuz'
-    } üçün ${destText} istiqaməti ən ideal seçimdir. ${
-      criteria.maxBudget ? `Nəzərdə tutduğunuz ~${criteria.maxBudget} AZN büdcə çərçivəsində` : 'Cari mövsümə uyğun olaraq'
-    } sizin üçün 3 fərqli kateqoriyada paket hazırladıq. Təbiət qoynunda gəzintilər üçün rahat ayaqqabı və ehtiyat isti geyim götürməyi tövsiyə edirik.`;
+    } üçün ${destText} istiqaməti uyğun seçimdir. ${
+      criteria.maxBudget ? `Nəzərdə tutduğunuz ~${criteria.maxBudget} AZN büdcə çərçivəsində` : 'Mövcud aktiv təkliflər arasından'
+    } sizin üçün ${packages.length} tövsiyə paketi hazırlandı.`;
 
-    // Audit log
-    try {
-      await prisma.aiSearchLog.create({
+    await prisma.aiSearchLog
+      .create({
         data: {
           userId: userId || null,
           prompt: promptText,
           parsedCriteria: JSON.stringify(criteria),
           recommendedIds: JSON.stringify(packages.map((p) => p.tour.id)),
         },
-      });
-    } catch (e) {
-      console.error('Failed to log AI search:', e);
-    }
+      })
+      .catch((e) => console.error('Failed to log AI search:', e));
 
     return {
       criteria,

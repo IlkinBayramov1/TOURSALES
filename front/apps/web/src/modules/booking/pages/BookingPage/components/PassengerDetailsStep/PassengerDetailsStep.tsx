@@ -8,6 +8,8 @@ interface PassengerDetailsStepProps {
   onUpdatePassenger: (seatNumber: number, field: keyof PassengerInfo, value: any) => void;
   onCopyDetailsToAll?: (sourceSeatNumber: number) => void;
   isForeignTour?: boolean;
+  onAddPassenger?: () => void;
+  onRemovePassenger?: (seatNumber: number) => void;
 }
 
 export const PassengerDetailsStep: React.FC<PassengerDetailsStepProps> = ({
@@ -15,13 +17,17 @@ export const PassengerDetailsStep: React.FC<PassengerDetailsStepProps> = ({
   onUpdatePassenger,
   onCopyDetailsToAll,
   isForeignTour = false,
+  onAddPassenger,
+  onRemovePassenger,
 }) => {
   return (
     <div className="web-passenger-step-wrapper">
       <div className="web-passenger-step-header">
         <h3 className="web-step-heading">Sərnişin Məlumatlarını Daxil Edin</h3>
         <p className="web-step-subheading">
-          Sığorta və bilet qeydiyyatı üçün hər bir oturacaq sahibinin ad, soyad və əlaqə məlumatları tələb olunur.
+          {isForeignTour
+            ? 'Xarici tur üçün hər bir səyahətçinin xarici pasport, doğum tarixi və əlaqə məlumatları tələb olunur.'
+            : 'Sığorta və bilet qeydiyyatı üçün hər bir oturacaq sahibinin ad, soyad və əlaqə məlumatları tələb olunur.'}
         </p>
       </div>
 
@@ -30,6 +36,8 @@ export const PassengerDetailsStep: React.FC<PassengerDetailsStepProps> = ({
         onUpdatePassenger={onUpdatePassenger}
         onCopyDetailsToAll={onCopyDetailsToAll}
         isForeignTour={isForeignTour}
+        onAddPassenger={onAddPassenger}
+        onRemovePassenger={onRemovePassenger}
       />
     </div>
   );

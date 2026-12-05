@@ -22,13 +22,15 @@
 .web-blog-hero h1 {
   font-size: 2.25rem;
   font-weight: 800;
+  color: #ffffff;
   margin: 0 0 1rem 0;
   letter-spacing: -0.02em;
 }
 
 .web-blog-hero p {
   font-size: 1.0625rem;
-  color: #94a3b8;
+  color: #ffffff;
+  opacity: 0.9;
   max-width: 620px;
   margin: 0 auto 2rem auto;
   line-height: 1.5;

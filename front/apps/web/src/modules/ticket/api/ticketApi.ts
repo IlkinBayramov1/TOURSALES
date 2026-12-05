@@ -17,10 +17,11 @@ export const ticketApi = {
   },
 
   getMyTickets: async (): Promise<SupportTicket[]> => {
-    const res = await axiosClient.get<{ success: boolean; data: SupportTicket[] }>(
+    const res = await axiosClient.get<any>(
       API_ENDPOINTS.TICKETS.MY_TICKETS
     );
-    return res.data?.data || [];
+    const raw = res.data?.data ?? res.data;
+    return Array.isArray(raw) ? raw : [];
   },
 
   getTicketDetails: async (id: string): Promise<SupportTicket> => {

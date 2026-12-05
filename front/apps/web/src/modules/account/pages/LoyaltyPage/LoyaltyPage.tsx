@@ -1,18 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  Gift, 
-  Coffee, 
-  Umbrella, 
-  Bus, 
-  PlaneTakeoff, 
-  History, 
-  ShieldCheck, 
-  Star, 
-  ArrowRight, 
-  ArrowUpRight, 
-  ArrowDownRight, 
-  ShoppingBag, 
+import {
+  Gift,
+  Coffee,
+  Bus,
+  PlaneTakeoff,
+  History,
+  ShieldCheck,
+  Star,
+  ArrowRight,
+  ArrowUpRight,
+  ArrowDownRight,
+  ShoppingBag,
   Zap,
   Sparkles,
   Award,
@@ -21,11 +20,9 @@ import {
   X,
   LogIn,
   Compass,
-  CheckCircle2,
-  Tag
 } from 'lucide-react';
 import { Spinner } from '@toursales/ui';
-import { AccountSidebar } from '../../components/AccountSidebar/AccountSidebar';
+import { AccountLayout } from '../../components/AccountLayout/AccountLayout';
 import { loyaltyApi } from '../../api/loyaltyApi';
 import { LoyaltyOffer, LoyaltyOverview, RedeemResult, LoyaltyHistoryItem } from '@toursales/types';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -228,22 +225,20 @@ export const LoyaltyPage: React.FC = () => {
     }
   };
 
-  const handleCopyVoucher = () => {
+  const handleCopyVoucher = async () => {
     if (!redeemedVoucher) return;
-    navigator.clipboard.writeText(redeemedVoucher.voucherCode);
-    setCopiedVoucher(true);
-    setTimeout(() => setCopiedVoucher(false), 2500);
+    try {
+      await navigator.clipboard.writeText(redeemedVoucher.voucherCode);
+      setCopiedVoucher(true);
+      setTimeout(() => setCopiedVoucher(false), 2500);
+    } catch {
+      toastError('Kodu kopyalamaq mümkün olmadı.');
+    }
   };
 
   return (
-    <div className="web-account-layout-container">
-      <div className="web-account-grid">
-        <aside className="web-account-sidebar-col">
-          <AccountSidebar />
-        </aside>
-
-        <main className="web-account-main-col">
-          {/* Header Banner */}
+    <AccountLayout>
+      {/* Header Banner */}
           <header className="web-loyalty-collection-banner">
             <div className="web-loyalty-banner-overlay" />
             <div className="web-loyalty-banner-content">
@@ -306,54 +301,54 @@ export const LoyaltyPage: React.FC = () => {
               {/* Bento Grid: FinTech Card & Quick Earn Rules */}
               <div className="web-loyalty-bento-grid">
                 {/* FinTech Virtual Card */}
-                <div className="web-vcard-wrapper">
+                <div className="web-loyalty-vcard-wrapper">
                   <div className="web-fintech-card" style={{ background: tierInfo.gradient }}>
-                    <div className="web-vcard-header">
-                      <div className="web-vcard-brand">
+                    <div className="web-loyalty-vcard-header">
+                      <div className="web-loyalty-vcard-brand">
                         <Gift size={16} /> TOURSALES Rewards
                       </div>
-                      <div className="web-vcard-tier-chip" style={{ borderColor: tierInfo.badgeColor, color: tierInfo.badgeColor }}>
+                      <div className="web-loyalty-vcard-tier-chip" style={{ borderColor: tierInfo.badgeColor, color: tierInfo.badgeColor }}>
                         <Award size={14} /> {tierInfo.label}
                       </div>
                     </div>
 
-                    <div className="web-vcard-body">
-                      <span className="web-vcard-label">İstifadə edilə bilən balans</span>
-                      <div className="web-vcard-points-wrap">
-                        <h2 className="web-vcard-points">{currentPoints.toLocaleString()}</h2>
-                        <span className="web-vcard-currency">XAL</span>
+                    <div className="web-loyalty-vcard-body">
+                      <span className="web-loyalty-vcard-label">İstifadə edilə bilən balans</span>
+                      <div className="web-loyalty-vcard-points-wrap">
+                        <h2 className="web-loyalty-vcard-points">{currentPoints.toLocaleString()}</h2>
+                        <span className="web-loyalty-vcard-currency">XAL</span>
                       </div>
 
                       {/* Tier Progress Bar */}
-                      <div className="web-vcard-progress-container">
-                        <div className="web-vcard-progress-labels">
+                      <div className="web-loyalty-vcard-progress-container">
+                        <div className="web-loyalty-vcard-progress-labels">
                           <span>Status: {tierInfo.currentTier}</span>
                           <span>{tierInfo.nextTier ? `${tierInfo.nextTier} üçün ${tierInfo.neededPoints} xal` : 'Maksimum Səviyyə'}</span>
                         </div>
-                        <div className="web-vcard-progress-track">
+                        <div className="web-loyalty-vcard-progress-track">
                           <div 
-                            className="web-vcard-progress-fill" 
+                            className="web-loyalty-vcard-progress-fill" 
                             style={{ width: `${tierInfo.progress}%`, backgroundColor: tierInfo.badgeColor }} 
                           />
                         </div>
                       </div>
                     </div>
 
-                    <div className="web-vcard-footer">
-                      <div className="web-vcard-user">
-                        <span className="web-vcard-name">
+                    <div className="web-loyalty-vcard-footer">
+                      <div className="web-loyalty-vcard-user">
+                        <span className="web-loyalty-vcard-name">
                           {isAuthenticated ? (user?.name || user?.email?.split('@')[0]) : 'Qonaq İstifadəçi'}
                         </span>
-                        <span className="web-vcard-member">
+                        <span className="web-loyalty-vcard-member">
                           {tierInfo.discount > 0 ? `Bütün turlara ${tierInfo.discount}% VIP Endirim` : 'Standart Üzvlük'}
                         </span>
                       </div>
                     </div>
 
                     {/* Ambient Glow Decorators */}
-                    <div className="web-vcard-circle1" />
-                    <div className="web-vcard-circle2" />
-                    <div className="web-vcard-glare" />
+                    <div className="web-loyalty-vcard-circle1" />
+                    <div className="web-loyalty-vcard-circle2" />
+                    <div className="web-loyalty-vcard-glare" />
                   </div>
                 </div>
 
@@ -537,8 +532,21 @@ export const LoyaltyPage: React.FC = () => {
                   ) : (
                     <div className="web-loyalty-history-list">
                       {overview.history.map((hist: LoyaltyHistoryItem) => {
-                        const isEarn = hist.type === 'EARNED' || hist.points > 0;
+                        const isEarn =
+                          hist.type === 'EARNED' || (hist as any).actionType === 'EARNED';
                         const pointsVal = Math.abs(hist.points);
+                        const rawDate = (hist as any).createdAt || hist.date;
+                        const parsedDate = rawDate ? new Date(rawDate) : null;
+                        const formattedDate =
+                          parsedDate && !Number.isNaN(parsedDate.getTime())
+                            ? parsedDate.toLocaleString('az-AZ', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : '';
                         return (
                           <div key={hist.id} className="web-loyalty-history-item">
                             <div className="web-history-icon-wrap">
@@ -551,15 +559,9 @@ export const LoyaltyPage: React.FC = () => {
 
                             <div className="web-history-details">
                               <h5 className="web-history-action">{hist.description}</h5>
-                              <span className="web-history-date">
-                                {new Date(hist.date).toLocaleString('az-AZ', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}
-                              </span>
+                              {formattedDate && (
+                                <span className="web-history-date">{formattedDate}</span>
+                              )}
                             </div>
 
                             <div className="web-history-points-wrap">
@@ -694,9 +696,7 @@ export const LoyaltyPage: React.FC = () => {
               </div>
             </div>
           )}
-        </main>
-      </div>
-    </div>
+    </AccountLayout>
   );
 };
 export default LoyaltyPage;

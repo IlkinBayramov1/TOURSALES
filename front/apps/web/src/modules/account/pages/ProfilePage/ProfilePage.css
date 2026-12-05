@@ -1,104 +1,212 @@
-.web-account-layout-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 2.5rem 1rem 5rem 1rem;
-}
+/* ==========================================================================
+   TOURSALES CORPORATE - PROFILE PAGE STYLES
+   ========================================================================== */
 
-.web-account-grid {
+.web-profile-stats-grid {
   display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 2rem;
-  align-items: start;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
 }
 
-@media (max-width: 900px) {
-  .web-account-grid {
-    grid-template-columns: 1fr;
-  }
+.web-profile-stat-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+  box-shadow: var(--shadow-xs);
 }
 
-.web-account-page-header {
-  margin-bottom: 2rem;
+.web-profile-stat-box:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--brand-primary);
 }
 
-.web-account-page-header h1 {
-  font-size: 1.75rem;
+.web-stat-box-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--primary-50);
+  border: 1px solid var(--primary-200);
+}
+
+.web-stat-icon-loyalty {
+  color: var(--accent-gold-600);
+}
+
+.web-stat-icon-bookings,
+.web-stat-icon-tours {
+  color: var(--brand-primary);
+}
+
+.web-stat-box-label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.web-stat-box-val {
+  font-size: 1.05rem;
   font-weight: 800;
-  color: var(--text-primary, #0f172a);
-  margin: 0 0 0.5rem 0;
-  letter-spacing: -0.02em;
-}
-
-.web-account-page-header p {
-  font-size: 0.9375rem;
-  color: var(--text-secondary, #64748b);
-  margin: 0;
+  color: var(--text-primary);
 }
 
 .web-profile-card {
-  padding: 2rem;
-  border-radius: var(--radius-2xl, 1.25rem);
-  background: var(--surface-card, #ffffff);
-  border: 1px solid var(--border-light, #e2e8f0);
-  margin-bottom: 2rem;
+  padding: 28px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .web-card-section-title {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 1.125rem;
+  gap: 8px;
+  font-size: 1.1rem;
   font-weight: 700;
-  color: var(--text-primary, #0f172a);
-  padding-bottom: 1rem;
-  margin-bottom: 1.5rem;
-  border-bottom: 1px solid var(--border-light, #f1f5f9);
+  color: var(--text-primary);
+  padding-bottom: 14px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.web-card-section-title h3 {
+  margin: 0;
+  font-size: 1.08rem;
 }
 
 .web-form-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 1.5rem;
-}
-
-@media (max-width: 640px) {
-  .web-form-grid {
-    grid-template-columns: 1fr;
-  }
+  gap: 18px;
 }
 
 .web-profile-role-box {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .web-role-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-primary, #0f172a);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .web-role-badge-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-top: 0.25rem;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .web-verified-text {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.8125rem;
-  color: var(--success-600, #16a34a);
-  font-weight: 500;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--success-600);
 }
 
 .web-form-actions {
+  margin-top: 20px;
   display: flex;
   justify-content: flex-end;
-  margin-top: 1.75rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border-light, #f1f5f9);
+}
+
+/* 2FA Section */
+.web-2fa-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.web-2fa-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.web-2fa-desc {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  max-width: 560px;
+}
+
+.web-2fa-setup-box {
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.web-2fa-qr {
+  width: 160px;
+  height: 160px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  padding: 6px;
+}
+
+.web-2fa-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.web-2fa-secret {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.web-2fa-verify-row,
+.web-2fa-disable-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 360px;
+}
+
+.web-2fa-btn-group {
+  display: flex;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .web-profile-stats-grid,
+  .web-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .web-profile-card {
+    padding: 20px;
+  }
 }

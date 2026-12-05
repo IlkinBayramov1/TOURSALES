@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Check, AlertTriangle, ShieldCheck, Landmark, RefreshCw } from 'lucide-react';
 import { Company } from '@toursales/types';
 import { Button } from '@toursales/ui';
 import './BankingTab.css';
@@ -290,7 +291,7 @@ export const BankingTab: React.FC<BankingTabProps> = ({
       {notification && (
         <div className={`tab-notification ${notification.type}`}>
           <div className="notification-icon">
-            {notification.type === 'success' ? '✓' : '⚠️'}
+            {notification.type === 'success' ? <Check size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
           </div>
           <span>{notification.text}</span>
         </div>
@@ -298,7 +299,7 @@ export const BankingTab: React.FC<BankingTabProps> = ({
 
       {/* Info Callout with Audit Notification */}
       <div className="banking-security-callout">
-        <div className="callout-icon">🛡️</div>
+        <div className="callout-icon"><ShieldCheck size={20} strokeWidth={1.75} /></div>
         <div className="callout-body">
           <div className="callout-header-row">
             <h4>Rəsmi Hesablaşma və Çıxarış Təhlükəsizliyi</h4>
@@ -349,7 +350,7 @@ export const BankingTab: React.FC<BankingTabProps> = ({
               {detectedBank && (
                 <div className="detected-bank-card">
                   <div className="detected-bank-info">
-                    <span className="detected-bank-icon">🏦</span>
+                    <span className="detected-bank-icon"><Landmark size={18} strokeWidth={1.75} /></span>
                     <div>
                       <strong className="detected-bank-title">{detectedBank.name}</strong>
                       <span className="detected-bank-meta">SWIFT: {detectedBank.swift} • Kod: {detectedBank.code}</span>
@@ -441,7 +442,7 @@ export const BankingTab: React.FC<BankingTabProps> = ({
                 onClick={syncPayoutAccount}
                 title="Yuxarıdakı əsas IBAN ilə eyniləşdir"
               >
-                🔄 Əsas IBAN-ı Tətbiq Et
+                <RefreshCw size={13} strokeWidth={1.75} style={{ marginRight: 4 }} /> Əsas IBAN-ı Tətbiq Et
               </button>
             </div>
             <input

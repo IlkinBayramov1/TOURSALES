@@ -34,11 +34,11 @@
 }
 
 .web-footer-pin {
-  color: var(--brand-accent, #ff385c);
+  color: var(--brand-primary, #2563eb);
 }
 
 .web-footer-logo span {
-  color: var(--brand-accent, #ff385c);
+  color: var(--brand-primary, #2563eb);
 }
 
 .web-footer-desc {

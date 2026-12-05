@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Button, StarRating } from '@toursales/ui';
+import { parseApiError } from '@/shared/api/errorHandler';
 import './AddReviewModal.css';
 
 interface AddReviewModalProps {
@@ -26,9 +27,13 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
       return;
     }
     setError('');
-    await onSubmit(rating, comment);
-    setComment('');
-    onClose();
+    try {
+      await onSubmit(rating, comment);
+      setComment('');
+      onClose();
+    } catch (err) {
+      setError(parseApiError(err));
+    }
   };
 
   return (

@@ -1,17 +1,34 @@
 import cron from 'node-cron';
 import prisma from '../config/db.js';
+import env from '../config/env.js';
 import whatsappProvider from '../modules/notifications/whatsapp.provider.js';
 import subscriptionsService from '../modules/subscriptions/subscriptions.service.js';
 
+let scheduledTasks = [];
+
+export const stopCronJobs = () => {
+  for (const task of scheduledTasks) {
+    try {
+      task.stop();
+    } catch (err) {
+      console.error('[Cron Job] Task dayandırılarkən xəta:', err.message);
+    }
+  }
+  scheduledTasks = [];
+};
+
 export const startCronJobs = () => {
-  // 1. Hər gün saat 00:00-da işləyir (Abunəlik və Arxivlənmə)
-  cron.schedule('0 0 * * *', async () => {
-    console.log('[Cron Job] Gündəlik abunəlik və tur arxivlənməsi yoxlanışı başladı...');
+  if (scheduledTasks.length > 0) {
+    stopCronJobs();
+  }
+
+  // 1. Hər gün saat 00:00-da işləyir (Abunəlik, Arxivlənmə, Sessiya və Tender Təmizliyi)
+  const dailyTask = cron.schedule('0 0 * * *', async () => {
     try {
       const now = new Date();
 
       // 1. Vaxtı keçmiş Pending abunəlik ödənişlərini 'Overdue' edirik
-      const overduePayments = await prisma.subscriptionPayment.updateMany({
+      await prisma.subscriptionPayment.updateMany({
         where: {
           dueDate: { lt: now },
           status: 'Pending'
@@ -20,10 +37,9 @@ export const startCronJobs = () => {
           status: 'Overdue'
         }
       });
-      console.log(`[Cron Job] ${overduePayments.count} abunəlik ödənişinin statusu 'Overdue' olaraq yeniləndi.`);
 
       // 2. Başlama tarixi keçmiş turları 'Archived' statusuna gətiririk
-      const archivedTours = await prisma.tour.updateMany({
+      await prisma.tour.updateMany({
         where: {
           startDate: { lt: now },
           status: 'Active'
@@ -32,19 +48,44 @@ export const startCronJobs = () => {
           status: 'Archived'
         }
       });
-      console.log(`[Cron Job] ${archivedTours.count} keçmiş tur 'Archived' statusuna gətirildi.`);
 
-      // 3. Avtomatik abunəlik uzadılması (Balansdan avto-çıxılma)
-      const renewSummary = await subscriptionsService.processSubscriptionAutoRenewals();
-      console.log(`[Cron Job] Avtomatik abunəlik yenilənməsi tamamlandı:`, renewSummary);
+      // 3. Müddəti bitmiş RefreshSession və köhnəlmiş Session qeydlərinin təmizlənməsi
+      await prisma.refreshSession.deleteMany({
+        where: {
+          OR: [
+            { expiresAt: { lt: now } },
+            { revokedAt: { lt: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) } }
+          ]
+        }
+      });
 
+      const sessionExpiryCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      await prisma.session.deleteMany({
+        where: {
+          createdAt: { lt: sessionExpiryCutoff }
+        }
+      });
+
+      // 4. Müddəti bitmiş fərdi tur tender sorğularını (CustomTourRequest) 'EXPIRED' edirik
+      await prisma.customTourRequest.updateMany({
+        where: {
+          expiresAt: { lt: now },
+          status: { in: ['OPEN_FOR_BIDS', 'BIDS_REVIEW'] }
+        },
+        data: {
+          status: 'EXPIRED'
+        }
+      });
+
+      // 5. Avtomatik abunəlik uzadılması (Balansdan avto-çıxılma)
+      await subscriptionsService.processSubscriptionAutoRenewals();
     } catch (error) {
       console.error('[Cron Job] Gündəlik iş zamanı xəta yarandı:', error);
     }
   });
 
   // 2. Hər 30 dəqiqədən bir işləyir: WhatsApp 24h və 2h çıxış xatırlatmaları
-  cron.schedule('*/30 * * * *', async () => {
+  const departureReminderTask = cron.schedule('*/30 * * * *', async () => {
     try {
       const now = new Date();
       const in25Hours = new Date(now.getTime() + 25 * 60 * 60 * 1000);
@@ -66,9 +107,13 @@ export const startCronJobs = () => {
       });
 
       for (const tour of tours24h) {
+        const template24h = tour.type === 'FOREIGN' ? 'flight_reminder_24h' : 'departure_reminder_24h';
         for (const booking of tour.bookings) {
           const alreadySent = await prisma.notificationDeliveryLog.findFirst({
-            where: { bookingId: booking.id, templateName: 'departure_reminder_24h' }
+            where: {
+              bookingId: booking.id,
+              templateName: { in: [template24h, 'departure_reminder_24h', 'flight_reminder_24h'] }
+            }
           });
           if (!alreadySent) {
             await whatsappProvider.sendDepartureReminder24h(booking, tour).catch(() => {});
@@ -76,7 +121,7 @@ export const startCronJobs = () => {
         }
       }
 
-      // B) 2 saat qalmış avtobus anonsu
+      // B) 2 saat qalmış çıxış / uçuş qeydiyyatı xatırlatması
       const tours2h = await prisma.tour.findMany({
         where: {
           startDate: { gte: in1Hour, lte: in2Hours },
@@ -90,9 +135,13 @@ export const startCronJobs = () => {
       });
 
       for (const tour of tours2h) {
+        const template2h = tour.type === 'FOREIGN' ? 'flight_checkin_reminder_2h' : 'departure_reminder_2h';
         for (const booking of tour.bookings) {
           const alreadySent = await prisma.notificationDeliveryLog.findFirst({
-            where: { bookingId: booking.id, templateName: 'departure_reminder_2h' }
+            where: {
+              bookingId: booking.id,
+              templateName: { in: [template2h, 'departure_reminder_2h', 'flight_checkin_reminder_2h'] }
+            }
           });
           if (!alreadySent) {
             await whatsappProvider.sendDepartureReminder2h(booking, tour).catch(() => {});
@@ -104,12 +153,20 @@ export const startCronJobs = () => {
     }
   });
 
-  // 3. Hər 1 saatdan bir: 30/70 Depozit Qalıq Ödəniş Xatırlatmaları və Gecikmə Monitorinqi
-  cron.schedule('0 * * * *', async () => {
-    console.log('[Cron Job] Depozit qalıq ödənişləri və son tarixlər yoxlanılır...');
+  // 3. Hər 1 saatdan bir: 30/70 Depozit Qalıq Ödəniş Xatırlatmaları, Gecikmə Monitorinqi və Müddəti Bitmiş Tenderlər
+  const hourlyTask = cron.schedule('0 * * * *', async () => {
     try {
       const now = new Date();
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+      const frontendUrl = (env.FRONTEND_WEB_URL || 'http://localhost:5173').replace(/\/+$/, '');
+
+      // Müddəti bitmiş fərdi tur sorğularının statusunu yenilə
+      await prisma.customTourRequest.updateMany({
+        where: {
+          expiresAt: { lt: now },
+          status: { in: ['OPEN_FOR_BIDS', 'BIDS_REVIEW'] }
+        },
+        data: { status: 'EXPIRED' }
+      });
 
       // Qalıq borcu olan aktiv rezervasiyaları tap
       const pendingDeposits = await prisma.booking.findMany({
@@ -158,7 +215,7 @@ export const startCronJobs = () => {
             await whatsappProvider.sendWhatsAppMessage({
               to: booking.contactNumber,
               templateName: 'deposit_reminder_3d',
-              bodyText: `Hörmətli ${booking.passengerName}, ${booking.tour.title} turu üçün qalan ${remaining} AZN məbləğin son ödənişinə 3 gün qaldı! Zəhmət olmasa ödənişi vaxtında tamamlayın: ${balanceUrl}`,
+              bodyText: `Hörmətli ${booking.passengerName}, ${booking.tour.title} turu üçün qalan ${remaining} AZN məbləğin son ödənişinə 3 gün qaldı. Zəhmət olmasa ödənişi vaxtında tamamlayın: ${balanceUrl}`,
               bookingId: booking.id
             }).catch(() => {});
           }
@@ -173,7 +230,7 @@ export const startCronJobs = () => {
             await whatsappProvider.sendWhatsAppMessage({
               to: booking.contactNumber,
               templateName: 'deposit_reminder_1d',
-              bodyText: `DİQQƏT: Sabah ${booking.tour.title} turu üçün qalan ${remaining} AZN depozit ödənişinin SON GÜNÜDÜR! Bronunuzun ləğv edilməməsi üçün indi ödəyin: ${balanceUrl}`,
+              bodyText: `DIQQET: Sabah ${booking.tour.title} turu üçün qalan ${remaining} AZN depozit ödənişinin son günüdür. Bronunuzun ləğv edilməməsi üçün indi ödəyin: ${balanceUrl}`,
               bookingId: booking.id
             }).catch(() => {});
           }
@@ -185,7 +242,6 @@ export const startCronJobs = () => {
             where: { id: booking.id },
             data: { paymentStatus: 'OVERDUE' }
           });
-          console.log(`[Cron Job] Rezervasiya ${booking.id} üçün depozit son tarixi keçdi. Status: OVERDUE`);
         }
       }
     } catch (err) {
@@ -193,7 +249,7 @@ export const startCronJobs = () => {
     }
   });
 
-  console.log('[Cron Job] Gündəlik, WhatsApp və Depozit avtomatlaşdırılmış işləri planlaşdırıldı.');
+  scheduledTasks = [dailyTask, departureReminderTask, hourlyTask];
 };
-export default startCronJobs;
 
+export default startCronJobs;

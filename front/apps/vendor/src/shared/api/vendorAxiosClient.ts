@@ -12,6 +12,7 @@ export const vendorStorage = {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem('toursales_vendor_user');
+    localStorage.removeItem('vendor_simulation_agency_role');
   },
 };
 

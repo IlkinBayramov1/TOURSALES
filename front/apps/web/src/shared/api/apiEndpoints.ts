@@ -6,17 +6,20 @@ export const API_ENDPOINTS = {
     REFRESH_TOKEN: '/api/v1/auth/refresh-token',
     LOGOUT: '/api/v1/auth/logout',
     VERIFY_2FA: '/api/v1/auth/verify-2fa',
-    ENABLE_2FA: '/api/v1/auth/enable-2fa',
+    ENABLE_2FA: '/api/v1/auth/2fa/enable',
     ME: '/api/v1/auth/me',
   },
 
   // Tours
   TOURS: {
     LIST: '/api/v1/tours',
+    TRENDING_DESTINATIONS: '/api/v1/tours/trending-destinations',
     DETAIL: (id: string) => `/api/v1/tours/${id}`,
     SEATS: (id: string) => `/api/v1/tours/${id}/seats`,
     LOCK_SEAT: (id: string) => `/api/v1/tours/${id}/seats/lock`,
     RELEASE_SEAT: (id: string) => `/api/v1/tours/${id}/seats/release`,
+    EXTEND_SEAT: (id: string) => `/api/v1/tours/${id}/seats/extend`,
+    WAITING_LIST: (id: string) => `/api/v1/tours/${id}/waiting-list`,
     CALCULATE_PRICE: (id: string) => `/api/v1/tours/${id}/calculate-price`,
     REVIEWS: (id: string) => `/api/v1/tours/${id}/reviews`,
   },
@@ -27,8 +30,6 @@ export const API_ENDPOINTS = {
     MY_BOOKINGS: '/api/v1/bookings/my',
     DETAIL: (id: string) => `/api/v1/bookings/${id}`,
     CANCEL: (id: string) => `/api/v1/bookings/${id}/cancel`,
-    VOUCHER: (id: string) => `/api/v1/bookings/${id}/voucher`,
-    VERIFY_QR: '/api/v1/bookings/verify-qr',
   },
 
   // Vouchers & Tickets
@@ -42,13 +43,16 @@ export const API_ENDPOINTS = {
   PAYMENTS: {
     INIT: '/api/v1/payments/init',
     PROVIDERS: '/api/v1/payments/providers',
-    STATUS: (id: string) => `/api/v1/payments/${id}/status`,
+    DETECT_BIN: '/api/v1/payments/detect-bin',
+    BALANCE_INFO: (id: string) => `/api/v1/payments/balance-info/${id}`,
+    PAY_BALANCE: '/api/v1/payments/pay-balance',
+    SIMULATE_SUCCESS: '/api/v1/payments/simulate-success',
   },
 
   // Common (Currencies, Geofence, i18n)
   COMMON: {
     CURRENCIES: '/api/v1/common/currencies',
-    GEOFENCE: '/api/v1/common/geofence',
+    GEOFENCE: '/api/v1/common/geofence/check-arrival',
   },
 
   // Sponsored Ads
@@ -85,8 +89,9 @@ export const API_ENDPOINTS = {
 
   // CMS
   CMS: {
-    BLOGS: '/api/v1/cms/blogs',
-    FAQS: '/api/v1/cms/faqs',
+    BLOGS: '/api/v1/cms/blog',
+    FAQS: '/api/v1/cms/faq',
+    CONTACT: '/api/v1/cms/contact',
   },
 
   // Hotels & Accommodation

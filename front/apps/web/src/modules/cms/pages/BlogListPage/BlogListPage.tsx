@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Search, Sparkles } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import { Spinner, Input } from '@toursales/ui';
 import { cmsApi, BlogPost } from '../../api/cmsApi';
 import { BlogCard } from '../../components/BlogCard/BlogCard';
@@ -27,13 +27,24 @@ export const BlogListPage: React.FC = () => {
     fetchBlogs();
   }, []);
 
-  const allTags = ['ALL', ...Array.from(new Set(posts.flatMap((p) => p.tags)))];
+  const allTags = [
+    'ALL',
+    ...Array.from(
+      new Set(posts.flatMap((p) => (Array.isArray(p.tags) ? p.tags : [])))
+    ),
+  ];
 
   const filteredPosts = posts.filter((post) => {
-    const matchesSearch =
-      post.title.toLowerCase().includes(search.toLowerCase()) ||
-      post.summary.toLowerCase().includes(search.toLowerCase());
-    const matchesTag = selectedTag === 'ALL' || post.tags.includes(selectedTag);
+    const titleText = (post.title || '').toLowerCase();
+    const summaryText = (
+      post.summary ||
+      (post.content ? post.content.replace(/<[^>]+>/g, '').slice(0, 150) : '')
+    ).toLowerCase();
+    const query = search.toLowerCase();
+    const postTags = Array.isArray(post.tags) ? post.tags : [];
+
+    const matchesSearch = titleText.includes(query) || summaryText.includes(query);
+    const matchesTag = selectedTag === 'ALL' || postTags.includes(selectedTag);
     return matchesSearch && matchesTag;
   });
 

@@ -1,7 +1,11 @@
 import express from 'express';
 import { commonController } from './common.controller.js';
+import { cmsController } from '../cms/cms.controller.js';
 import { publicUpload } from '../../utils/file-uploader.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
+import { roleMiddleware } from '../../middlewares/role.middleware.js';
+import { uploadRateLimiter } from '../../middlewares/rate-limiter.middleware.js';
+import { ROLES } from '../../config/constants.js';
 
 const router = express.Router();
 
@@ -17,13 +21,18 @@ const handleUploadFile = (req, res, next) => {
   });
 };
 
-import { cmsController } from '../cms/cms.controller.js';
-
 router.get('/currencies', commonController.getCurrencies);
 router.get('/currencies/convert', commonController.convertCurrency);
 router.post('/geofence/check-arrival', commonController.checkGeofence);
 router.post('/i18n/translate', commonController.translate);
-router.post('/upload', authMiddleware(), handleUploadFile, commonController.uploadImage);
+router.post(
+  '/upload',
+  authMiddleware(),
+  roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN, ROLES.USER),
+  uploadRateLimiter,
+  handleUploadFile,
+  commonController.uploadImage
+);
 
 // CMS aliases for web client
 router.get('/blogs', cmsController.getBlogs);

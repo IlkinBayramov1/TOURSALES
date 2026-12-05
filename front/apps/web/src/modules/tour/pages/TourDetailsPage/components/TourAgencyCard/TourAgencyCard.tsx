@@ -53,8 +53,13 @@ export const TourAgencyCard: React.FC<TourAgencyCardProps> = ({ company, tourId 
   }
 
   const cleanPhone = company.phoneNumber?.replace(/\D/g, '') || '';
-  const waLink = cleanPhone 
-    ? `https://wa.me/${cleanPhone.startsWith('994') ? cleanPhone : '994' + cleanPhone}` 
+  const normalizedWaPhone = cleanPhone
+    ? cleanPhone.startsWith('994')
+      ? cleanPhone
+      : `994${cleanPhone.replace(/^0+/, '')}`
+    : '';
+  const waLink = normalizedWaPhone
+    ? `https://wa.me/${normalizedWaPhone}`
     : SUPPORT_CONTACTS.whatsappUrlWithText(`Salam, "${company.name}" turu haqqında məlumat almaq istəyirəm.`);
 
   return (
@@ -104,7 +109,7 @@ export const TourAgencyCard: React.FC<TourAgencyCardProps> = ({ company, tourId 
         <button 
           type="button" 
           className="web-btn-agency-wa" 
-          style={{ background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)', color: '#fff', border: 'none', cursor: 'pointer' }}
+          style={{ background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)', color: '#fff', border: 'none', cursor: 'pointer' }}
           onClick={() => {
             window.dispatchEvent(new CustomEvent('open-chat', {
               detail: {

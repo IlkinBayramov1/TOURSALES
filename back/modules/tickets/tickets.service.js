@@ -1,34 +1,91 @@
 import prisma from '../../config/db.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+import { generateUniqueId } from '../../utils/id-generator.js';
 import notificationsService from '../notifications/notifications.service.js';
+
+const computeRefundPolicy = (startDate, totalPaid) => {
+  const departure = new Date(startDate).getTime();
+  const now = Date.now();
+  const hoursLeft = (departure - now) / (1000 * 3600);
+  const daysLeft = Math.ceil(hoursLeft / 24);
+  const safePaid = Number(totalPaid || 0);
+
+  let refundPercent = 30;
+  let policyTier = 'LAST_MINUTE_REFUND';
+  let policyExplanation =
+    'Səfərə 24 saatdan az vaxt qaldığı üçün vahid ləğv siyasətinə əsasən 70% cərimə tutulur, 30% geri qaytarılma tətbiq olunur.';
+
+  if (hoursLeft >= 72) {
+    refundPercent = 100;
+    policyTier = 'FULL_REFUND';
+    policyExplanation =
+      'Səfərə 72 saat və daha çox vaxt qaldığı üçün vahid ləğv siyasətinə əsasən 100% tam geri qaytarılma tətbiq olunur.';
+  } else if (hoursLeft >= 24) {
+    refundPercent = 70;
+    policyTier = 'PARTIAL_REFUND';
+    policyExplanation =
+      'Səfərə 24-72 saat qaldığı üçün vahid ləğv siyasətinə əsasən 30% cərimə tutulur, 70% geri qaytarılma tətbiq olunur.';
+  }
+
+  const recommendedAmount = Math.round(safePaid * (refundPercent / 100) * 100) / 100;
+
+  return {
+    hoursLeft: Math.max(0, Math.round(hoursLeft)),
+    daysLeft,
+    refundPercent,
+    totalPaid: safePaid,
+    recommendedAmount,
+    policyExplanation,
+    policyTier,
+  };
+};
+
+const isStaffUser = (user) =>
+  user?.role === ROLES.SUPERADMIN || (user?.role === ROLES.VENDOR && Boolean(user?.companyId));
+
+const assertTicketParticipant = (ticket, currentUser) => {
+  if (!currentUser) {
+    throw ApiError.unauthorized('Autentifikasiya tələb olunur.');
+  }
+  if (currentUser.role === ROLES.SUPERADMIN) return true;
+  if (currentUser.role === ROLES.VENDOR) {
+    if (currentUser.companyId && ticket.companyId === currentUser.companyId) return true;
+    throw ApiError.forbidden('Bu dəstək bileti sizin şirkətə aid deyil.');
+  }
+  if (ticket.userId === currentUser.id) return true;
+  throw ApiError.forbidden('Bu dəstək biletinə giriş icazəniz yoxdur.');
+};
 
 class TicketsService {
   /**
    * Create a new support ticket
    */
-  async createTicket(userId, {
-    companyId = null,
-    bookingId = null,
-    category = 'GENERAL_SUPPORT',
-    priority = 'MEDIUM',
-    subject,
-    description,
-    requestedRefund = null,
-    attachments = null,
-    senderRole = 'USER',
-  }) {
-    if (!subject || !description) {
-      throw new Error('Mövzu və müraciət mətni tələb olunur.');
+  async createTicket(
+    userId,
+    {
+      companyId = null,
+      bookingId = null,
+      category = 'GENERAL_SUPPORT',
+      priority = 'MEDIUM',
+      subject,
+      description,
+      requestedRefund = null,
+      attachments = null,
+      senderRole = 'USER',
+    }
+  ) {
+    if (!subject || !String(subject).trim() || !description || !String(description).trim()) {
+      throw ApiError.badRequest('Mövzu və müraciət mətni tələb olunur.');
     }
 
-    const ticketNumber = 'TCK-' + Math.floor(100000 + Math.random() * 900000);
-    const id = 'T-' + Math.floor(100000 + Math.random() * 900000);
+    const id = await generateUniqueId('TCK', 'supportTicket');
+    const ticketNumber = id;
 
-    // Auto-calculate recommended refund policy if this is a refund request linked to a booking
     let recommendedRefund = null;
     let targetCompanyId = companyId;
 
     if (bookingId) {
-      // Find booking (Tour or Hotel)
       const tourBooking = await prisma.booking.findUnique({
         where: { id: bookingId },
         include: { tour: true },
@@ -38,23 +95,28 @@ class TicketsService {
         targetCompanyId = targetCompanyId || tourBooking.companyId;
 
         if (category === 'REFUND_REQUEST' && tourBooking.tour?.startDate) {
-          const now = Date.now();
-          const departure = new Date(tourBooking.tour.startDate).getTime();
-          const daysLeft = Math.ceil((departure - now) / (1000 * 3600 * 24));
           const totalPaid = Number(tourBooking.paidAmount || tourBooking.totalAmount || 0);
-
-          if (daysLeft >= 7) {
-            recommendedRefund = totalPaid; // 100% refund
-          } else if (daysLeft >= 3) {
-            recommendedRefund = Math.round(totalPaid * 0.7 * 100) / 100; // 70% refund
-          } else {
-            recommendedRefund = 0; // 0% non-refundable
+          recommendedRefund = computeRefundPolicy(tourBooking.tour.startDate, totalPaid).recommendedAmount;
+        }
+      } else {
+        const hotelBooking = await prisma.hotelBooking.findUnique({
+          where: { id: bookingId },
+        });
+        if (hotelBooking) {
+          targetCompanyId = targetCompanyId || hotelBooking.companyId;
+          if (category === 'REFUND_REQUEST' && hotelBooking.checkInDate) {
+            const totalPaid = Number(hotelBooking.paidAmount || hotelBooking.totalAmount || 0);
+            recommendedRefund = computeRefundPolicy(hotelBooking.checkInDate, totalPaid).recommendedAmount;
           }
         }
       }
     }
 
-    const attachmentsJson = attachments ? (typeof attachments === 'string' ? attachments : JSON.stringify(attachments)) : null;
+    const attachmentsJson = attachments
+      ? typeof attachments === 'string'
+        ? attachments
+        : JSON.stringify(attachments)
+      : null;
 
     const ticket = await prisma.supportTicket.create({
       data: {
@@ -66,9 +128,12 @@ class TicketsService {
         category,
         priority,
         status: 'OPEN',
-        subject,
-        description,
-        requestedRefund: requestedRefund !== null && requestedRefund !== undefined ? Number(requestedRefund) : recommendedRefund,
+        subject: String(subject).trim(),
+        description: String(description).trim(),
+        requestedRefund:
+          requestedRefund !== null && requestedRefund !== undefined && requestedRefund !== ''
+            ? Number(requestedRefund)
+            : recommendedRefund,
         attachments: attachmentsJson,
       },
       include: {
@@ -77,26 +142,30 @@ class TicketsService {
       },
     });
 
-    // Create initial message in ticket thread
-    const messageId = 'TM-' + Math.floor(100000 + Math.random() * 900000);
+    const messageId = await generateUniqueId('TM', 'ticketMessage');
     await prisma.ticketMessage.create({
       data: {
         id: messageId,
         ticketId: ticket.id,
         senderId: userId,
         senderRole: senderRole || 'USER',
-        message: description,
+        message: String(description).trim(),
         attachments: attachmentsJson,
         isInternalNote: false,
       },
     });
 
-    notificationsService.broadcastTicketCreated(ticket);
+    try {
+      notificationsService.broadcastTicketCreated(ticket);
+    } catch (e) {
+      console.warn('Ticket created broadcast warning:', e.message);
+    }
+
     return ticket;
   }
 
   /**
-   * Get tickets for customer
+   * Get tickets for customer (strips internalNotes)
    */
   async getMyTickets(userId, filters = {}) {
     const where = { userId };
@@ -104,13 +173,20 @@ class TicketsService {
     if (filters.category && filters.category !== 'ALL') where.category = filters.category;
     if (filters.priority && filters.priority !== 'ALL') where.priority = filters.priority;
 
-    return prisma.supportTicket.findMany({
+    const tickets = await prisma.supportTicket.findMany({
       where,
       include: {
         company: { select: { id: true, name: true } },
       },
       orderBy: { updatedAt: 'desc' },
     });
+
+    return tickets.map(({ internalNotes, ...t }) => ({
+      ...t,
+      escalatedToAdmin: t.status === 'ESCALATED_TO_ADMIN',
+      requestedRefund: t.requestedRefund !== null && t.requestedRefund !== undefined ? Number(t.requestedRefund) : null,
+      approvedRefund: t.approvedRefund !== null && t.approvedRefund !== undefined ? Number(t.approvedRefund) : null,
+    }));
   }
 
   /**
@@ -125,25 +201,15 @@ class TicketsService {
     }
 
     const where = { companyId };
-
-    // Status filter
-    if (filters.status && filters.status !== 'ALL') {
-      where.status = filters.status;
+    if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+    if (filters.priority && filters.priority !== 'ALL') where.priority = filters.priority;
+    if (filters.category && filters.category !== 'ALL') where.category = filters.category;
+    if (filters.escalatedOnly === true || filters.escalatedOnly === 'true') {
+      where.status = 'ESCALATED_TO_ADMIN';
     }
 
-    // Priority filter
-    if (filters.priority && filters.priority !== 'ALL') {
-      where.priority = filters.priority;
-    }
-
-    // Category filter
-    if (filters.category && filters.category !== 'ALL') {
-      where.category = filters.category;
-    }
-
-    // Search query
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim();
+    if (filters.search && String(filters.search).trim()) {
+      const q = String(filters.search).trim();
       where.OR = [
         { ticketNumber: { contains: q } },
         { subject: { contains: q } },
@@ -154,20 +220,19 @@ class TicketsService {
       ];
     }
 
-    // 1. Fetch matching tickets
-    const rawTickets = await prisma.supportTicket.findMany({
-      where,
-      include: {
-        user: { select: { id: true, name: true, email: true, phoneNumber: true } },
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
-
-    // 2. Compute global vendor KPI stats
-    const allVendorTickets = await prisma.supportTicket.findMany({
-      where: { companyId },
-      select: { id: true, status: true, priority: true },
-    });
+    const [rawTickets, allVendorTickets] = await Promise.all([
+      prisma.supportTicket.findMany({
+        where,
+        include: {
+          user: { select: { id: true, name: true, email: true, phoneNumber: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      prisma.supportTicket.findMany({
+        where: { companyId },
+        select: { id: true, status: true, priority: true },
+      }),
+    ]);
 
     const stats = {
       total: allVendorTickets.length,
@@ -179,7 +244,6 @@ class TicketsService {
       closed: allVendorTickets.filter((t) => t.status === 'CLOSED').length,
     };
 
-    // 3. Hydrate basic booking info
     const bookingIds = [...new Set(rawTickets.map((t) => t.bookingId).filter(Boolean))];
     const bookingsMap = new Map();
 
@@ -210,7 +274,7 @@ class TicketsService {
       return {
         ...ticket,
         escalatedToAdmin: ticket.status === 'ESCALATED_TO_ADMIN',
-        requestedRefund: ticket.requestedRefund ? Number(ticket.requestedRefund) : null,
+        requestedRefund: ticket.requestedRefund !== null && ticket.requestedRefund !== undefined ? Number(ticket.requestedRefund) : null,
         approvedRefund: ticket.approvedRefund !== null && ticket.approvedRefund !== undefined ? Number(ticket.approvedRefund) : null,
         booking: bookingInfo,
       };
@@ -220,15 +284,19 @@ class TicketsService {
   }
 
   /**
-   * Get all tickets for SuperAdmin
+   * Get all tickets for SuperAdmin (supports escalatedOnly=true filter)
    */
   async getAllTicketsAdmin(filters = {}) {
     const where = {};
-    if (filters.status && filters.status !== 'ALL') where.status = filters.status;
+    if (filters.escalatedOnly === true || filters.escalatedOnly === 'true') {
+      where.status = 'ESCALATED_TO_ADMIN';
+    } else if (filters.status && filters.status !== 'ALL') {
+      where.status = filters.status;
+    }
     if (filters.category && filters.category !== 'ALL') where.category = filters.category;
     if (filters.priority && filters.priority !== 'ALL') where.priority = filters.priority;
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim();
+    if (filters.search && String(filters.search).trim()) {
+      const q = String(filters.search).trim();
       where.OR = [
         { ticketNumber: { contains: q } },
         { subject: { contains: q } },
@@ -249,15 +317,15 @@ class TicketsService {
     return tickets.map((t) => ({
       ...t,
       escalatedToAdmin: t.status === 'ESCALATED_TO_ADMIN',
-      requestedRefund: t.requestedRefund ? Number(t.requestedRefund) : null,
+      requestedRefund: t.requestedRefund !== null && t.requestedRefund !== undefined ? Number(t.requestedRefund) : null,
       approvedRefund: t.approvedRefund !== null && t.approvedRefund !== undefined ? Number(t.approvedRefund) : null,
     }));
   }
 
   /**
-   * Get ticket details with fully hydrated messages, senders, bookings and cancellation policy calculation
+   * Get ticket details with strict ownership check, fixed hotel booking relation, unified refund schedule
    */
-  async getTicketDetails(ticketId, { isVendorOrAdmin = false } = {}) {
+  async getTicketDetails(ticketId, currentUser) {
     const ticket = await prisma.supportTicket.findUnique({
       where: { id: ticketId },
       include: {
@@ -270,17 +338,18 @@ class TicketsService {
     });
 
     if (!ticket) {
-      throw new Error('Dəstək bileti tapılmadı.');
+      throw ApiError.notFound('Dəstək bileti tapılmadı.');
     }
 
-    // Filter out internal notes if viewer is a standard customer
-    if (!isVendorOrAdmin) {
-      ticket.messages = ticket.messages.filter((m) => !m.isInternalNote);
-      delete ticket.internalNotes;
+    assertTicketParticipant(ticket, currentUser);
+
+    const viewerIsStaff = isStaffUser(currentUser);
+    let visibleMessages = ticket.messages;
+    if (!viewerIsStaff) {
+      visibleMessages = ticket.messages.filter((m) => !m.isInternalNote);
     }
 
-    // Populate sender details for each message
-    ticket.messages = ticket.messages.map((m) => {
+    const formattedMessages = visibleMessages.map((m) => {
       let senderName = 'İstifadəçi';
       let roleLabel = 'Müştəri';
 
@@ -299,7 +368,7 @@ class TicketsService {
       if (m.attachments) {
         try {
           parsedAttachments = typeof m.attachments === 'string' ? JSON.parse(m.attachments) : m.attachments;
-        } catch (e) {
+        } catch {
           parsedAttachments = [];
         }
       }
@@ -316,12 +385,10 @@ class TicketsService {
       };
     });
 
-    // Hydrate booking and cancellation policy recommendation if linked to a booking
     let bookingDetails = null;
     let cancellationPolicyAnalysis = null;
 
     if (ticket.bookingId) {
-      // 1. Try Tour Booking
       const tourBooking = await prisma.booking.findUnique({
         where: { id: ticket.bookingId },
         include: {
@@ -358,43 +425,16 @@ class TicketsService {
         };
 
         if (tourBooking.tour?.startDate) {
-          const departure = new Date(tourBooking.tour.startDate).getTime();
-          const now = Date.now();
-          const daysLeft = Math.ceil((departure - now) / (1000 * 3600 * 24));
           const totalPaid = Number(tourBooking.paidAmount || tourBooking.totalAmount || 0);
-
-          let refundPercent = 0;
-          let policyExplanation = '';
-
-          if (daysLeft >= 7) {
-            refundPercent = 100;
-            policyExplanation = 'Səfərə 7 və daha çox gün qaldığı üçün qaydalara əsasən 100% tam geri qaytarılma tətbiq olunur.';
-          } else if (daysLeft >= 3) {
-            refundPercent = 70;
-            policyExplanation = 'Səfərə 3-7 gün qaldığı üçün qaydalara əsasən 30% cərimə tutulur, 70% geri qaytarılma tətbiq olunur.';
-          } else {
-            refundPercent = 0;
-            policyExplanation = 'Səfərə 3 gündən az vaxt qaldığı üçün rəsmi qaydalara əsasən vəsait geri qaytarılmır (0%).';
-          }
-
-          const recommendedAmount = Math.round((totalPaid * (refundPercent / 100)) * 100) / 100;
-
-          cancellationPolicyAnalysis = {
-            daysLeft,
-            refundPercent,
-            totalPaid,
-            recommendedAmount,
-            policyExplanation,
-            policyTier: daysLeft >= 7 ? 'FULL_REFUND' : daysLeft >= 3 ? 'PARTIAL_REFUND' : 'NO_REFUND',
-          };
+          cancellationPolicyAnalysis = computeRefundPolicy(tourBooking.tour.startDate, totalPaid);
         }
       } else {
-        // 2. Try Hotel Booking
+        // Otel rezervasiyası (düzgün Prisma relation: roomType & primaryGuestName/primaryGuestPhone)
         const hotelBooking = await prisma.hotelBooking.findUnique({
           where: { id: ticket.bookingId },
           include: {
             hotel: { select: { id: true, name: true, city: true } },
-            room: { select: { id: true, name: true, roomType: true } },
+            roomType: { select: { id: true, name: true, bedType: true, mealPlan: true } },
           },
         });
 
@@ -402,17 +442,23 @@ class TicketsService {
           bookingDetails = {
             id: hotelBooking.id,
             type: 'HOTEL',
-            title: `${hotelBooking.hotel?.name || 'Otel'} - ${hotelBooking.room?.name || 'Otaq'}`,
+            title: `${hotelBooking.hotel?.name || 'Otel'} - ${hotelBooking.roomType?.name || 'Otaq'}`,
             destination: hotelBooking.hotel?.city || null,
             startDate: hotelBooking.checkInDate || null,
             endDate: hotelBooking.checkOutDate || null,
-            guestName: hotelBooking.guestName,
-            contactNumber: hotelBooking.guestPhone,
+            guestName: hotelBooking.primaryGuestName,
+            contactNumber: hotelBooking.primaryGuestPhone,
+            contactEmail: hotelBooking.primaryGuestEmail || null,
             totalAmount: Number(hotelBooking.totalAmount),
             paidAmount: Number(hotelBooking.paidAmount || hotelBooking.totalAmount),
             status: hotelBooking.status,
             paymentStatus: hotelBooking.paymentStatus,
           };
+
+          if (hotelBooking.checkInDate) {
+            const totalPaid = Number(hotelBooking.paidAmount || hotelBooking.totalAmount || 0);
+            cancellationPolicyAnalysis = computeRefundPolicy(hotelBooking.checkInDate, totalPaid);
+          }
         }
       }
     }
@@ -421,34 +467,39 @@ class TicketsService {
     if (ticket.attachments) {
       try {
         parsedAttachments = typeof ticket.attachments === 'string' ? JSON.parse(ticket.attachments) : ticket.attachments;
-      } catch (e) {
+      } catch {
         parsedAttachments = [];
       }
     }
 
-    return {
+    const response = {
       ...ticket,
+      messages: formattedMessages,
       escalatedToAdmin: ticket.status === 'ESCALATED_TO_ADMIN',
-      requestedRefund: ticket.requestedRefund ? Number(ticket.requestedRefund) : null,
+      requestedRefund: ticket.requestedRefund !== null && ticket.requestedRefund !== undefined ? Number(ticket.requestedRefund) : null,
       approvedRefund: ticket.approvedRefund !== null && ticket.approvedRefund !== undefined ? Number(ticket.approvedRefund) : null,
       attachmentsList: Array.isArray(parsedAttachments) ? parsedAttachments : [],
       booking: bookingDetails,
       cancellationPolicyAnalysis,
     };
+
+    if (!viewerIsStaff) {
+      delete response.internalNotes;
+    }
+
+    return response;
   }
 
   /**
-   * Reply to a ticket thread
+   * Reply to a ticket thread (ownership verified, senderRole strictly derived)
    */
-  async replyTicket(ticketId, {
-    senderId,
-    senderRole = 'USER',
-    message,
-    isInternalNote = false,
-    attachments = null,
-  }) {
-    if (!message || !message.trim()) {
-      throw new Error('Cavab mətni daxil edilməlidir.');
+  async replyTicket(
+    ticketId,
+    currentUser,
+    { senderId, senderRole = 'USER', message, isInternalNote = false, attachments = null }
+  ) {
+    if (!message || !String(message).trim()) {
+      throw ApiError.badRequest('Cavab mətni daxil edilməlidir.');
     }
 
     const ticket = await prisma.supportTicket.findUnique({
@@ -456,11 +507,18 @@ class TicketsService {
     });
 
     if (!ticket) {
-      throw new Error('Bilet tapılmadı.');
+      throw ApiError.notFound('Bilet tapılmadı.');
     }
 
-    const messageId = 'TM-' + Math.floor(100000 + Math.random() * 900000);
-    const attachmentsJson = attachments ? (typeof attachments === 'string' ? attachments : JSON.stringify(attachments)) : null;
+    assertTicketParticipant(ticket, currentUser);
+
+    const safeInternalNote = (senderRole === 'ADMIN' || senderRole === 'VENDOR') && Boolean(isInternalNote);
+    const messageId = await generateUniqueId('TM', 'ticketMessage');
+    const attachmentsJson = attachments
+      ? typeof attachments === 'string'
+        ? attachments
+        : JSON.stringify(attachments)
+      : null;
 
     const ticketMessage = await prisma.ticketMessage.create({
       data: {
@@ -468,15 +526,14 @@ class TicketsService {
         ticketId,
         senderId,
         senderRole,
-        message: message.trim(),
+        message: String(message).trim(),
         attachments: attachmentsJson,
-        isInternalNote: Boolean(isInternalNote),
+        isInternalNote: safeInternalNote,
       },
     });
 
-    // Update ticket status dynamically
     let nextStatus = ticket.status;
-    if (!isInternalNote) {
+    if (!safeInternalNote) {
       if (senderRole === 'VENDOR' || senderRole === 'ADMIN') {
         nextStatus = 'WAITING_CUSTOMER';
       } else if (senderRole === 'USER' && ticket.status === 'WAITING_CUSTOMER') {
@@ -484,7 +541,7 @@ class TicketsService {
       }
     }
 
-    await prisma.supportTicket.update({
+    const updatedTicket = await prisma.supportTicket.update({
       where: { id: ticketId },
       data: {
         status: nextStatus,
@@ -492,28 +549,60 @@ class TicketsService {
       },
     });
 
-    const updatedTicket = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
-    notificationsService.broadcastTicketReply(ticketId, ticketMessage, updatedTicket);
+    try {
+      notificationsService.broadcastTicketReply(ticketId, ticketMessage, updatedTicket);
+    } catch (e) {
+      console.warn('Ticket reply broadcast warning:', e.message);
+    }
 
     return ticketMessage;
   }
 
   /**
-   * Update status, priority or resolution of a ticket
+   * Update status, priority or resolution of a ticket (ownership & role verified)
    */
-  async updateTicketStatus(ticketId, {
-    status,
-    priority,
-    resolutionReason,
-    approvedRefund,
-    internalNotes,
-  }) {
+  async updateTicketStatus(
+    ticketId,
+    currentUser,
+    { status, priority, resolutionReason, approvedRefund, internalNotes }
+  ) {
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+    });
+
+    if (!ticket) {
+      throw ApiError.notFound('Dəstək bileti tapılmadı.');
+    }
+
+    assertTicketParticipant(ticket, currentUser);
+
+    const staff = isStaffUser(currentUser);
+    if (!staff) {
+      // Müştəri yalnız öz biletini CLOSED edə bilər; refund/internalNotes/priority dəyişə bilməz
+      if (
+        priority !== undefined ||
+        approvedRefund !== undefined ||
+        internalNotes !== undefined ||
+        resolutionReason !== undefined ||
+        (status && status !== 'CLOSED')
+      ) {
+        throw ApiError.forbidden('Bilet qərarını, geri ödənişi və daxili qeydləri yalnız agentlik və ya administrasiya yeniləyə bilər.');
+      }
+    }
+
     const data = {};
     if (status) data.status = status;
-    if (priority) data.priority = priority;
-    if (resolutionReason) data.resolutionReason = resolutionReason;
-    if (approvedRefund !== undefined) data.approvedRefund = approvedRefund !== null && approvedRefund !== '' ? Number(approvedRefund) : null;
-    if (internalNotes) data.internalNotes = internalNotes;
+    if (staff) {
+      if (priority) data.priority = priority;
+      if (resolutionReason !== undefined) data.resolutionReason = resolutionReason;
+      if (approvedRefund !== undefined) {
+        data.approvedRefund = approvedRefund !== null && approvedRefund !== '' ? Number(approvedRefund) : null;
+      }
+      if (internalNotes !== undefined) data.internalNotes = internalNotes;
+      if (currentUser.role === ROLES.SUPERADMIN) {
+        data.assignedAdminId = currentUser.id;
+      }
+    }
 
     if (status === 'RESOLVED') {
       data.resolvedAt = new Date();
@@ -526,40 +615,59 @@ class TicketsService {
       data,
     });
 
-    const full = await this.getTicketDetails(ticketId, { isVendorOrAdmin: true });
-    notificationsService.broadcastTicketStatusChange(ticketId, full);
+    const full = await this.getTicketDetails(ticketId, currentUser);
+    try {
+      notificationsService.broadcastTicketStatusChange(ticketId, full);
+    } catch (e) {
+      console.warn('Ticket status broadcast warning:', e.message);
+    }
 
     return full;
   }
 
   /**
-   * Escalate dispute to SuperAdmin
+   * Escalate dispute to SuperAdmin (participant ownership verified)
    */
-  async escalateToAdmin(ticketId, reason) {
+  async escalateToAdmin(ticketId, currentUser, reason) {
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+    });
+
+    if (!ticket) {
+      throw ApiError.notFound('Dəstək bileti tapılmadı.');
+    }
+
+    assertTicketParticipant(ticket, currentUser);
+
     await prisma.supportTicket.update({
       where: { id: ticketId },
       data: {
         status: 'ESCALATED_TO_ADMIN',
         priority: 'URGENT',
-        internalNotes: reason ? `[Eskalasiya Səbəbi]: ${reason}` : undefined,
+        internalNotes: reason ? `[Eskalasiya Səbəbi]: ${String(reason).trim()}` : ticket.internalNotes,
       },
     });
 
-    // Create system audit message in thread
-    const messageId = 'TM-' + Math.floor(100000 + Math.random() * 900000);
+    const messageId = await generateUniqueId('TM', 'ticketMessage');
     await prisma.ticketMessage.create({
       data: {
         id: messageId,
         ticketId,
         senderId: 'SYSTEM',
         senderRole: 'ADMIN',
-        message: `[ARBITRAJ]: Bu bilet platforma SuperAdmin heyətinə yönləndirildi. Əsaslandırma: ${reason || 'Müştəri və tərəfdaş arasında razılaşma əldə edilmədi.'}`,
+        message: `[ARBITRAJ]: Bu bilet platforma SuperAdmin heyətinə yönləndirildi. Əsaslandırma: ${
+          reason ? String(reason).trim() : 'Müştəri və tərəfdaş arasında razılaşma əldə edilmədi.'
+        }`,
         isInternalNote: false,
       },
     });
 
-    const full = await this.getTicketDetails(ticketId, { isVendorOrAdmin: true });
-    notificationsService.broadcastTicketStatusChange(ticketId, full);
+    const full = await this.getTicketDetails(ticketId, currentUser);
+    try {
+      notificationsService.broadcastTicketStatusChange(ticketId, full);
+    } catch (e) {
+      console.warn('Ticket escalation broadcast warning:', e.message);
+    }
 
     return full;
   }

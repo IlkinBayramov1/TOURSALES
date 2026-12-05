@@ -18,6 +18,7 @@ import {
 import { Spinner } from '@toursales/ui';
 import { vendorDashboardApi, ManifestSummary, ManifestPassenger } from '../../api/vendorDashboardApi';
 import { vendorBookingApi } from '../../../bookings/api/vendorBookingApi';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './QuickManifestModal.css';
 
 export interface QuickManifestModalProps {
@@ -35,6 +36,7 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
   isFinancialMasked = false,
   onCheckInChanged,
 }) => {
+  const toast = useVendorToast();
   const [manifest, setManifest] = useState<ManifestSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +80,9 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
             ? { ...p, isCheckedIn: newStatus, checkedInAt: newStatus ? new Date().toISOString() : null } 
             : p
         );
-        const newCheckedCount = updatedPassengers.filter(p => p.isCheckedIn).length;
+        const newCheckedCount = updatedPassengers
+          .filter((p) => p.isCheckedIn)
+          .reduce((sum, p) => sum + (p.seatsCount || 1), 0);
         return {
           ...prev,
           passengers: updatedPassengers,
@@ -90,8 +94,7 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
         onCheckInChanged();
       }
     } catch (err: any) {
-      console.error('Check-in dəyişdirilərkən xəta:', err);
-      alert(err?.response?.data?.msg || 'Minik statusu yenilənmədi.');
+      toast.error(err?.response?.data?.msg || 'Minik statusu yenilənmədi.');
     } finally {
       setUpdatingId(null);
     }

@@ -61,6 +61,24 @@
   margin-top: 0.25rem;
 }
 
+.web-voucher-banner.pending {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.1) 0%, rgba(245, 158, 11, 0.05) 100%);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.web-voucher-banner.pending .web-voucher-banner-icon {
+  color: #b45309;
+}
+
+.web-voucher-banner.cancelled {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.1) 0%, rgba(239, 68, 68, 0.05) 100%);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.web-voucher-banner.cancelled .web-voucher-banner-icon {
+  color: #dc2626;
+}
+
 .web-voucher-banner-content h1 {
   font-size: 1.375rem;
   font-weight: 700;
@@ -96,6 +114,12 @@
   
   .web-voucher-top-bar,
   .web-voucher-banner,
+  .web-navbar,
+  .web-footer,
+  .web-support-dock,
+  .web-floating-chat-wrap,
+  .web-chat-widget,
+  .ui-toast-container,
   nav,
   footer {
     display: none !important;

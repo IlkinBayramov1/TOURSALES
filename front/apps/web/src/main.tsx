@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
-// Design tokens and typography
+// Unified Corporate Design System tokens and typography
 import '../../../packages/ui/src/theme/tokens.css';
 import '../../../packages/ui/src/theme/typography.css';
 import '../../../packages/ui/src/theme/darkmode.css';

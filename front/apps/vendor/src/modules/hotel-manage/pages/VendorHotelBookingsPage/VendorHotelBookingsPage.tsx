@@ -154,7 +154,8 @@ export const VendorHotelBookingsPage: React.FC = () => {
     const rem = b.remainingAmount ?? (b.remainingBalance ?? Math.max(0, Number(b.totalAmount) - Number(b.paidAmount)));
     const hotelName = b.hotel?.name || 'otel';
 
-    const text = `Salam ${gName}! TOURSALES vasitəsilə ${hotelName} üçün etdiyiniz rezervasiya üzrə qalıq məbləğ ${rem} AZN təşkil edir. Qalıq ödənişinizi tamamlamaq üçün link: http://localhost:5173/hotels/bookings/${b.id}/pay-balance`;
+    const webBaseUrl = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
+    const text = `Salam ${gName}! TOURSALES vasitəsilə ${hotelName} üçün etdiyiniz rezervasiya üzrə qalıq məbləğ ${rem} AZN təşkil edir. Qalıq ödənişinizi tamamlamaq üçün link: ${webBaseUrl}/hotels/bookings/${b.id}/pay-balance`;
 
     return `https://wa.me/${gPhone}?text=${encodeURIComponent(text)}`;
   };
@@ -410,8 +411,14 @@ export const VendorHotelBookingsPage: React.FC = () => {
                   {selectedBooking.primaryGuestName || (selectedBooking as any).guestName}
                 </div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 6, fontSize: '0.85rem', color: '#475569' }}>
-                  <span>📞 {selectedBooking.primaryGuestPhone || (selectedBooking as any).guestPhone || '-'}</span>
-                  <span>✉️ {selectedBooking.primaryGuestEmail || (selectedBooking as any).guestEmail || '-'}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Phone size={14} strokeWidth={1.75} />
+                    {selectedBooking.primaryGuestPhone || (selectedBooking as any).guestPhone || '-'}
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Mail size={14} strokeWidth={1.75} />
+                    {selectedBooking.primaryGuestEmail || (selectedBooking as any).guestEmail || '-'}
+                  </span>
                 </div>
               </div>
 

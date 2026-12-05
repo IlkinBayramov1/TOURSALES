@@ -1,14 +1,100 @@
+import crypto from 'crypto';
 import { asyncHandler } from '../../core/utils.js';
 import paymentOrchestrator from './payment.orchestrator.js';
 import ApiError from '../../core/api.error.js';
 import prisma from '../../config/db.js';
+import env from '../../config/env.js';
+import { ROLES } from '../../config/constants.js';
 import { detectCardBin, calculateInstallmentSchedule } from '../../utils/bin-detector.js';
+
+const SENSITIVE_PASSENGER_FIELDS = [
+  'passport',
+  'passportNumber',
+  'passengerPassport',
+  'finCode',
+  'fin',
+  'documentNumber',
+  'idNumber',
+];
+
+const safeTokenEqual = (provided, expected) => {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !provided || !expected) {
+    return false;
+  }
+  const bufA = Buffer.from(provided, 'utf8');
+  const bufB = Buffer.from(expected, 'utf8');
+  if (bufA.length !== bufB.length) {
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+};
+
+const isAuthorizedForBooking = (user, booking) => {
+  if (!user || !booking) return false;
+  if (user.role === ROLES.SUPERADMIN) return true;
+  if (user.role === ROLES.VENDOR && user.companyId && user.companyId === booking.companyId) {
+    return true;
+  }
+  if (user.email && booking.contactEmail && user.email.toLowerCase() === booking.contactEmail.toLowerCase()) {
+    return true;
+  }
+  return false;
+};
+
+const maskSensitiveValue = (val) => {
+  const str = String(val ?? '').trim();
+  if (!str) return '';
+  if (str.length <= 4) return '***';
+  return `${'*'.repeat(str.length - 4)}${str.slice(-4)}`;
+};
+
+const sanitizePassengersForPublic = (passengers) => {
+  if (!Array.isArray(passengers)) return [];
+  return passengers.map((passenger) => {
+    if (!passenger || typeof passenger !== 'object') return passenger;
+    const sanitized = { ...passenger };
+    for (const field of SENSITIVE_PASSENGER_FIELDS) {
+      if (sanitized[field]) {
+        sanitized[field] = maskSensitiveValue(sanitized[field]);
+      }
+    }
+    return sanitized;
+  });
+};
+
+const deriveDeterministicIdempotencyKey = (provider, payload = {}) => {
+  const providerSlug = String(provider || 'unknown').toLowerCase();
+  const externalEventId =
+    payload.eventId ||
+    payload.event_id ||
+    payload.orderId ||
+    payload.order_id ||
+    payload.transactionId ||
+    payload.providerTransactionId ||
+    payload.paymentId ||
+    null;
+
+  if (externalEventId) {
+    return `whk_${providerSlug}_${String(externalEventId)}`;
+  }
+
+  const canonical = JSON.stringify({
+    provider: providerSlug,
+    bookingId: payload.bookingId || null,
+    status: payload.status || null,
+    paymentType: payload.paymentType || 'FULL',
+    amount: payload.amount ?? null,
+  });
+  const digest = crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 32);
+  return `whk_${providerSlug}_${digest}`;
+};
 
 class PaymentsController {
   detectBin = asyncHandler(async (req, res) => {
     const { cardNumberOrBin, amount, currency = 'AZN' } = req.body;
     const detection = detectCardBin(cardNumberOrBin);
-    
+
     let installments = [];
     if (detection.isInstallment && amount) {
       installments = calculateInstallmentSchedule(parseFloat(amount), detection.supportedMonths, currency);
@@ -25,12 +111,12 @@ class PaymentsController {
   });
 
   initiatePayment = asyncHandler(async (req, res) => {
-    const { 
-      bookingId, 
-      amount, 
-      currency = 'AZN', 
-      provider = 'BIRBANK', 
-      returnUrl, 
+    const {
+      bookingId,
+      amount,
+      currency = 'AZN',
+      provider = 'BIRBANK',
+      returnUrl,
       cancelUrl,
       installmentMonths = 1,
       paymentType = 'FULL' // 'FULL', 'DEPOSIT', 'BALANCE'
@@ -60,7 +146,7 @@ class PaymentsController {
 
   getBalanceInfo = asyncHandler(async (req, res) => {
     const { bookingId } = req.params;
-    const { token } = req.query;
+    const token = req.query.token;
 
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, deletedAt: null },
@@ -91,8 +177,11 @@ class PaymentsController {
       throw ApiError.notFound('Rezervasiya tapılmadı.');
     }
 
-    if (token && booking.balanceToken && booking.balanceToken !== token) {
-      throw ApiError.forbidden('Etibarsız təhlükəsizlik tokeni.');
+    const hasAuthAccess = isAuthorizedForBooking(req.user, booking);
+    const hasValidToken = Boolean(booking.balanceToken) && safeTokenEqual(String(token || ''), booking.balanceToken);
+
+    if (!hasAuthAccess && !hasValidToken) {
+      throw ApiError.forbidden('Bu rezervasiyanın qalıq ödəniş məlumatlarına baxmaq üçün etibarlı token və ya səlahiyyətli hesab tələb olunur.');
     }
 
     let parsedPassengers = [];
@@ -102,6 +191,10 @@ class PaymentsController {
       parsedPassengers = [];
     }
 
+    const safePassengers = hasAuthAccess
+      ? parsedPassengers
+      : sanitizePassengersForPublic(parsedPassengers);
+
     return res.status(200).json({
       status: 'success',
       msg: 'Qalıq ödəniş məlumatları əldə edildi.',
@@ -109,7 +202,7 @@ class PaymentsController {
         bookingId: booking.id,
         bookingNumber: booking.id.replace('TR-', 'TS-'),
         passengerName: `${booking.passengerName} ${booking.passengerSurname}`,
-        contactNumber: booking.contactNumber,
+        contactNumber: hasAuthAccess ? booking.contactNumber : maskSensitiveValue(booking.contactNumber),
         contactEmail: booking.contactEmail,
         totalAmount: Number(booking.totalAmount),
         paidAmount: Number(booking.paidAmount),
@@ -123,20 +216,25 @@ class PaymentsController {
         seats: booking.seats,
         tour: booking.tour,
         company: booking.company,
-        passengers: parsedPassengers
+        passengers: safePassengers
       }
     });
   });
 
   payBalance = asyncHandler(async (req, res) => {
-    const { 
-      bookingId, 
-      provider = 'BIRBANK', 
-      token, 
-      returnUrl, 
+    const bookingId = req.params.bookingId || req.body.bookingId;
+    const {
+      provider = 'BIRBANK',
+      token: bodyToken,
+      returnUrl,
       cancelUrl,
       installmentMonths = 1
-    } = req.body;
+    } = req.body || {};
+    const token = bodyToken || req.query.token;
+
+    if (!bookingId) {
+      throw ApiError.badRequest('Rezervasiya ID (bookingId) daxil edilməlidir.');
+    }
 
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, deletedAt: null },
@@ -147,8 +245,11 @@ class PaymentsController {
       throw ApiError.notFound('Rezervasiya tapılmadı.');
     }
 
-    if (token && booking.balanceToken && booking.balanceToken !== token) {
-      throw ApiError.forbidden('Etibarsız təhlükəsizlik tokeni.');
+    const hasAuthAccess = isAuthorizedForBooking(req.user, booking);
+    const hasValidToken = Boolean(booking.balanceToken) && safeTokenEqual(String(token || ''), booking.balanceToken);
+
+    if (!hasAuthAccess && !hasValidToken) {
+      throw ApiError.forbidden('Qalıq ödənişi başlatmaq üçün etibarlı token və ya səlahiyyətli hesab tələb olunur.');
     }
 
     const remainingAmount = Number(booking.remainingAmount);
@@ -175,7 +276,11 @@ class PaymentsController {
   });
 
   simulateSuccess = asyncHandler(async (req, res) => {
-    const { bookingId, paymentType = 'FULL', amount } = req.body;
+    if (env.NODE_ENV === 'production') {
+      throw ApiError.forbidden('Ödəniş simulyasiyası production mühitində qadağandır.');
+    }
+
+    const { bookingId, paymentType = 'FULL', amount } = req.body || {};
     if (!bookingId) {
       throw ApiError.badRequest('bookingId daxil edilməlidir.');
     }
@@ -195,13 +300,18 @@ class PaymentsController {
 
   handleWebhook = asyncHandler(async (req, res) => {
     const { provider } = req.params;
-    const idempotencyKey = req.headers['idempotency-key'] || req.headers['x-idempotency-key'] || req.body.idempotencyKey || `whk_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const idempotencyKey =
+      req.headers['idempotency-key'] ||
+      req.headers['x-idempotency-key'] ||
+      req.body?.idempotencyKey ||
+      deriveDeterministicIdempotencyKey(provider, req.body);
 
     const result = await paymentOrchestrator.handleWebhook({
       provider,
-      idempotencyKey,
+      idempotencyKey: String(idempotencyKey),
       headers: req.headers,
-      payload: req.body
+      payload: req.body,
+      rawBody: req.rawBody
     });
 
     return res.status(200).json({
@@ -211,7 +321,7 @@ class PaymentsController {
     });
   });
 
-  getProviders = asyncHandler(async (req, res) => {
+  getProviders = asyncHandler(async (_req, res) => {
     const availableProviders = Array.from(paymentOrchestrator.providers.keys());
     return res.status(200).json({
       status: 'success',

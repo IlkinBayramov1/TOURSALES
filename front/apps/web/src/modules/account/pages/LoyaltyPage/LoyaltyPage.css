@@ -2,41 +2,16 @@
    2026 SAAS MARKETPLACE - LOYALTY & REWARDS SYSTEM
    ========================================================================== */
 
-.web-account-layout-container {
-  max-width: 1360px;
-  margin: 0 auto;
-  padding: 32px 32px 100px 32px;
-  color: #0f172a;
-}
-
-.web-account-grid {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 40px;
-  align-items: flex-start;
-}
-
-.web-account-sidebar-col {
-  position: sticky;
-  top: 104px;
-}
-
-.web-account-main-col {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-}
-
-/* Header Banner */
+/* Header Banner - Corporate Navy + VIP Gold */
 .web-loyalty-collection-banner {
   position: relative;
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border-radius: 28px;
-  padding: 40px;
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 10px 30px -10px rgba(16, 185, 129, 0.12);
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border-radius: var(--radius-xl, 20px);
+  padding: 32px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
+  color: #ffffff;
 }
 
 .web-loyalty-banner-overlay {
@@ -45,7 +20,7 @@
   left: 0;
   width: 100%;
   height: 100%;
-  background-image: radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.6) 0%, transparent 60%);
+  background-image: radial-gradient(circle at 100% 0%, rgba(217, 119, 6, 0.18) 0%, transparent 55%);
   pointer-events: none;
 }
 
@@ -66,26 +41,31 @@
 }
 
 .web-loyalty-icon-pulse-wrap {
-  width: 64px;
-  height: 64px;
-  background-color: #ffffff;
-  border-radius: 18px;
+  width: 60px;
+  height: 60px;
+  background-color: rgba(217, 119, 6, 0.16);
+  border: 1px solid rgba(217, 119, 6, 0.4);
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #10b981;
-  box-shadow: 0 10px 25px -5px rgba(16, 185, 129, 0.3);
+  color: #f59e0b;
   position: relative;
   flex-shrink: 0;
+}
+
+.web-loyalty-banner-icon {
+  color: #f59e0b;
 }
 
 .web-loyalty-badge-promo {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background-color: #ffffff;
-  color: #059669;
-  padding: 5px 12px;
+  background-color: rgba(217, 119, 6, 0.18);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  color: #fbbf24;
+  padding: 4px 12px;
   border-radius: 100px;
   font-size: 11px;
   font-weight: 800;
@@ -95,33 +75,33 @@
 }
 
 .web-loyalty-page-title {
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 800;
-  color: #0f172a;
+  color: #ffffff;
   margin: 0 0 6px 0;
   letter-spacing: -0.02em;
 }
 
 .web-loyalty-page-subtitle {
   font-size: 14px;
-  color: #475569;
+  color: #cbd5e1;
   margin: 0;
   max-width: 480px;
   line-height: 1.5;
 }
 
 .web-loyalty-stats-card {
-  background-color: #ffffff;
-  border-radius: 20px;
-  padding: 18px 24px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 16px 22px;
   display: flex;
   flex-direction: column;
 }
 
 .web-loyalty-stat-label {
   font-size: 11px;
-  color: #64748b;
+  color: #cbd5e1;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -130,12 +110,12 @@
 .web-loyalty-stat-value {
   font-size: 28px;
   font-weight: 800;
-  color: #059669;
+  color: #fbbf24;
 }
 
 .web-loyalty-stat-currency {
   font-size: 14px;
-  color: #64748b;
+  color: #e2e8f0;
   font-weight: 700;
 }
 
@@ -147,7 +127,7 @@
 }
 
 /* FinTech Virtual Card */
-.web-vcard-wrapper {
+.web-loyalty-vcard-wrapper {
   display: flex;
 }
 
@@ -167,7 +147,7 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.web-vcard-header {
+.web-loyalty-vcard-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -175,7 +155,7 @@
   z-index: 2;
 }
 
-.web-vcard-brand {
+.web-loyalty-vcard-brand {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -185,29 +165,29 @@
   color: #f59e0b;
 }
 
-.web-vcard-shield {
+.web-loyalty-vcard-shield {
   color: #10b981;
 }
 
-.web-vcard-body {
+.web-loyalty-vcard-body {
   position: relative;
   z-index: 2;
 }
 
-.web-vcard-label {
+.web-loyalty-vcard-label {
   font-size: 11px;
   color: #94a3b8;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
-.web-vcard-points-wrap {
+.web-loyalty-vcard-points-wrap {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
 
-.web-vcard-points {
+.web-loyalty-vcard-points {
   font-size: 40px;
   font-weight: 800;
   color: #ffffff;
@@ -215,36 +195,36 @@
   letter-spacing: -0.02em;
 }
 
-.web-vcard-currency {
+.web-loyalty-vcard-currency {
   font-size: 16px;
   font-weight: 700;
   color: #10b981;
 }
 
-.web-vcard-footer {
+.web-loyalty-vcard-footer {
   position: relative;
   z-index: 2;
 }
 
-.web-vcard-user {
+.web-loyalty-vcard-user {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
 }
 
-.web-vcard-name {
+.web-loyalty-vcard-name {
   font-size: 16px;
   font-weight: 700;
   color: #ffffff;
 }
 
-.web-vcard-member {
+.web-loyalty-vcard-member {
   font-size: 12px;
   color: #f59e0b;
   font-weight: 600;
 }
 
-.web-vcard-circle1 {
+.web-loyalty-vcard-circle1 {
   position: absolute;
   top: -40px;
   right: -40px;
@@ -255,7 +235,7 @@
   pointer-events: none;
 }
 
-.web-vcard-circle2 {
+.web-loyalty-vcard-circle2 {
   position: absolute;
   bottom: -30px;
   left: 20%;
@@ -266,7 +246,7 @@
   pointer-events: none;
 }
 
-.web-vcard-glare {
+.web-loyalty-vcard-glare {
   position: absolute;
   top: 0;
   left: 0;
@@ -598,7 +578,7 @@
   margin-top: 4px;
 }
 
-.web-vcard-tier-chip {
+.web-loyalty-vcard-tier-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -614,11 +594,11 @@
 }
 
 /* Card Progress Bar */
-.web-vcard-progress-container {
+.web-loyalty-vcard-progress-container {
   margin-top: 14px;
 }
 
-.web-vcard-progress-labels {
+.web-loyalty-vcard-progress-labels {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
@@ -627,7 +607,7 @@
   font-weight: 600;
 }
 
-.web-vcard-progress-track {
+.web-loyalty-vcard-progress-track {
   width: 100%;
   height: 6px;
   background: rgba(255, 255, 255, 0.15);
@@ -635,7 +615,7 @@
   overflow: hidden;
 }
 
-.web-vcard-progress-fill {
+.web-loyalty-vcard-progress-fill {
   height: 100%;
   border-radius: 100px;
   transition: width 0.5s ease;
@@ -1022,13 +1002,113 @@
   color: #0f172a;
 }
 
+/* Loading & History & Store Footer */
+.web-loyalty-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 24px;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+
+.web-store-item-footer {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.web-loyalty-history-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 24px;
+  box-shadow: var(--shadow-xs);
+}
+
+.web-loyalty-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.web-loyalty-history-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.web-history-icon-wrap {
+  flex-shrink: 0;
+}
+
+.web-icon-earn,
+.web-icon-spend {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web-icon-earn {
+  background: var(--success-50);
+  color: var(--success-600);
+}
+
+.web-icon-spend {
+  background: var(--accent-gold-50, #fffbeb);
+  color: var(--accent-gold-600, #d97706);
+}
+
+.web-history-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-history-action {
+  margin: 0 0 2px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.web-history-date {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.web-history-points-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
+  font-weight: 800;
+}
+
+.points-earned {
+  color: var(--success-600);
+  font-size: 1.05rem;
+}
+
+.points-spent {
+  color: var(--accent-gold-600, #d97706);
+  font-size: 1.05rem;
+}
+
+.points-text {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 @media (max-width: 1024px) {
-  .web-account-grid {
-    grid-template-columns: 1fr;
-  }
-  .web-account-sidebar-col {
-    position: static;
-  }
   .web-loyalty-bento-grid {
     grid-template-columns: 1fr;
   }

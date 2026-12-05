@@ -36,58 +36,58 @@ export const ApiKpiCards: React.FC<ApiKpiCardsProps> = ({ stats, loading }) => {
     <div className="api-kpi-grid">
       {/* 1. API Keys Count */}
       <div className="api-kpi-card">
-        <div className="api-kpi-icon keys">
-          <Key size={24} />
-        </div>
-        <div className="api-kpi-content">
+        <div className="api-kpi-header">
           <div className="api-kpi-title">Aktiv API Açarları</div>
-          <div className="api-kpi-value">{totalKeys} açar</div>
-          <div className="api-kpi-subtitle">
-            <span className="api-kpi-badge live">{liveKeys} Live</span>
-            <span className="api-kpi-badge test">{testKeys} Sandbox</span>
+          <div className="api-kpi-icon">
+            <Key size={15} strokeWidth={1.75} />
           </div>
+        </div>
+        <div className="api-kpi-value">{totalKeys} açar</div>
+        <div className="api-kpi-subtitle">
+          <span className="api-kpi-badge live">{liveKeys} Live</span>
+          <span className="api-kpi-badge test">{testKeys} Sandbox</span>
         </div>
       </div>
 
       {/* 2. Total Requests */}
       <div className="api-kpi-card">
-        <div className="api-kpi-icon requests">
-          <Activity size={24} />
-        </div>
-        <div className="api-kpi-content">
+        <div className="api-kpi-header">
           <div className="api-kpi-title">Aylıq API Sorğuları</div>
-          <div className="api-kpi-value">{totalRequests.toLocaleString('az-AZ')}</div>
-          <div className="api-kpi-subtitle">
-            <span>Son 30 gündə uğurlu çağırış</span>
+          <div className="api-kpi-icon">
+            <Activity size={15} strokeWidth={1.75} />
           </div>
+        </div>
+        <div className="api-kpi-value">{totalRequests.toLocaleString('az-AZ')}</div>
+        <div className="api-kpi-subtitle">
+          <span>Son 30 gündə uğurlu çağırış</span>
         </div>
       </div>
 
       {/* 3. Latency */}
       <div className="api-kpi-card">
-        <div className="api-kpi-icon latency">
-          <Clock size={24} />
-        </div>
-        <div className="api-kpi-content">
+        <div className="api-kpi-header">
           <div className="api-kpi-title">Orta Cavab Müddəti</div>
-          <div className="api-kpi-value">{latency} ms</div>
-          <div className="api-kpi-subtitle">
-            <span style={{ color: '#059669', fontWeight: 600 }}>Yüksək sürətli (Fast SLA)</span>
+          <div className="api-kpi-icon">
+            <Clock size={15} strokeWidth={1.75} />
           </div>
+        </div>
+        <div className="api-kpi-value">{latency} ms</div>
+        <div className="api-kpi-subtitle">
+          <span style={{ color: '#059669', fontWeight: 600 }}>Yüksək sürətli (Fast SLA)</span>
         </div>
       </div>
 
       {/* 4. Active Webhooks */}
       <div className="api-kpi-card">
-        <div className="api-kpi-icon webhooks">
-          <Webhook size={24} />
-        </div>
-        <div className="api-kpi-content">
+        <div className="api-kpi-header">
           <div className="api-kpi-title">Aktiv Webhooks</div>
-          <div className="api-kpi-value">{webhooks} endpoint</div>
-          <div className="api-kpi-subtitle">
-            <span>Canlı hadisə dinləyiciləri</span>
+          <div className="api-kpi-icon">
+            <Webhook size={15} strokeWidth={1.75} />
           </div>
+        </div>
+        <div className="api-kpi-value">{webhooks} endpoint</div>
+        <div className="api-kpi-subtitle">
+          <span>Canlı hadisə dinləyiciləri</span>
         </div>
       </div>
     </div>

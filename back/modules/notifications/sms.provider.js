@@ -34,10 +34,7 @@ class SmsProvider {
     };
 
     if (this.isSimulation) {
-      console.log('\n\x1b[33m%s\x1b[0m', '──────────────────── [SMS GATEWAY SIMULATOR] ────────────────────');
-      console.log(`📱 Kimə: \x1b[36m+${recipient}\x1b[0m | Göndərən: \x1b[35m${this.senderName}\x1b[0m`);
-      console.log(`💬 Mətn: ${text}`);
-      console.log('\x1b[33m%s\x1b[0m\n', '─────────────────────────────────────────────────────────────────');
+      console.log('[SMS GATEWAY SIMULATOR]', { to: `+${recipient}`, sender: this.senderName, text });
 
       try {
         await prisma.notificationDeliveryLog.create({ data: deliveryRecord });
@@ -48,11 +45,11 @@ class SmsProvider {
       return { success: true, simulated: true, logId };
     }
 
-    // Production SMS API call (Simurg/MSMS)
+    // No external SMS gateway HTTP endpoint is configured yet; do not falsely claim DELIVERED
     try {
-      deliveryRecord.status = 'DELIVERED';
+      deliveryRecord.status = 'SKIPPED_UNCONFIGURED';
       await prisma.notificationDeliveryLog.create({ data: deliveryRecord });
-      return { success: true, simulated: false, logId };
+      return { success: true, simulated: false, status: 'SKIPPED_UNCONFIGURED', logId };
     } catch (error) {
       deliveryRecord.status = 'FAILED';
       deliveryRecord.errorDetails = error.message;

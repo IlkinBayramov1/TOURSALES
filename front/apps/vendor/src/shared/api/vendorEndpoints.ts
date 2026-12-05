@@ -1,9 +1,13 @@
 export const VENDOR_ENDPOINTS = {
   AUTH: {
     LOGIN: '/auth/login',
+    VERIFY_2FA: '/auth/login/2fa',
     REGISTER: '/auth/register',
     ME: '/auth/me',
     LOGOUT: '/auth/logout',
+    SETUP_2FA: '/auth/2fa/setup',
+    ENABLE_2FA: '/auth/2fa/enable',
+    DISABLE_2FA: '/auth/2fa/disable',
   },
   PROFILE: {
     COMPANY: '/companies/my-company',
@@ -25,7 +29,6 @@ export const VENDOR_ENDPOINTS = {
     DETAIL: (id: string) => `/tours/${id}`,
     UPDATE: (id: string) => `/tours/${id}`,
     DELETE: (id: string) => `/tours/${id}`,
-    CONFIG_SEATS: (id: string) => `/tours/${id}/seats`,
     SEATS: (id: string) => `/tours/${id}/seats`,
     STATUS: (id: string) => `/tours/${id}/status`,
     EXPORT: '/tours/export/excel',
@@ -115,6 +118,7 @@ export const VENDOR_ENDPOINTS = {
     DETAIL: (id: string) => `/hotels/${id}`,
     CREATE: '/hotels/vendor/hotels',
     UPDATE: (id: string) => `/hotels/vendor/hotels/${id}`,
+    DELETE: (id: string) => `/hotels/vendor/hotels/${id}`,
     ROOM_CALENDAR: (id: string, roomId: string) => `/hotels/vendor/rooms/${roomId}/calendar`,
     BULK_UPDATE_CALENDAR: (id: string, roomId: string) => `/hotels/vendor/rooms/${roomId}/calendar`,
     CREATE_ROOM: (id: string) => `/hotels/vendor/hotels/${id}/rooms`,
@@ -122,7 +126,6 @@ export const VENDOR_ENDPOINTS = {
   },
   CHAT: {
     CONVERSATIONS: '/chat/conversations',
-    DETAIL: (id: string) => `/chat/conversations/${id}`,
     MESSAGES: (id: string) => `/chat/conversations/${id}/messages`,
     MARK_READ: (id: string) => `/chat/conversations/${id}/read`,
     CANNED_RESPONSES: '/chat/canned-responses',

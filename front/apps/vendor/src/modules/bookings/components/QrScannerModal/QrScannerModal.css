@@ -188,3 +188,19 @@
   font-size: 0.8125rem;
   margin: 0;
 }
+
+.vsq-sound-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.vsq-sound-on {
+  color: #059669;
+}
+
+.vsq-sound-off {
+  color: #94a3b8;
+}

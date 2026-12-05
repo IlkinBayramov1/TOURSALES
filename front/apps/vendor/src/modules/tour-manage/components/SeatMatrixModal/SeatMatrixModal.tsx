@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   X, 
   Bus, 
@@ -295,9 +296,9 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
                     <span>Ön Şüşə (Marşrut İstiqaməti)</span>
                   </div>
                   <div className="driver-row">
-                    <div className="bus-door-badge">🚪 Sərnişin Qapısı</div>
+                    <div className="bus-door-badge">Sərnişin Qapısı</div>
                     <div className="driver-seat">
-                      <span>💺 Sürücü Yeri</span>
+                      <span>Sürücü Yeri</span>
                     </div>
                   </div>
                 </div>
@@ -412,28 +413,28 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
                       className={`reason-chip ${holdReason === 'Bələdçi (Guide)' ? 'active' : ''}`}
                       onClick={() => setHoldReason('Bələdçi (Guide)')}
                     >
-                      🛡️ Bələdçi
+                      Bələdçi
                     </button>
                     <button
                       type="button"
                       className={`reason-chip ${holdReason === 'Sürücü (Driver)' ? 'active' : ''}`}
                       onClick={() => setHoldReason('Sürücü (Driver)')}
                     >
-                      🚌 Sürücü
+                      Sürücü
                     </button>
                     <button
                       type="button"
                       className={`reason-chip ${holdReason === 'VIP Ehtiyat' ? 'active' : ''}`}
                       onClick={() => setHoldReason('VIP Ehtiyat')}
                     >
-                      👑 VIP Ehtiyat
+                      VIP Ehtiyat
                     </button>
                     <button
                       type="button"
                       className={`reason-chip ${holdReason === 'CUSTOM' ? 'active' : ''}`}
                       onClick={() => setHoldReason('CUSTOM')}
                     >
-                      ✏️ Digər
+                      Digər
                     </button>
                   </div>
 
@@ -474,14 +475,15 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
               )}
 
               {selectedSeat.status === 'BOOKED' && (
-                <a
-                  href={`/bookings?tourId=${tour.id}`}
+                <Link
+                  to={`/bookings?tourId=${tour.id}`}
                   className="drawer-roster-link"
+                  onClick={onClose}
                 >
                   <Users size={14} />
                   <span>Sərnişin Manifestini Aç</span>
                   <ArrowRight size={14} />
-                </a>
+                </Link>
               )}
             </div>
           </div>

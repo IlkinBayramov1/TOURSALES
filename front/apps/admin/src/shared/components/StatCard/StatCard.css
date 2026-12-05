@@ -1,68 +1,77 @@
 .stat-card {
-  background-color: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: 1.5rem;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.25rem 1.375rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.2s, box-shadow 0.2s;
+  gap: 0.5rem;
+  transition: border-color 0.15s ease;
 }
 
 .stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+  border-color: #cbd5e1;
 }
 
 .stat-card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
 }
 
 .stat-card-title {
-  font-size: 0.875rem;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
 }
 
 .stat-card-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
-  background-color: rgba(37, 99, 235, 0.1);
-  color: var(--color-primary);
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.stat-card-icon svg {
+  width: 15px;
+  height: 15px;
 }
 
 .stat-card-value {
-  font-size: 1.875rem;
-  font-weight: 800;
-  color: var(--color-text-primary);
+  font-size: 1.625rem;
+  font-weight: 700;
+  color: #0f172a;
   line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-card-footer {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
 
 .stat-change-positive {
-  color: var(--color-success);
+  color: #15803d;
   font-weight: 600;
 }
 
 .stat-change-negative {
-  color: var(--color-error);
+  color: #b91c1c;
   font-weight: 600;
 }
 
 .stat-subtext {
-  color: var(--color-text-secondary);
+  color: #64748b;
 }

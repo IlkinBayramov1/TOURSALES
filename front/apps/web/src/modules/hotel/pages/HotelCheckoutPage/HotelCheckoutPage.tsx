@@ -1,33 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   ShieldCheck,
   CreditCard,
   CheckCircle2,
-  Calendar,
-  Building,
   User,
-  Phone,
-  Mail,
-  FileText,
   AlertCircle,
   Loader2,
-  MessageSquare
+  MessageSquare,
+  Sparkles,
 } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
-import { HotelBooking } from '@toursales/types';
+import { CreateHotelBookingPayload, HotelBooking } from '@toursales/types';
+import { useCurrency } from '../../../../shared/context/CurrencyContext';
+import { parseApiError } from '../../../../shared/api/errorHandler';
 import './HotelCheckoutPage.css';
 
 export const HotelCheckoutPage: React.FC = () => {
   const { roomTypeId } = useParams<{ roomTypeId: string }>();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const { formatPrice } = useCurrency();
 
+  const hotelIdParam = searchParams.get('hotelId') || '';
   const checkInDate = searchParams.get('checkIn') || '';
   const checkOutDate = searchParams.get('checkOut') || '';
-  const nightsCount = parseInt(searchParams.get('nights') || '1', 10);
+  const nightsCount = Math.max(1, parseInt(searchParams.get('nights') || '1', 10));
+  const roomNameParam = searchParams.get('roomName') || 'Standart Otaq';
+  const hotelNameParam = searchParams.get('hotelName') || 'Otel Qonaqlaması';
+  const priceParam = Number(searchParams.get('price')) || 150;
+  const fromTour = searchParams.get('fromTour');
+  const linkedTourBookingId = searchParams.get('linkedTourBookingId') || '';
+  const isAlreadyDiscounted = searchParams.get('discounted') === 'true';
 
-  // Form State
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('+994 ');
   const [guestEmail, setGuestEmail] = useState('');
@@ -36,14 +40,14 @@ export const HotelCheckoutPage: React.FC = () => {
   const [paymentProvider, setPaymentProvider] = useState<'BIRKART' | 'TAMKART' | 'BOLKART' | 'CARD'>('CARD');
   const [installmentMonths, setInstallmentMonths] = useState<number>(3);
 
-  // Submission State
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<HotelBooking | null>(null);
 
-  // Fallback estimates if backend calculation takes room base
-  const estimatedNightly = 150;
-  const totalAmount = estimatedNightly * nightsCount;
+  const isCrossSell = Boolean(fromTour || linkedTourBookingId);
+  const discountMultiplier = isCrossSell && !isAlreadyDiscounted ? 0.9 : 1.0;
+  const nightlyRate = Math.round(priceParam * discountMultiplier);
+  const totalAmount = nightlyRate * nightsCount;
   const depositAmount = Math.round(totalAmount * 0.3);
   const balanceAmount = totalAmount - depositAmount;
 
@@ -54,7 +58,7 @@ export const HotelCheckoutPage: React.FC = () => {
       return;
     }
 
-    if (!guestName.trim() || guestPhone.length < 9) {
+    if (!guestName.trim() || guestPhone.trim().length < 9) {
       setError('Zəhmət olmasa ad, soyad və əlaqə nömrənizi qeyd edin.');
       return;
     }
@@ -63,28 +67,34 @@ export const HotelCheckoutPage: React.FC = () => {
     setError(null);
 
     try {
-      const payload = {
+      const payload: CreateHotelBookingPayload = {
+        hotelId: hotelIdParam || undefined,
         roomTypeId,
         checkInDate,
         checkOutDate,
         roomsCount: 1,
         guestsCount: 2,
-        guestName: guestName.trim(),
-        guestPhone: guestPhone.trim(),
-        guestEmail: guestEmail.trim() || undefined,
-        specialRequests: specialRequests.trim() || undefined,
+        primaryGuestName: guestName.trim(),
+        primaryGuestPhone: guestPhone.trim(),
+        primaryGuestEmail: guestEmail.trim() || undefined,
+        guestNotes: specialRequests.trim() || undefined,
         paymentType,
-        paymentProvider: paymentType === 'FULL_PAYMENT' ? paymentProvider : 'CARD',
-        installmentMonths: paymentType === 'FULL_PAYMENT' && paymentProvider !== 'CARD' ? installmentMonths : undefined,
+        paymentMethod: paymentType === 'FULL_PAYMENT' ? paymentProvider : 'CARD',
+        installmentMonths:
+          paymentType === 'FULL_PAYMENT' && paymentProvider !== 'CARD'
+            ? installmentMonths
+            : undefined,
+        linkedTourBookingId: linkedTourBookingId || undefined,
       };
 
       const booking = await hotelApi.createHotelBooking(payload);
       setConfirmedBooking(booking);
-    } catch (err: any) {
-      console.error('Booking submission error:', err);
+    } catch (err: unknown) {
       setError(
-        err.response?.data?.message ||
-        'Rezervasiya tamamlanarkən xəta baş verdi. Zəhmət olmasa məlumatları yoxlayın.'
+        parseApiError(
+          err,
+          'Rezervasiya tamamlanarkən xəta baş verdi. Zəhmət olmasa məlumatları yoxlayın.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -92,28 +102,37 @@ export const HotelCheckoutPage: React.FC = () => {
   };
 
   if (confirmedBooking) {
+    const confirmedPhone =
+      confirmedBooking.primaryGuestPhone || confirmedBooking.guestPhone || guestPhone;
+    const confirmedName =
+      confirmedBooking.primaryGuestName || confirmedBooking.guestName || guestName;
+    const confirmedPaid =
+      confirmedBooking.paidAmount ?? confirmedBooking.depositAmount ?? depositAmount;
+    const confirmedRemaining =
+      confirmedBooking.remainingAmount ?? confirmedBooking.remainingBalance ?? balanceAmount;
+
     return (
       <div className="web-hotel-checkout-page">
         <div className="web-checkout-success-card">
           <div className="web-checkout-success-icon">
-            <CheckCircle2 size={44} />
+            <CheckCircle2 size={40} strokeWidth={1.75} />
           </div>
 
-          <h1 style={{ fontSize: '1.8rem', fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+          <h1 className="web-checkout-success-title">
             Rezervasiyanız Uğurla Qeydə Alındı!
           </h1>
-          <p style={{ color: '#64748b', fontSize: '1rem', marginBottom: 16 }}>
-            Təsdiq bildirişi və rəqəmsal QR vəçer WhatsApp nömrənizə ({confirmedBooking.guestPhone}) göndərildi.
+          <p className="web-checkout-success-desc">
+            Təsdiq bildirişi və rəqəmsal QR vauçer WhatsApp nömrənizə ({confirmedPhone}) göndərildi.
           </p>
 
           <div className="web-checkout-success-code">
             {confirmedBooking.bookingNumber}
           </div>
 
-          <div style={{ background: '#f8fafc', padding: 20, borderRadius: 16, textAlign: 'left', margin: '24px 0', border: '1px solid #e2e8f0' }}>
+          <div className="web-checkout-success-details">
             <div className="web-summary-line">
               <span>Qonaq:</span>
-              <strong>{confirmedBooking.guestName}</strong>
+              <strong>{confirmedName}</strong>
             </div>
             <div className="web-summary-line">
               <span>Giriş / Çıxış:</span>
@@ -124,36 +143,44 @@ export const HotelCheckoutPage: React.FC = () => {
             </div>
             <div className="web-summary-line">
               <span>Ümumi Məbləğ:</span>
-              <strong>{confirmedBooking.totalAmount} ₼</strong>
+              <strong>{formatPrice(confirmedBooking.totalAmount)}</strong>
             </div>
             {confirmedBooking.paymentType === 'DEPOSIT_30' && (
               <>
-                <div className="web-summary-line" style={{ color: '#16a34a' }}>
+                <div className="web-summary-line web-summary-line-paid">
                   <span>Ödənilən 30% Depozit:</span>
-                  <strong>{confirmedBooking.depositAmount} ₼</strong>
+                  <strong>{formatPrice(confirmedPaid)}</strong>
                 </div>
-                <div className="web-summary-line" style={{ color: '#ea580c' }}>
+                <div className="web-summary-line web-summary-line-remaining">
                   <span>Qalan Qalıq Məbləğ:</span>
-                  <strong>{confirmedBooking.remainingBalance} ₼</strong>
+                  <strong>{formatPrice(confirmedRemaining)}</strong>
                 </div>
               </>
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+          <div className="web-checkout-success-actions">
             <Link
-              to="/account/bookings"
-              className="web-room-book-btn"
-              style={{ padding: '14px 28px' }}
+              to={`/voucher/${confirmedBooking.id}`}
+              className="web-checkout-action-primary"
             >
+              Elektron QR Vauçeri Aç
+            </Link>
+            <button
+              type="button"
+              className="web-checkout-action-secondary"
+              onClick={() => {
+                const msg = `Salam! TOURSALES portalından ${confirmedBooking.bookingNumber} nömrəli otel rezervasiyam təsdiqləndi: ${window.location.origin}/voucher/${confirmedBooking.id}`;
+                window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
+              }}
+            >
+              WhatsApp ilə Paylaş
+            </button>
+            <Link to="/account/bookings" className="web-checkout-action-secondary">
               Sifarişlərimə Keç
             </Link>
-            <Link
-              to="/"
-              className="web-hotel-view-btn"
-              style={{ padding: '14px 28px' }}
-            >
-              Ana Səhifəyə Qayıt
+            <Link to="/" className="web-checkout-action-secondary">
+              Ana Səhifə
             </Link>
           </div>
         </div>
@@ -166,31 +193,30 @@ export const HotelCheckoutPage: React.FC = () => {
       <div className="web-checkout-header">
         <h1 className="web-checkout-title">Otel Qonaqlamasının Rəsmiləşdirilməsi</h1>
         <p className="web-checkout-subtitle">
-          Təhlükəsiz və rəsmi nağdsız ödəniş, ani elektron vəçer və WhatsApp bildirişi
+          Təhlükəsiz və rəsmi nağdsız ödəniş, ani elektron vauçer və WhatsApp bildirişi
         </p>
       </div>
 
       <div className="web-checkout-grid">
-        {/* Left Form */}
         <form onSubmit={handleSubmit} className="web-checkout-form-card">
           {error && (
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: 16, borderRadius: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <AlertCircle size={20} />
+            <div className="web-checkout-error-box">
+              <AlertCircle size={20} strokeWidth={1.75} />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Section: Guest Details */}
           <div>
             <h2 className="web-checkout-section-heading">
-              <User size={20} color="#2563eb" />
+              <User size={20} strokeWidth={1.75} className="web-checkout-heading-icon" />
               <span>Əsas Qonaq və Əlaqə Məlumatları</span>
             </h2>
 
-            <div className="web-checkout-inputs-grid" style={{ marginTop: 16 }}>
+            <div className="web-checkout-inputs-grid">
               <div className="web-checkout-input-field">
-                <label>Ad və Soyad *</label>
+                <label htmlFor="hotel-guest-name">Ad və Soyad *</label>
                 <input
+                  id="hotel-guest-name"
                   type="text"
                   required
                   placeholder="Məs: Cəmil Əliyev"
@@ -200,8 +226,9 @@ export const HotelCheckoutPage: React.FC = () => {
               </div>
 
               <div className="web-checkout-input-field">
-                <label>WhatsApp Mobil Nömrəsi *</label>
+                <label htmlFor="hotel-guest-phone">WhatsApp Mobil Nömrəsi *</label>
                 <input
+                  id="hotel-guest-phone"
                   type="tel"
                   required
                   placeholder="+994 50 123 45 67"
@@ -210,9 +237,10 @@ export const HotelCheckoutPage: React.FC = () => {
                 />
               </div>
 
-              <div className="web-checkout-input-field" style={{ gridColumn: 'span 2' }}>
-                <label>E-poçt Ünvanı (İxtiyari)</label>
+              <div className="web-checkout-input-field web-checkout-input-full">
+                <label htmlFor="hotel-guest-email">E-poçt Ünvanı (İxtiyari)</label>
                 <input
+                  id="hotel-guest-email"
                   type="email"
                   placeholder="qonaq@example.com"
                   value={guestEmail}
@@ -220,9 +248,10 @@ export const HotelCheckoutPage: React.FC = () => {
                 />
               </div>
 
-              <div className="web-checkout-input-field" style={{ gridColumn: 'span 2' }}>
-                <label>Xüsusi İstəklər (İxtiyari)</label>
+              <div className="web-checkout-input-field web-checkout-input-full">
+                <label htmlFor="hotel-guest-notes">Xüsusi İstəklər (İxtiyari)</label>
                 <textarea
+                  id="hotel-guest-notes"
                   rows={2}
                   placeholder="Məs: Sakit otaq, körpə çarpayısı, gec giriş və s."
                   value={specialRequests}
@@ -232,21 +261,20 @@ export const HotelCheckoutPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Section: Payment Model */}
           <div>
             <h2 className="web-checkout-section-heading">
-              <CreditCard size={20} color="#2563eb" />
+              <CreditCard size={20} strokeWidth={1.75} className="web-checkout-heading-icon" />
               <span>Ödəniş Seçimi</span>
             </h2>
 
-            <div className="web-checkout-payment-modes" style={{ marginTop: 16 }}>
+            <div className="web-checkout-payment-modes">
               <div
                 className={`web-checkout-mode-card ${paymentType === 'DEPOSIT_30' ? 'active' : ''}`}
                 onClick={() => setPaymentType('DEPOSIT_30')}
               >
                 <div className="web-checkout-mode-title">
                   <span>30% İlkin Depozit</span>
-                  <span style={{ color: '#16a34a', fontSize: '0.9rem' }}>Tövsiyə olunur</span>
+                  <span className="web-checkout-mode-badge-rec">Tövsiyə olunur</span>
                 </div>
                 <p className="web-checkout-mode-desc">
                   İndi sadəcə 30% depozit ödəyərək otağınızı zəmanətə alın. Qalan 70% gəlişə 3 gün qalmış və ya oteldə ödənilir.
@@ -259,7 +287,7 @@ export const HotelCheckoutPage: React.FC = () => {
               >
                 <div className="web-checkout-mode-title">
                   <span>100% Tam Ödəniş</span>
-                  <span style={{ color: '#2563eb', fontSize: '0.85rem' }}>Taksitlə</span>
+                  <span className="web-checkout-mode-badge-inst">Taksitlə</span>
                 </div>
                 <p className="web-checkout-mode-desc">
                   Birkart və ya Tamkart ilə 12 ayadək faizsiz taksit və ya bank kartı ilə tam nağdsız ödəniş.
@@ -268,11 +296,11 @@ export const HotelCheckoutPage: React.FC = () => {
             </div>
 
             {paymentType === 'FULL_PAYMENT' && (
-              <div style={{ marginTop: 20 }}>
-                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: 8 }}>
+              <div className="web-checkout-installment-wrap">
+                <label className="web-checkout-sublabel">
                   Taksit və Kart Təminatçısı
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div className="web-checkout-providers-grid">
                   {(['CARD', 'BIRKART', 'TAMKART', 'BOLKART'] as const).map((prov) => (
                     <button
                       type="button"
@@ -286,19 +314,20 @@ export const HotelCheckoutPage: React.FC = () => {
                 </div>
 
                 {paymentProvider !== 'CARD' && (
-                  <div style={{ marginTop: 16 }}>
-                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: 8 }}>
+                  <div className="web-checkout-months-wrap">
+                    <label className="web-checkout-sublabel">
                       Taksit Müddəti (Faizsiz)
                     </label>
                     <div className="web-installment-options">
                       {[3, 6, 12].map((m) => (
-                        <div
+                        <button
+                          type="button"
                           key={m}
                           className={`web-installment-pill ${installmentMonths === m ? 'active' : ''}`}
                           onClick={() => setInstallmentMonths(m)}
                         >
-                          {m} Ay ({(totalAmount / m).toFixed(1)} ₼/ay)
-                        </div>
+                          {m} Ay ({formatPrice(Math.round(totalAmount / m))}/ay)
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -314,37 +343,42 @@ export const HotelCheckoutPage: React.FC = () => {
           >
             {submitting ? (
               <>
-                <Loader2 size={20} className="animate-spin" />
+                <Loader2 size={20} strokeWidth={1.75} className="animate-spin" />
                 <span>Bronlaşdırma aparılır...</span>
               </>
             ) : (
               <>
-                <ShieldCheck size={20} />
+                <ShieldCheck size={20} strokeWidth={1.75} />
                 <span>
                   {paymentType === 'DEPOSIT_30'
-                    ? `${depositAmount} ₼ Depoziti Təsdiqlə və Ödə`
-                    : `${totalAmount} ₼ Tam Ödənişi Tamamla`}
+                    ? `${formatPrice(depositAmount)} Depoziti Təsdiqlə və Ödə`
+                    : `${formatPrice(totalAmount)} Tam Ödənişi Tamamla`}
                 </span>
               </>
             )}
           </button>
         </form>
 
-        {/* Right Summary Sidebar */}
-        <div className="web-checkout-summary-card">
+        <aside className="web-checkout-summary-card">
           <div className="web-summary-hotel-header">
-            <h3 className="web-summary-hotel-name">Seçilmiş Qonaqlama</h3>
-            <div className="web-summary-room-name">Otaq ID: {roomTypeId?.slice(-6).toUpperCase()}</div>
+            <h3 className="web-summary-hotel-name">{hotelNameParam}</h3>
+            <div className="web-summary-room-name">{roomNameParam}</div>
+            {isCrossSell && (
+              <div className="web-summary-cross-sell-badge">
+                <Sparkles size={13} strokeWidth={1.75} />
+                <span>Turla Birlikdə 10% Paket Endirimi</span>
+              </div>
+            )}
           </div>
 
           <div className="web-summary-dates-box">
             <div>
-              <div style={{ color: '#64748b', fontSize: '0.75rem', textTransform: 'uppercase' }}>Giriş</div>
-              <strong style={{ color: '#0f172a' }}>{checkInDate || 'Təyin edilməyib'}</strong>
+              <div className="web-summary-date-label">Giriş</div>
+              <strong className="web-summary-date-val">{checkInDate || 'Təyin edilməyib'}</strong>
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ color: '#64748b', fontSize: '0.75rem', textTransform: 'uppercase' }}>Çıxış</div>
-              <strong style={{ color: '#0f172a' }}>{checkOutDate || 'Təyin edilməyib'}</strong>
+            <div className="web-summary-date-right">
+              <div className="web-summary-date-label">Çıxış</div>
+              <strong className="web-summary-date-val">{checkOutDate || 'Təyin edilməyib'}</strong>
             </div>
           </div>
 
@@ -360,27 +394,27 @@ export const HotelCheckoutPage: React.FC = () => {
 
           <div className="web-summary-total-line">
             <span>Ümumi Qiymət:</span>
-            <span>{totalAmount} ₼</span>
+            <span>{formatPrice(totalAmount)}</span>
           </div>
 
           {paymentType === 'DEPOSIT_30' && (
-            <div style={{ marginTop: 16, background: '#f0fdf4', padding: 14, borderRadius: 12, border: '1px solid #bbf7d0' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#166534', fontWeight: 700 }}>
+            <div className="web-summary-deposit-box">
+              <div className="web-summary-deposit-row">
                 <span>İndi Ödəniləcək (30%):</span>
-                <span>{depositAmount} ₼</span>
+                <span>{formatPrice(depositAmount)}</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#64748b', marginTop: 4 }}>
+              <div className="web-summary-balance-row">
                 <span>Gəlişdən əvvəl qalıq:</span>
-                <span>{balanceAmount} ₼</span>
+                <span>{formatPrice(balanceAmount)}</span>
               </div>
             </div>
           )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 20, fontSize: '0.8rem', color: '#64748b' }}>
-            <MessageSquare size={16} color="#16a34a" />
-            <span>QR kodlu vəçer və təsdiq dərhal WhatsApp-a göndərilir.</span>
+          <div className="web-summary-whatsapp-note">
+            <MessageSquare size={16} strokeWidth={1.75} className="web-summary-wa-icon" />
+            <span>QR kodlu vauçer və təsdiq dərhal WhatsApp-a göndərilir.</span>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

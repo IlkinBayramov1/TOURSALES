@@ -28,6 +28,14 @@ export interface LegalPageContent {
   updatedAt: string;
 }
 
+export interface ContactSubmissionPayload {
+  name: string;
+  email?: string;
+  phone?: string;
+  subject: string;
+  message: string;
+}
+
 export const cmsApi = {
   getBlogPosts: async (params?: { page?: number; limit?: number; tag?: string }): Promise<ApiResponse<BlogPost[]>> => {
     try {
@@ -86,13 +94,14 @@ export const cmsApi = {
     }
   },
 
-  getBlogPostBySlug: async (slug: string): Promise<ApiResponse<BlogPost>> => {
+  getBlogPostBySlug: async (slugOrId: string): Promise<ApiResponse<BlogPost>> => {
     try {
-      const res = await axiosClient.get<ApiResponse<BlogPost>>(`/common/blogs/${slug}`);
+      const res = await axiosClient.get<ApiResponse<BlogPost>>(`/common/blogs/${slugOrId}`);
       return res.data;
     } catch {
       const all = await cmsApi.getBlogPosts();
-      const found = all.data.find((b) => b.slug === slug) || all.data[0];
+      const found =
+        all.data.find((b) => b.slug === slugOrId || b.id === slugOrId) || all.data[0];
       return { success: true, data: found };
     }
   },
@@ -127,7 +136,7 @@ export const cmsApi = {
             id: 'faq-4',
             category: 'Ləğvetmə və Geri Qaytarma',
             question: 'Sifarişi ləğv etsəm pulum necə geri qayıdır?',
-            answer: 'Turun başlanmasına 48 saatdan çox müddət qaldıqda sifarişinizi profilinizdən ləğv etdikdə ödəniş tam şəkildə eyni bank kartınıza 3-7 iş günü ərzində geri qaytarılır.',
+            answer: 'Turun başlanmasına 72 saatdan çox müddət qaldıqda sifarişinizi ləğv etdikdə ödəniş 100% tam şəkildə eyni bank kartınıza 3-7 iş günü ərzində geri qaytarılır. 24-72 saat arası 70%, 24 saatdan az müddətdə isə 30% geri qaytarılır.',
           },
           {
             id: 'faq-5',
@@ -171,5 +180,10 @@ export const cmsApi = {
         },
       };
     }
+  },
+
+  submitContact: async (payload: ContactSubmissionPayload): Promise<ApiResponse<{ submitted: boolean }>> => {
+    const res = await axiosClient.post<ApiResponse<{ submitted: boolean }>>('/cms/contact', payload);
+    return res.data;
   },
 };

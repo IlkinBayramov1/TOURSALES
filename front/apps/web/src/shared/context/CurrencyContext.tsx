@@ -14,7 +14,7 @@ interface CurrencyContextType {
 
 const DEFAULT_RATES: Record<CurrencyCode, number> = {
   AZN: 1,
-  USD: 1.70,
+  USD: 1.7,
   EUR: 1.85,
   TRY: 0.05,
   RUB: 0.018,
@@ -24,7 +24,8 @@ const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined
 
 export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    return (localStorage.getItem('toursales_currency') as CurrencyCode) || 'AZN';
+    const saved = localStorage.getItem('toursales_currency') as CurrencyCode | null;
+    return saved && saved in DEFAULT_RATES ? saved : 'AZN';
   });
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(DEFAULT_RATES);
 
@@ -32,15 +33,40 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const fetchRates = async () => {
       try {
         const res = await axiosClient.get(API_ENDPOINTS.COMMON.CURRENCIES);
-        if (res.data?.data && Array.isArray(res.data.data)) {
-          const map: Record<string, number> = { AZN: 1 };
-          res.data.data.forEach((r: CurrencyRate) => {
-            map[r.code] = r.rateToAZN;
+        const payload = res.data?.data ?? res.data;
+        const parsedMap: Record<string, number> = { AZN: 1 };
+
+        if (Array.isArray(payload)) {
+          payload.forEach((r: CurrencyRate) => {
+            if (r?.code && typeof r.rateToAZN === 'number' && r.rateToAZN > 0) {
+              parsedMap[r.code.toUpperCase()] = r.rateToAZN;
+            }
           });
-          setRates((prev) => ({ ...prev, ...map }));
+        } else if (payload && typeof payload === 'object') {
+          const ratesSource =
+            payload.rates && typeof payload.rates === 'object' ? payload.rates : payload;
+
+          if (Array.isArray(ratesSource)) {
+            ratesSource.forEach((r: CurrencyRate) => {
+              if (r?.code && typeof r.rateToAZN === 'number' && r.rateToAZN > 0) {
+                parsedMap[r.code.toUpperCase()] = r.rateToAZN;
+              }
+            });
+          } else if (ratesSource && typeof ratesSource === 'object') {
+            Object.entries(ratesSource).forEach(([code, val]) => {
+              const numericVal = Number(val);
+              if (!Number.isNaN(numericVal) && numericVal > 0) {
+                parsedMap[code.toUpperCase()] = numericVal;
+              }
+            });
+          }
+        }
+
+        if (Object.keys(parsedMap).length > 1) {
+          setRates((prev) => ({ ...prev, ...parsedMap }));
         }
       } catch {
-        // use fallback rates
+        // Fallback to DEFAULT_RATES
       }
     };
     fetchRates();

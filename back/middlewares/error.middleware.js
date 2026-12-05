@@ -1,23 +1,46 @@
-export const errorHandler = (err, req, res, next) => {
-  const statusCode = err.statusCode || 500;
-  const status = err.status || 'error';
-  const message = err.message || 'Internal Server Error';
+import env from '../config/env.js';
 
-  // Only log full stack trace for internal server errors (5xx)
+export const errorHandler = (err, req, res, _next) => {
+  let statusCode = err.statusCode || 500;
+  let isOperational = Boolean(err.isOperational);
+  let rawMessage = err.message || 'Daxili server xətası baş verdi.';
+
+  if (err.name === 'MulterError') {
+    statusCode = 400;
+    isOperational = true;
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      rawMessage = 'Fayl ölçüsü icazə verilən maksimum həddi aşır.';
+    } else if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+      rawMessage = 'Gözlənilməyən fayl sahəsi göndərildi.';
+    }
+  } else if (err.type === 'entity.parse.failed') {
+    statusCode = 400;
+    isOperational = true;
+    rawMessage = 'Sorğu gövdəsi etibarsız JSON formatındadır.';
+  }
+
+  const status = err.status || (`${statusCode}`.startsWith('4') ? 'fail' : 'error');
+
   if (statusCode >= 500) {
     console.error(`[Server Error ${statusCode}] ${req.method} ${req.originalUrl}:`, {
-      message,
+      correlationId: req.correlationId,
+      message: rawMessage,
       stack: err.stack
     });
   } else {
-    // 4xx are standard client/auth responses
-    console.warn(`[Client Notice ${statusCode}] ${req.method} ${req.originalUrl}: ${message}`);
+    console.warn(`[Client Notice ${statusCode}] ${req.method} ${req.originalUrl}: ${rawMessage}`);
   }
+
+  const publicMessage =
+    env.NODE_ENV === 'production' && statusCode >= 500 && !isOperational
+      ? 'Daxili server xətası baş verdi.'
+      : rawMessage;
 
   return res.status(statusCode).json({
     status,
-    msg: message,
-    stack: process.env.NODE_ENV === 'development' && statusCode >= 500 ? err.stack : undefined
+    msg: publicMessage,
+    message: publicMessage,
+    ...(env.NODE_ENV === 'development' && statusCode >= 500 ? { stack: err.stack } : {})
   });
 };
 

@@ -90,7 +90,7 @@ export const VendorChatPage: React.FC = () => {
   const [showOfferModal, setShowOfferModal] = useState(false);
   const [offerTourName, setOfferTourName] = useState('');
   const [offerDiscountPercent, setOfferDiscountPercent] = useState('10');
-  const [offerPromoCode, setOfferPromoCode] = useState('YAY2026');
+  const [offerPromoCode, setOfferPromoCode] = useState('');
   const [offerNote, setOfferNote] = useState('Sizin üçün xüsusi endirimli təklif təqdim edirik! Rezervasiya zamanı promokodu qeyd edin.');
   const [sendingOffer, setSendingOffer] = useState(false);
 
@@ -108,15 +108,13 @@ export const VendorChatPage: React.FC = () => {
     try {
       const data = await vendorSupportApi.getConversations();
       setConversations(data);
-      if (!selectedConv && data.length > 0) {
-        setSelectedConv(data[0]);
-      }
+      setSelectedConv((prev) => prev || (data.length > 0 ? data[0] : null));
     } catch (err) {
       console.error('Failed to load conversations:', err);
     } finally {
       setLoading(false);
     }
-  }, [selectedConv]);
+  }, []);
 
   const fetchCanned = async () => {
     try {
@@ -127,12 +125,9 @@ export const VendorChatPage: React.FC = () => {
     }
   };
 
-  // Connect Socket.io on mount
+  // Ensure Socket.io is connected on mount (do NOT disconnect shared layout socket on unmount)
   useEffect(() => {
     vendorSocketService.connect();
-    return () => {
-      vendorSocketService.disconnect();
-    };
   }, []);
 
   useEffect(() => {
@@ -480,25 +475,25 @@ export const VendorChatPage: React.FC = () => {
     setSendingOffer(true);
     try {
       const offerMessage = 
-`🎁 XÜSUSİ TƏKLİF & ENDİRİM:
+`XÜSUSİ TƏKLİF & ENDİRİM:
 ──────────────────────
-📌 Xidmət: ${offerTourName || 'Seçilmiş Xidmət'}
-🏷️ Endirim: -${offerDiscountPercent}%
-🎟️ Promokod: ${offerPromoCode || 'VIP-ENDİRİM'}
-📝 Qeyd: ${offerNote}
+Xidmət: ${offerTourName || 'Seçilmiş Xidmət'}
+Endirim: -${offerDiscountPercent}%
+Promokod: ${offerPromoCode || 'VIP-ENDİRİM'}
+Qeyd: ${offerNote}
 ──────────────────────
 Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə edə bilərsiniz!`;
 
       const sent = await vendorSupportApi.sendMessage(selectedConv.id, offerMessage, []);
-      setMessages(prev => [...prev, sent]);
+      setMessages(prev => (prev.some(m => m.id === sent.id) ? prev : [...prev, sent]));
       setShowOfferModal(false);
       setConversations(prev =>
         prev.map(c =>
           c.id === selectedConv.id
             ? {
                 ...c,
-                lastMessageText: `🎁 Xüsusi Təklif: ${offerDiscountPercent}% endirim`,
-                lastMessage: `🎁 Xüsusi Təklif: ${offerDiscountPercent}% endirim`,
+                lastMessageText: `Xüsusi Təklif: ${offerDiscountPercent}% endirim`,
+                lastMessage: `Xüsusi Təklif: ${offerDiscountPercent}% endirim`,
                 lastMessageAt: new Date().toISOString(),
               }
             : c
@@ -548,17 +543,17 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
   const getPreviewText = (raw?: string | null) => {
     if (!raw) return 'Yeni söhbət başlandı';
     if (raw.includes('XÜSUSİ TƏKLİF')) {
-      const discountMatch = raw.match(/Endirim:\s*([^\n🏷️🎟️]+)/i);
-      return discountMatch ? `🎁 Fərdi Təklif (${discountMatch[1].trim()})` : '🎁 Fərdi Satış Təklifi';
+      const discountMatch = raw.match(/Endirim:\s*([^\n]+)/i);
+      return discountMatch ? `Fərdi Təklif (${discountMatch[1].trim()})` : 'Fərdi Satış Təklifi';
     }
     return raw;
   };
 
   const renderSpecialOfferCard = (content: string, isVendor: boolean) => {
-    const serviceMatch = content.match(/📌\s*(?:Xidmət:)?\s*([^\n🏷️🎟️📝]+)/i) || content.match(/Tur:\s*([^\n]+)/i);
-    const discountMatch = content.match(/🏷️\s*(?:Endirim:)?\s*([^\n🎟️📝📌]+)/i) || content.match(/Endirim:\s*([^\n]+)/i);
-    const promoMatch = content.match(/🎟️\s*(?:Promokod:)?\s*([^\n📝📌🏷️]+)/i) || content.match(/Promokod:\s*([^\n]+)/i);
-    const noteMatch = content.match(/📝\s*(?:Qeyd:)?\s*([^\n─━]+)/i) || content.match(/Qeyd:\s*([^\n]+)/i);
+    const serviceMatch = content.match(/(?:Xidmət|Tur):\s*([^\n]+)/i);
+    const discountMatch = content.match(/Endirim:\s*([^\n]+)/i);
+    const promoMatch = content.match(/Promokod:\s*([^\n]+)/i);
+    const noteMatch = content.match(/Qeyd:\s*([^\n─━]+)/i);
 
     const service = serviceMatch ? serviceMatch[1].trim() : 'Fərdi Xidmət / Tur';
     const discount = discountMatch ? discountMatch[1].trim() : '';
@@ -735,7 +730,7 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                 </div>
                 <div className="vendor-chat-header-status">
                   <div className="vendor-chat-header-dot" />
-                  <span>Onlayn Müştəri • {selectedConv.user?.phoneNumber || selectedConv.user?.email || 'Əlaqə mövcuddur'}</span>
+                  <span>Müştəri • {selectedConv.user?.phoneNumber || selectedConv.user?.email || 'Əlaqə mövcuddur'}</span>
                 </div>
               </div>
             </div>
@@ -844,7 +839,10 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                           <div className="vendor-msg-attachments-wrap">
                             {msgAttachments.map((att, idx) => {
                               const isImg = att.type?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(att.url || att.name);
-                              const fullFileUrl = att.url?.startsWith('http') ? att.url : `http://localhost:5000${att.url}`;
+                              const apiOrigin = import.meta.env.VITE_API_URL
+                                ? import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '')
+                                : '';
+                              const fullFileUrl = att.url?.startsWith('http') ? att.url : `${apiOrigin}${att.url}`;
 
                               if (isImg) {
                                 return (
@@ -1499,11 +1497,11 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                   <span>Çatda göndəriləcək mesajın görünüşü:</span>
                 </div>
                 <div className="vendor-offer-preview-text">
-                  <div>🎁 <strong>XÜSUSİ TƏKLİF & ENDİRİM:</strong></div>
-                  <div>📌 <strong>Xidmət:</strong> {offerTourName || 'Seçilmiş Xidmət'}</div>
-                  <div>🏷️ <strong>Endirim:</strong> -{offerDiscountPercent}%</div>
-                  <div>🎟️ <strong>Promokod:</strong> <span className="vendor-offer-code-badge">{offerPromoCode || 'VIP'}</span></div>
-                  <div>📝 <strong>Qeyd:</strong> {offerNote}</div>
+                  <div><strong>XÜSUSİ TƏKLİF & ENDİRİM:</strong></div>
+                  <div><strong>Xidmət:</strong> {offerTourName || 'Seçilmiş Xidmət'}</div>
+                  <div><strong>Endirim:</strong> -{offerDiscountPercent}%</div>
+                  <div><strong>Promokod:</strong> <span className="vendor-offer-code-badge">{offerPromoCode || 'VIP'}</span></div>
+                  <div><strong>Qeyd:</strong> {offerNote}</div>
                 </div>
               </div>
 

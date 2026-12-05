@@ -1,26 +1,68 @@
+/* ==========================================================================
+   COUNTRY DESTINATION CARDS - GLOBAL LUXURY PHOTO TILES
+   ========================================================================== */
+
 .web-country-cards-wrapper {
-  margin-bottom: 3rem;
+  margin-bottom: 3.5rem;
 }
 
 .web-country-cards-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+
+.web-section-heading {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0 0 0.25rem 0;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+}
+
+.web-section-subheading {
+  font-size: 0.88rem;
+  color: var(--text-secondary, #94a3b8);
+  margin: 0;
 }
 
 .web-country-all-btn {
-  background: transparent;
-  border: none;
-  color: var(--primary-400);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #94a3b8;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
   cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.web-country-all-btn:hover {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  transform: translateY(-1px);
+}
+
+.web-country-all-btn.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+  color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
 }
 
 .web-country-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 1.25rem;
 }
 
@@ -28,48 +70,179 @@
   padding: 0;
   cursor: pointer;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: 18px;
+  background: var(--bg-surface, #1e293b);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+
+.web-country-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 0 14px 28px -8px rgba(0, 0, 0, 0.4), 0 0 18px rgba(56, 189, 248, 0.15);
 }
 
 .web-country-card.active {
-  border-color: var(--primary-500);
-  box-shadow: var(--shadow-glow);
+  border-color: #38bdf8;
+  background: rgba(15, 23, 42, 0.95);
+  box-shadow: 0 0 0 2px #38bdf8, 0 14px 30px -8px rgba(0, 0, 0, 0.5), 0 0 25px rgba(56, 189, 248, 0.3);
 }
 
 .web-country-card-img-box {
   position: relative;
-  height: 140px;
+  height: 145px;
   width: 100%;
+  overflow: hidden;
 }
 
 .web-country-card-img-box img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.web-country-card:hover .web-country-card-img-box img {
+  transform: scale(1.08);
+}
+
+.web-country-card-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(15, 23, 42, 0.8) 100%);
+  pointer-events: none;
 }
 
 .web-country-flag {
   position: absolute;
   top: 0.75rem;
-  right: 0.75rem;
-  font-size: 1.5rem;
-  background: rgba(17, 24, 39, 0.75);
-  backdrop-filter: blur(4px);
+  left: 0.75rem;
+  font-size: 1.4rem;
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(8px);
   padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  line-height: 1;
+  z-index: 2;
+}
+
+.web-country-visa-tag {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+  z-index: 2;
+  letter-spacing: 0.02em;
+}
+
+.badge-free {
+  background: rgba(16, 185, 129, 0.85);
+  color: #ffffff;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.badge-evisa {
+  background: rgba(2, 132, 199, 0.85);
+  color: #ffffff;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
+.badge-support {
+  background: rgba(234, 179, 8, 0.88);
+  color: #0f172a;
+  border: 1px solid rgba(234, 179, 8, 0.6);
+}
+
+.web-country-selected-mark {
+  position: absolute;
+  bottom: 0.75rem;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: #0284c7;
+  color: #ffffff;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+  z-index: 2;
 }
 
 .web-country-card-info {
-  padding: 1rem;
+  padding: 1rem 1.15rem 1.15rem;
+}
+
+.web-country-card-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
 }
 
 .web-country-name {
-  font-size: 1.1rem;
-  font-weight: 700;
-  margin: 0 0 0.25rem 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.web-country-tour-count {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.count-available {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+}
+
+.count-soon {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
 }
 
 .web-country-cities {
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--text-secondary, #94a3b8);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .web-country-cards-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.85rem;
+  }
+
+  .web-country-card-img-box {
+    height: 120px;
+  }
+
+  .web-country-card-info {
+    padding: 0.85rem;
+  }
+
+  .web-country-name {
+    font-size: 0.95rem;
+  }
 }

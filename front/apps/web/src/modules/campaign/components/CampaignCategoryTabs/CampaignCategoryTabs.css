@@ -1,0 +1,48 @@
+/* ==========================================================================
+   CAMPAIGN CATEGORY TABS (SIMPLE & MINIMALIST - NO ICONS)
+   ========================================================================== */
+
+.web-campaign-tabs-wrapper {
+  margin-bottom: 24px;
+}
+
+.web-campaign-tabs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.web-campaign-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.web-campaign-tab-btn:hover {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.web-campaign-tab-btn.is-active {
+  background-color: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.web-campaign-tab-count {
+  margin-left: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.85;
+}

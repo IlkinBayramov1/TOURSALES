@@ -1,7 +1,7 @@
 .admin-sidebar {
   width: 260px;
-  background-color: var(--color-bg-elevated);
-  border-right: 1px solid var(--color-border);
+  background-color: var(--navy-900);
+  border-right: 1px solid var(--navy-800);
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -9,15 +9,26 @@
   bottom: 0;
   left: 0;
   z-index: 100;
-  box-shadow: var(--shadow-sm);
+  transition: transform 0.25s ease;
+}
+
+.admin-sidebar-backdrop {
+  display: none;
 }
 
 .admin-sidebar-brand {
-  padding: 1.5rem;
-  border-bottom: 1px solid var(--color-border);
+  padding: 1.375rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.admin-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .admin-brand-title {
@@ -26,16 +37,39 @@
   gap: 0.5rem;
   font-size: 1.125rem;
   font-weight: 800;
-  color: var(--color-text-primary);
+  color: var(--text-inverse);
 }
 
 .admin-brand-title span:first-child {
-  letter-spacing: -0.02em;
+  letter-spacing: 0.02em;
+}
+
+.admin-role-pill {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-full);
+  background-color: var(--brand-primary);
+  color: var(--text-inverse);
+}
+
+.admin-sidebar-close {
+  display: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text-inverse);
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .admin-brand-sub {
   font-size: 0.75rem;
-  color: var(--color-text-secondary);
+  color: #94A3B8;
 }
 
 .admin-nav-menu {
@@ -51,23 +85,23 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 1rem;
+  padding: 0.6875rem 0.875rem;
   border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
+  color: #CBD5E1;
   font-size: 0.875rem;
   font-weight: 500;
-  transition: all 0.2s;
+  transition: background-color 0.15s ease, color 0.15s ease;
   text-decoration: none;
 }
 
 .admin-nav-link:hover {
-  background-color: var(--color-bg-secondary);
-  color: var(--color-text-primary);
+  background-color: rgba(255, 255, 255, 0.07);
+  color: var(--text-inverse);
 }
 
 .admin-nav-link.active {
-  background-color: rgba(37, 99, 235, 0.1);
-  color: var(--color-primary);
+  background-color: var(--brand-primary);
+  color: var(--text-inverse);
   font-weight: 600;
 }
 
@@ -75,11 +109,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .admin-sidebar-footer {
   padding: 1rem 1.25rem;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -95,46 +130,76 @@
   width: 36px;
   height: 36px;
   border-radius: var(--radius-full);
-  background-color: var(--color-primary);
-  color: white;
+  background-color: var(--brand-primary);
+  color: var(--text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 0.875rem;
+  flex-shrink: 0;
 }
 
 .admin-user-details {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .admin-user-name {
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--color-text-primary);
+  color: var(--text-inverse);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .admin-user-role {
   font-size: 0.75rem;
-  color: var(--color-text-secondary);
+  color: #94A3B8;
 }
 
 .admin-logout-btn {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: none;
-  border: 1px solid var(--color-border);
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.25);
   border-radius: var(--radius-md);
   padding: 0.5rem;
   font-size: 0.8125rem;
-  color: var(--color-error);
+  font-weight: 600;
+  color: #FCA5A5;
   cursor: pointer;
   justify-content: center;
-  transition: background-color 0.2s;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .admin-logout-btn:hover {
-  background-color: rgba(239, 68, 68, 0.08);
+  background-color: var(--error-600);
+  border-color: var(--error-600);
+  color: var(--text-inverse);
+}
+
+@media (max-width: 1024px) {
+  .admin-sidebar {
+    transform: translateX(-100%);
+  }
+
+  .admin-sidebar.open {
+    transform: translateX(0);
+    box-shadow: 0 20px 40px rgba(2, 6, 23, 0.45);
+  }
+
+  .admin-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: 95;
+  }
+
+  .admin-sidebar-close {
+    display: inline-flex;
+  }
 }

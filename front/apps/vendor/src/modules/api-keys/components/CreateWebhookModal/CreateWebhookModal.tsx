@@ -126,10 +126,9 @@ export const CreateWebhookModal: React.FC<CreateWebhookModalProps> = ({
                 {AVAILABLE_EVENTS.map((ev) => {
                   const isChecked = selectedEvents.includes(ev.id);
                   return (
-                    <div
+                    <label
                       key={ev.id}
                       className={`scope-checkbox-label ${isChecked ? 'checked' : ''}`}
-                      onClick={() => handleToggleEvent(ev.id)}
                     >
                       <input
                         type="checkbox"
@@ -137,7 +136,7 @@ export const CreateWebhookModal: React.FC<CreateWebhookModalProps> = ({
                         onChange={() => handleToggleEvent(ev.id)}
                       />
                       <span>{ev.label}</span>
-                    </div>
+                    </label>
                   );
                 })}
               </div>

@@ -14,7 +14,11 @@ import {
   Check,
   ShieldCheck,
   FileText,
+  HelpCircle,
+  Trash2,
+  UserPlus,
 } from 'lucide-react';
+import { useAuth } from '@/shared/context/AuthContext';
 import './PassengerForm.css';
 
 interface PassengerFormProps {
@@ -22,6 +26,8 @@ interface PassengerFormProps {
   onUpdatePassenger: (seatNumber: number, field: keyof PassengerInfo, value: any) => void;
   onCopyDetailsToAll?: (sourceSeatNumber: number) => void;
   isForeignTour?: boolean;
+  onAddPassenger?: () => void;
+  onRemovePassenger?: (seatNumber: number) => void;
 }
 
 export const PassengerForm: React.FC<PassengerFormProps> = ({
@@ -29,7 +35,10 @@ export const PassengerForm: React.FC<PassengerFormProps> = ({
   onUpdatePassenger,
   onCopyDetailsToAll,
   isForeignTour = false,
+  onAddPassenger,
+  onRemovePassenger,
 }) => {
+  const { user } = useAuth();
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const handleFinChange = (seatNumber: number, rawVal: string) => {
@@ -75,7 +84,7 @@ export const PassengerForm: React.FC<PassengerFormProps> = ({
         const finHelper =
           finLength === 7
             ? isFinValid
-              ? '✓ 7 simvol tamamlandı'
+              ? '7 simvol tamamlandı'
               : 'Xəta: Yalnız ingilis hərfləri və rəqəmlər'
             : `${finLength}/7 simvol`;
 
@@ -85,38 +94,68 @@ export const PassengerForm: React.FC<PassengerFormProps> = ({
             <div className="web-passenger-card-header">
               <div className="web-passenger-title-group">
                 <div className="passenger-avatar-badge">
-                  {p.seatNumber}
+                  {idx + 1}
                 </div>
                 <div>
                   <h4 className="web-passenger-title">
                     Sərnişin #{idx + 1}
                   </h4>
                   <div className="web-passenger-subtags">
-                    <span className="seat-badge">Oturacaq №{p.seatNumber}</span>
+                    {isForeignTour ? (
+                      <span className="seat-badge">Sərnişin №{idx + 1}</span>
+                    ) : (
+                      <span className="seat-badge">Oturacaq №{p.seatNumber}</span>
+                    )}
                     {isPrimary && <span className="primary-passenger-badge">Əsas Sifarişçi</span>}
+                    {isPrimary && user && (
+                      <button
+                        type="button"
+                        className="web-autofill-btn"
+                        onClick={() => {
+                          if (user.name) onUpdatePassenger(p.seatNumber, 'fullName', user.name);
+                          if (user.phone) onUpdatePassenger(p.seatNumber, 'phone', user.phone);
+                        }}
+                        title="Profilimdəki ad və əlaqə nömrəsini avtomatik daxil et"
+                      >
+                        <User size={12} /> Profilimdən doldur
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Quick Copy Contact Button */}
-              {passengers.length > 1 && onCopyDetailsToAll && (
-                <button
-                  type="button"
-                  className={`web-passenger-copy-btn ${copiedIndex === idx ? 'copied' : ''}`}
-                  onClick={() => handleCopyContacts(p.seatNumber, idx)}
-                  title="Bu sərnişinin əlaqə nömrəsini digər sərnişinlərə tətbiq et"
-                >
-                  {copiedIndex === idx ? (
-                    <>
-                      <Check size={14} /> Tətbiq olundu
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={14} /> Əlaqəni hamısına tətbiq et
-                    </>
-                  )}
-                </button>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {isForeignTour && onRemovePassenger && passengers.length > 1 && !isPrimary && (
+                  <button
+                    type="button"
+                    className="web-passenger-copy-btn"
+                    onClick={() => onRemovePassenger(p.seatNumber)}
+                    title="Bu sərnişini sil"
+                    style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+                  >
+                    <Trash2 size={14} /> Sil
+                  </button>
+                )}
+                {/* Quick Copy Contact Button */}
+                {passengers.length > 1 && onCopyDetailsToAll && (
+                  <button
+                    type="button"
+                    className={`web-passenger-copy-btn ${copiedIndex === idx ? 'copied' : ''}`}
+                    onClick={() => handleCopyContacts(p.seatNumber, idx)}
+                    title="Bu sərnişinin əlaqə nömrəsini digər sərnişinlərə tətbiq et"
+                  >
+                    {copiedIndex === idx ? (
+                      <>
+                        <Check size={14} /> Tətbiq olundu
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} /> Əlaqəni hamısına tətbiq et
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Inputs Grid */}
@@ -251,17 +290,64 @@ export const PassengerForm: React.FC<PassengerFormProps> = ({
         );
       })}
 
-      {/* FIN code helper box */}
+      {/* FIN code helper visual diagram cards */}
       <div className="web-passenger-fin-guide">
-        <Info size={18} className="guide-icon" />
-        <div className="guide-text">
-          <strong>FİN kodu necə tapmaq olar?</strong>
-          <span>
-            Yeni nəsil şəxsiyyət vəsiqələrində sağ aşağı küncdə yerləşən 7 simvollu unikal koddur.
-            Köhnə vəsiqələrdə isə sağ aşağıdakı son 8 rəqəmin sonuncu rəqəmi istisna olmaqla əvvəlki 7 simvoludur.
-          </span>
+        <div className="fin-guide-header">
+          <Info size={20} className="guide-icon" />
+          <div>
+            <h5 className="guide-title">FİN Kodu (Fərdi İdentifikasiya Nömrəsi) Nədir?</h5>
+            <p className="guide-desc">Dövlət sığorta polisinə və rəsmi tur biletinə daxil edilməsi üçün 7 simvollu FİN kod mütləqdir.</p>
+          </div>
+        </div>
+
+        <div className="fin-id-cards-grid">
+          <div className="fin-id-card new-id">
+            <span className="fin-card-badge">Yeni Nəsil Ş.V.</span>
+            <div className="fin-card-mockup">
+              <div className="mockup-chip" />
+              <div className="mockup-photo" />
+              <div className="mockup-lines">
+                <span className="mock-line" />
+                <span className="mock-line short" />
+              </div>
+              <div className="mockup-fin-highlight">
+                <span className="fin-pointer">FİN Kod (7 simvol)</span>
+                <code>ABC1234</code>
+              </div>
+            </div>
+            <span className="fin-card-hint">Şəxsiyyət vəsiqəsinin ön üzündə, sağ aşağı küncdəki 7 simvol</span>
+          </div>
+
+          <div className="fin-id-card old-id">
+            <span className="fin-card-badge">Köhnə Nəsil Ş.V.</span>
+            <div className="fin-card-mockup">
+              <div className="mockup-photo" />
+              <div className="mockup-lines">
+                <span className="mock-line" />
+                <span className="mock-line short" />
+              </div>
+              <div className="mockup-fin-highlight">
+                <span className="fin-pointer">Son 8-dən əvvəlki 7 simvol</span>
+                <code>...[7ABC123]4</code>
+              </div>
+            </div>
+            <span className="fin-card-hint">Sağ aşağıdakı sonuncu 8 simvoldan sonuncusu çıxılmaqla əvvəlki 7 simvol</span>
+          </div>
         </div>
       </div>
+
+      {isForeignTour && onAddPassenger && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.75rem' }}>
+          <Button
+            type="button"
+            variant="outline"
+            leftIcon={<UserPlus size={16} />}
+            onClick={onAddPassenger}
+          >
+            + Yeni Sərnişin Əlavə Et
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

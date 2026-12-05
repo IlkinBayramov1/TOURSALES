@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Check, Trash2, Ticket, Percent, Play, Pause, Share2, Sparkles, AlertCircle } from 'lucide-react';
+import { ConfirmModal } from '@toursales/ui';
 import { CampaignPromo } from '@toursales/types';
 import './PromoCodesTable.css';
 
@@ -19,6 +20,19 @@ export const PromoCodesTable: React.FC<PromoCodesTableProps> = ({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [sharedCode, setSharedCode] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [pendingDeletePromo, setPendingDeletePromo] = useState<CampaignPromo | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeletePromo) return;
+    try {
+      setDeleting(true);
+      await onDelete(pendingDeletePromo.id);
+      setPendingDeletePromo(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleCopy = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -32,10 +46,10 @@ export const PromoCodesTable: React.FC<PromoCodesTableProps> = ({
         ? `${promo.discountValue}% ENDİRİM`
         : `${promo.discountValue} AZN ENDİRİM`;
 
-    const templateText = `🎉 TOURSALES ÖZƏL FÜRSƏT!
-🔥 "${promo.promoCode}" promokodu ilə bütün turlarımızda ${discountText} əldə edin!
-📅 Qüvvədə olma müddəti: ${new Date(promo.endDate).toLocaleDateString('az-AZ')}-dək
-📲 Rezervasiya üçün: https://toursales.az`;
+    const templateText = `TOURSALES ÖZƏL FÜRSƏT!
+"${promo.promoCode}" promokodu ilə bütün turlarımızda ${discountText} əldə edin!
+Qüvvədə olma müddəti: ${new Date(promo.endDate).toLocaleDateString('az-AZ')}-dək
+Rezervasiya üçün: ${import.meta.env.VITE_WEB_URL || 'https://toursales.az'}`;
 
     navigator.clipboard.writeText(templateText);
     setSharedCode(promo.id);
@@ -223,11 +237,7 @@ export const PromoCodesTable: React.FC<PromoCodesTableProps> = ({
                       type="button"
                       className="ad-action-btn delete"
                       title="Promokodu Sil"
-                      onClick={() => {
-                        if (window.confirm(`"${promo.promoCode}" promokodunu silmək istədiyinizdən əminsiniz?`)) {
-                          onDelete(promo.id);
-                        }
-                      }}
+                      onClick={() => setPendingDeletePromo(promo)}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -238,6 +248,18 @@ export const PromoCodesTable: React.FC<PromoCodesTableProps> = ({
           })}
         </tbody>
       </table>
+
+      <ConfirmModal
+        isOpen={!!pendingDeletePromo}
+        title="Promokodu Sil"
+        message={`"${pendingDeletePromo?.promoCode || ''}" promokodunu silmək istədiyinizdən əminsiniz?`}
+        confirmText="Sil"
+        cancelText="Ləğv et"
+        variant="danger"
+        isLoading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDeletePromo(null)}
+      />
     </div>
   );
 };

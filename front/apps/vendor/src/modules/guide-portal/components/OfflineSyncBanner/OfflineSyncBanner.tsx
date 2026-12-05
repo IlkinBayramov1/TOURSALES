@@ -23,17 +23,23 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({ tourId, on
   };
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
+    const refreshPending = () => setPendingCount(getPendingScans().length);
+    const handleOnline = () => {
+      setIsOnline(true);
+      handleManualSync();
+    };
     const handleOffline = () => setIsOnline(false);
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('offline-scans-updated', refreshPending);
 
-    setPendingCount(getPendingScans().length);
+    refreshPending();
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('offline-scans-updated', refreshPending);
     };
   }, [tourId]);
 
@@ -47,7 +53,7 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({ tourId, on
       const res = await guideApi.syncOfflineCheckIns(tourId, pending);
       localStorage.removeItem(`offline_scans_${tourId}`);
       setPendingCount(0);
-      setSyncMessage(`✓ ${res.syncedCount || pending.length} sərnişin bazaya uğurla sinxronlaşdırıldı!`);
+      setSyncMessage(`${res.syncedCount || pending.length} sərnişin bazaya uğurla sinxronlaşdırıldı.`);
       onSyncCompleted?.();
       setTimeout(() => setSyncMessage(null), 4000);
     } catch (err: any) {

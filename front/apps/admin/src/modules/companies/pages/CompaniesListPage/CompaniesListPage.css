@@ -1,48 +1,60 @@
 .companies-list-page {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
 }
 
 .companies-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
 }
 
 .companies-header h1 {
-  font-size: 1.875rem;
-  font-weight: 800;
-  color: var(--color-text-primary);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.02em;
   margin: 0 0 0.25rem 0;
 }
 
 .companies-header p {
-  color: var(--color-text-secondary);
+  color: #64748b;
+  font-size: 0.875rem;
   margin: 0;
 }
 
 .companies-filter-tabs {
-  display: flex;
-  gap: 0.5rem;
+  display: inline-flex;
+  gap: 2px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 3px;
 }
 
 .filter-tab-btn {
-  background: none;
-  border: 1px solid var(--color-border);
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-md);
-  font-size: 0.875rem;
+  background: transparent;
+  border: none;
+  padding: 0.4375rem 0.9375rem;
+  border-radius: 6px;
+  font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--color-text-secondary);
+  color: #64748b;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.filter-tab-btn:hover {
+  color: #0f172a;
 }
 
 .filter-tab-btn.active {
-  background-color: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .actions-cell {

@@ -1,0 +1,72 @@
+/* ==========================================================================
+   HOTEL EMPTY STATE (SIMPLE & MINIMALIST - NO ICONS)
+   ========================================================================== */
+
+.web-hotel-empty-state {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 56px 24px;
+  text-align: center;
+}
+
+.web-hotel-empty-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 10px 0;
+}
+
+.web-hotel-empty-desc {
+  font-size: 0.95rem;
+  color: #64748b;
+  max-width: 520px;
+  margin: 0 auto 24px auto;
+  line-height: 1.55;
+}
+
+.web-hotel-empty-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.web-hotel-empty-btn-reset {
+  height: 42px;
+  padding: 0 20px;
+  background-color: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.web-hotel-empty-btn-reset:hover {
+  background-color: #1d4ed8;
+}
+
+.web-hotel-empty-btn-custom {
+  height: 42px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.web-hotel-empty-btn-custom:hover {
+  background-color: #f1f5f9;
+  border-color: #94a3b8;
+}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { RosterPassenger } from '../../api/vendorBookingApi';
-import { Badge, Button } from '@toursales/ui';
+import { Badge, Button, ConfirmModal } from '@toursales/ui';
 import { 
   Printer, 
   Phone, 
@@ -62,18 +62,19 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
   ).length;
   const percentage = totalCount > 0 ? Math.round((checkedInCount / totalCount) * 100) : 0;
 
-  const handleBulkCheckInClick = async () => {
-    if (!tourId || !onBulkCheckIn) return;
-    const confirm = window.confirm(
-      `Avtobusdakı bütün ${pendingCount} nəfər sərnişini mindirilmiş olaraq təsdiqləmək istəyirsiniz?`
-    );
-    if (!confirm) return;
+  const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false);
 
+  const handleBulkCheckInClick = () => {
+    if (!tourId || !onBulkCheckIn) return;
+    setIsBulkConfirmOpen(true);
+  };
+
+  const confirmBulkCheckIn = async () => {
+    if (!tourId || !onBulkCheckIn) return;
     try {
       setBulkLoading(true);
       await onBulkCheckIn(tourId);
-    } catch (err) {
-      console.error('Kütləvi minik xətası:', err);
+      setIsBulkConfirmOpen(false);
     } finally {
       setBulkLoading(false);
     }
@@ -137,11 +138,11 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
         return (
           <div>
             {hasDebt ? (
-              <div className="flex flex-col items-start gap-0.5">
+              <div className="vrt-debt-stack">
                 <Badge variant="warning" pill>
                   Borc Var
                 </Badge>
-                <span className="text-[11px] font-bold text-amber-600 font-mono">
+                <span className="vrt-debt-amount">
                   {p.remainingAmount} AZN
                 </span>
               </div>
@@ -162,7 +163,7 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
           variant={p.isCheckedIn ? 'success' : 'neutral'}
           pill
         >
-          {p.isCheckedIn ? '✓ Mindirildi' : 'Gözləyir'}
+          {p.isCheckedIn ? 'Mindirildi' : 'Gözləyir'}
         </Badge>
       ),
     },
@@ -236,7 +237,7 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
             <strong>{pendingCount} nəfər</strong>
           </div>
           {debtCount > 0 && (
-            <div className="vendor-roster-stat-item text-amber-600">
+            <div className="vendor-roster-stat-item vrt-stat-amber">
               <AlertTriangle size={15} />
               <span>Qalıq Borclu:</span>
               <strong>{debtCount} nəfər</strong>
@@ -315,10 +316,10 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
             <strong>Tarix:</strong> {tourMeta?.startDate ? new Date(tourMeta.startDate).toLocaleDateString('az-AZ') : '—'}
           </div>
           <div className="vprs-meta-item">
-            <strong>Toplanış Yeri:</strong> {tourMeta?.meetingPointAddress || 'Gənclik m/s'}
+            <strong>Toplanış Yeri:</strong> {tourMeta?.meetingPointAddress || 'Təyin edilməyib'}
           </div>
           <div className="vprs-meta-item">
-            <strong>Avtobus Q/N:</strong> {tourMeta?.busPlateNumber || '99-XX-000'}
+            <strong>Avtobus Q/N:</strong> {tourMeta?.busPlateNumber || '—'}
           </div>
           <div className="vprs-meta-item">
             <strong>Sürücü:</strong> {tourMeta?.driverName || 'Təyin olunub'} {tourMeta?.driverPhone ? `(${tourMeta.driverPhone})` : ''}
@@ -378,6 +379,18 @@ export const PassengerRosterTable: React.FC<PassengerRosterTableProps> = ({
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={isBulkConfirmOpen}
+        title="Kütləvi Minik Təsdiqi"
+        message={`Avtobusdakı bütün ${pendingCount} nəfər sərnişini mindirilmiş olaraq təsdiqləmək istəyirsiniz?`}
+        confirmText="Hamısını Mindir"
+        cancelText="Ləğv et"
+        variant="primary"
+        isLoading={bulkLoading}
+        onConfirm={confirmBulkCheckIn}
+        onCancel={() => setIsBulkConfirmOpen(false)}
+      />
     </div>
   );
 };

@@ -43,11 +43,12 @@ class WhatsAppProvider {
     };
 
     if (this.isSimulation) {
-      console.log('\n\x1b[32m%s\x1b[0m', '════════════════════ [WHATSAPP BUSINESS SIMULATOR] ════════════════════');
-      console.log(`📱 Kimə (Recipient): \x1b[36m+${recipient}\x1b[0m`);
-      console.log(`📋 Şablon: \x1b[33m${templateName}\x1b[0m | Bilet: \x1b[90m${bookingId || 'Yoxdur'}\x1b[0m`);
-      console.log(`💬 Mesaj Mətni:\n${text}`);
-      console.log('\x1b[32m%s\x1b[0m\n', '═══════════════════════════════════════════════════════════════════════');
+      console.log('[WHATSAPP BUSINESS SIMULATOR]', {
+        to: `+${recipient}`,
+        templateName,
+        bookingId: bookingId || null,
+        text
+      });
 
       try {
         await prisma.notificationDeliveryLog.create({ data: deliveryRecord });
@@ -99,38 +100,60 @@ class WhatsAppProvider {
   /**
    * 1. Bilet və Sifariş Təsdiqi
    */
-  async sendBookingConfirmation(booking, tour, { voucherBaseUrl = 'http://localhost:5173' } = {}) {
+  async sendBookingConfirmation(booking, tour, { voucherBaseUrl = env.FRONTEND_WEB_URL || 'https://toursales.az' } = {}) {
     const passengerName = `${booking.passengerName || ''} ${booking.passengerSurname || ''}`.trim() || 'Səyahətçi';
     const tourTitle = tour?.title || 'Azərbaycan Turu';
     const startDate = tour?.startDate ? new Date(tour.startDate).toLocaleDateString('az-AZ') : 'Təyin olunub';
     const meetingPoint = tour?.meetingPointAddress || 'Gənclik m/s';
     const seatNumber = booking.busSeatNumber || 'Avtomatik təyin ediləcək';
     const voucherUrl = `${voucherBaseUrl}/voucher/${booking.id}`;
-    const mapsLink = tour?.meetingPointLat && tour?.meetingPointLng 
+    const mapsLink = tour?.meetingPointLat && tour?.meetingPointLng
       ? `https://www.google.com/maps?q=${tour.meetingPointLat},${tour.meetingPointLng}`
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(meetingPoint)}`;
 
-    const text = 
-`Hörmətli ${passengerName}, *${tourTitle}* səyahətiniz üçün biletiniz uğurla təsdiqləndi! 🎉
+    const isForeign = tour?.type === 'FOREIGN';
+    let text = '';
 
-📋 *Bilet Nömrəsi:* ${booking.id}
-💺 *Oturacaq Nömrəniz:* ${seatNumber}
-📅 *Çıxış Tarixi:* ${startDate}
-📍 *Toplanış Yeri:* ${meetingPoint}
-🗺️ *Xəritə Naviqasiya:* ${mapsLink}
+    if (isForeign) {
+      const flightMeeting = 'Heydər Əliyev Beynəlxalq Aeroportu (GYD) - Terminal 1';
+      const passportInfo = booking.passengerPassport ? `\n- Xarici Pasport: ${booking.passengerPassport}` : '';
+      text =
+`Hörmətli ${passengerName}, "${tourTitle}" beynəlxalq səyahətiniz üçün rezervasiyanız təsdiqləndi.
 
-📲 *Elektron QR Vauçeriniz:*
+- Rezervasiya ID: ${booking.id}
+- Sərnişin Sayı: ${booking.seats || 1} nəfər${passportInfo}
+- Uçuş Tarixi: ${startDate}
+- Uçuş və Qeydiyyat: ${flightMeeting}
+- Toplanış: Uçuşdan 3 saat əvvəl Terminal 1-də qeydiyyat
+
+Rəsmi Beynəlxalq Bilet və QR Vauçeriniz:
 ${voucherUrl}
 
-_Avtobusa minərkən smartfonunuzdakı QR kodu bələdçiyə təqdim etməyiniz kifayətdir._
-Xoş səyahətlər arzulayırıq! — *TOURSALES*`;
+Aeroportda qeydiyyatdan keçərkən xarici pasportunuzu və elektron QR vauçeri təqdim etməyiniz xahiş olunur.
+Hörmətlə, TOURSALES`;
+    } else {
+      text =
+`Hörmətli ${passengerName}, "${tourTitle}" səyahətiniz üçün biletiniz təsdiqləndi.
+
+- Bilet Nömrəsi: ${booking.id}
+- Oturacaq Nömrəniz: ${seatNumber}
+- Çıxış Tarixi: ${startDate}
+- Toplanış Yeri: ${meetingPoint}
+- Xəritə Naviqasiya: ${mapsLink}
+
+Elektron QR Vauçeriniz:
+${voucherUrl}
+
+Avtobusa minərkən elektron QR kodu bələdçiyə təqdim etməyiniz xahiş olunur.
+Hörmətlə, TOURSALES`;
+    }
 
     return this.sendMessage({
       to: booking.contactNumber,
       text,
-      templateName: 'booking_confirmation',
+      templateName: isForeign ? 'flight_booking_confirmation' : 'booking_confirmation',
       bookingId: booking.id,
-      metadata: { tourId: tour?.id, seatNumber, voucherUrl }
+      metadata: { tourId: tour?.id, isForeign, seatNumber: isForeign ? null : seatNumber, voucherUrl }
     });
   }
 
@@ -140,28 +163,46 @@ Xoş səyahətlər arzulayırıq! — *TOURSALES*`;
   async sendDepartureReminder24h(booking, tour) {
     const passengerName = `${booking.passengerName || ''} ${booking.passengerSurname || ''}`.trim() || 'Səyahətçi';
     const tourTitle = tour?.title || 'Tur';
-    const meetingPoint = tour?.meetingPointAddress || 'Gənclik m/s';
-    const departureTime = tour?.startDate ? new Date(tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }) : '07:00';
-    const guideName = tour?.guide?.name || 'Təyin olunub';
-    const guidePhone = tour?.guide?.phoneNumber || '+994 (77) 599 00 95';
+    const isForeign = tour?.type === 'FOREIGN';
 
-    const text = 
-`Sabahkı səyahətiniz üçün xatırlatma! ⏰
+    let text = '';
+    if (isForeign) {
+      text =
+`Sabahkı beynəlxalq uçuşunuzla bağlı xatırlatma
 
-Hörmətli ${passengerName}, sabah *${tourTitle}* turu üçün yola düşürük.
-📍 *Toplanış Yeri:* ${meetingPoint}
-⏰ *Toplanış Vaxtı:* ${departureTime}
-💺 *Oturacağınız:* ${booking.busSeatNumber || 'Biletə baxın'}
-👨‍💼 *Bələdçiniz:* ${guideName} (${guidePhone})
+Hörmətli ${passengerName}, sabah "${tourTitle}" səyahəti üçün yola düşürük.
+- Uçuş Yeri: Heydər Əliyev Beynəlxalq Aeroportu (GYD) - Terminal 1
+- Qeydiyyat: Uçuşdan ən azı 3 saat əvvəl aeroportda olmağınız xahiş olunur.
+- Baqaj Norması: 23 kq təhvil baqajı + 8 kq əl yükü
 
-⚠️ _Zəhmət olmasa şəxsiyyət vəsiqənizi və ya pasportunuzu götürməyi, toplanış vaxtından 15 dəqiqə əvvəl gəlməyi unutmayın._`;
+Qeyd: Xarici pasportunuzu (minimum 6 ay etibarlı), elektron aviabilet və sığorta vauçerinizi hazır saxlayın.
+Hörmətlə, TOURSALES`;
+    } else {
+      const meetingPoint = tour?.meetingPointAddress || 'Gənclik m/s';
+      const departureTime = tour?.startDate ? new Date(tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }) : '07:00';
+      const guideName = tour?.guide?.name || 'Təyin olunub';
+      const guidePhone = tour?.guide?.phoneNumber || process.env.SUPPORT_PHONE || '';
+      const guideContact = guidePhone ? `${guideName} (${guidePhone})` : guideName;
+
+      text =
+`Sabahkı səyahətinizlə bağlı xatırlatma
+
+Hörmətli ${passengerName}, sabah "${tourTitle}" turu üçün yola düşürük.
+- Toplanış Yeri: ${meetingPoint}
+- Toplanış Vaxtı: ${departureTime}
+- Oturacaq: ${booking.busSeatNumber || 'Biletə baxın'}
+- Bələdçi: ${guideContact}
+
+Qeyd: Şəxsiyyət vəsiqənizi və ya pasportunuzu götürməyi, toplanış vaxtından 15 dəqiqə əvvəl gəlməyi unutmayın.
+Hörmətlə, TOURSALES`;
+    }
 
     return this.sendMessage({
       to: booking.contactNumber,
       text,
-      templateName: 'departure_reminder_24h',
+      templateName: isForeign ? 'flight_reminder_24h' : 'departure_reminder_24h',
       bookingId: booking.id,
-      metadata: { tourId: tour?.id, guideName }
+      metadata: { tourId: tour?.id, isForeign }
     });
   }
 
@@ -171,45 +212,58 @@ Hörmətli ${passengerName}, sabah *${tourTitle}* turu üçün yola düşürük.
   async sendDepartureReminder2h(booking, tour) {
     const passengerName = `${booking.passengerName || ''} ${booking.passengerSurname || ''}`.trim() || 'Səyahətçi';
     const tourTitle = tour?.title || 'Tur';
-    const plate = tour?.busPlateNumber || '99-XX-000';
-    const driver = tour?.driverName ? `${tour.driverName} (${tour.driverPhone || ''})` : 'Təyin olunub';
-    const guideName = tour?.guide?.name || 'Bələdçimiz';
+    const isForeign = tour?.type === 'FOREIGN';
 
-    const text = 
-`Avtobusumuz toplanış yerinə yaxınlaşır! 🚌
+    let text = '';
+    if (isForeign) {
+      text =
+`Uçuş qeydiyyatı davam edir
 
-Hörmətli ${passengerName}, *${tourTitle}* üçün avtobus toplanış nöqtəsindədir:
-🔢 *Dövlət Qeydiyyat Nişanı:* ${plate}
-👤 *Sürücü:* ${driver}
-🚩 *Bələdçiniz:* ${guideName} sizi toplanış yerində qarşılayır.
+Hörmətli ${passengerName}, "${tourTitle}" üçün Heydər Əliyev Beynəlxalq Aeroportu Terminal 1-də qeydiyyat masasına yaxınlaşmağınız xahiş olunur.
+Xarici pasportunuzu və aviabilet vauçerinizi hazır saxlayın.
+Hörmətlə, TOURSALES`;
+    } else {
+      const plate = tour?.busPlateNumber || 'Təyin olunub';
+      const driver = tour?.driverName ? `${tour.driverName}${tour.driverPhone ? ` (${tour.driverPhone})` : ''}` : 'Təyin olunub';
+      const guideName = tour?.guide?.name || 'Bələdçimiz';
 
-Gecikməməyiniz xahiş olunur! Xoş yol! 🌄`;
+      text =
+`Avtobus toplanış yerinə yaxınlaşır
+
+Hörmətli ${passengerName}, "${tourTitle}" üçün avtobus toplanış nöqtəsindədir:
+- Dövlət Qeydiyyat Nişanı: ${plate}
+- Sürücü: ${driver}
+- Bələdçi: ${guideName} sizi toplanış yerində qarşılayır.
+
+Gecikməməyiniz xahiş olunur.
+Hörmətlə, TOURSALES`;
+    }
 
     return this.sendMessage({
       to: booking.contactNumber,
       text,
-      templateName: 'departure_reminder_2h',
+      templateName: isForeign ? 'flight_checkin_reminder_2h' : 'departure_reminder_2h',
       bookingId: booking.id,
-      metadata: { tourId: tour?.id, busPlateNumber: plate }
+      metadata: { tourId: tour?.id, isForeign }
     });
   }
 
   /**
    * 4. Turdan Sonra Rəy və 50 Bonus Xalı
    */
-  async sendReviewRequest(booking, tour, { reviewBaseUrl = 'http://localhost:5173' } = {}) {
+  async sendReviewRequest(booking, tour, { reviewBaseUrl = env.FRONTEND_WEB_URL || 'https://toursales.az' } = {}) {
     const passengerName = `${booking.passengerName || ''} ${booking.passengerSurname || ''}`.trim() || 'Səyahətçi';
     const tourTitle = tour?.title || 'Tur';
     const reviewUrl = `${reviewBaseUrl}/tours/${tour?.id || ''}?review=open`;
 
-    const text = 
-`*${tourTitle}* səyahətiniz necə keçdi? 😊
+    const text =
+`"${tourTitle}" səyahətinizlə bağlı rəyiniz bizim üçün önəmlidir.
 
-Hörmətli ${passengerName}, ümid edirik ki, unudulmaz anlar yaşadınız!
-Təəssüratlarınızı və bələdçimizi 1 dəqiqəyə qiymətləndirib, hesabınıza *50 Loyallıq Xalı* qazanın:
-🌟 ${reviewUrl}
+Hörmətli ${passengerName},
+Təəssüratlarınızı və bələdçimizi 1 dəqiqə ərzində qiymətləndirib hesabınıza 50 Loyallıq Xalı qazana bilərsiniz:
+${reviewUrl}
 
-Növbəti səyahətlərdə görüşənədək! — *TOURSALES*`;
+Hörmətlə, TOURSALES`;
 
     return this.sendMessage({
       to: booking.contactNumber,

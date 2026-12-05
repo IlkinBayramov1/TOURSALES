@@ -1,8 +1,32 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import prisma from '../../config/db.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+
+const COMPANY_STATUS_MAP = {
+  active: 'Active',
+  pending: 'Pending',
+  suspended: 'Suspended',
+  rejected: 'Rejected'
+};
+
+const normalizeCompanyStatus = (status) => {
+  if (!status) return null;
+  const key = String(status).trim().toLowerCase();
+  return COMPANY_STATUS_MAP[key] || null;
+};
+
+const formatDeviceFromUA = (ua = '') => {
+  if (ua.includes('Windows')) return 'Windows PC (Chrome / Edge)';
+  if (ua.includes('Macintosh')) return 'MacBook (Safari / Chrome)';
+  if (ua.includes('iPhone') || ua.includes('iPad')) return 'Apple iOS Mobil Cihazı';
+  if (ua.includes('Android')) return 'Android Mobil Cihazı';
+  if (ua) return ua.slice(0, 64);
+  return 'Veb Brauzer';
+};
 
 function formatCompanyResponse(c) {
   if (!c) return null;
@@ -24,7 +48,10 @@ function formatCompanyResponse(c) {
   };
   if (c.notificationSettings) {
     try {
-      parsedNotificationSettings = typeof c.notificationSettings === 'string' ? JSON.parse(c.notificationSettings) : c.notificationSettings;
+      parsedNotificationSettings =
+        typeof c.notificationSettings === 'string'
+          ? JSON.parse(c.notificationSettings)
+          : c.notificationSettings;
     } catch {
       // default
     }
@@ -45,8 +72,8 @@ function formatCompanyResponse(c) {
 class CompaniesService {
   // Vendorun öz profilinə baxması
   async getCompanyProfile(id) {
-    const company = await prisma.company.findUnique({
-      where: { id },
+    const company = await prisma.company.findFirst({
+      where: { id, deletedAt: null },
       include: { plan: true }
     });
 
@@ -59,67 +86,98 @@ class CompaniesService {
 
   // Vendorun öz profilini yeniləməsi
   async updateCompanyProfile(id, data, user = null) {
-    const previous = await prisma.company.findUnique({
-      where: { id }
+    const previous = await prisma.company.findFirst({
+      where: { id, deletedAt: null }
     });
 
     if (!previous) {
       throw ApiError.notFound('Şirkət profili tapılmadı');
     }
 
-    // Əgər dəyişikliyi edən ACCOUNTANT-dırsa, o yalnız bank və hesablaşma rekvizitlərini dəyişə bilər
-    if (user?.agencyRole === 'ACCOUNTANT') {
-      if (data.name !== undefined && data.name.trim() !== previous.name) {
+    const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+    const agencyRole = (user?.agencyRole || '').toUpperCase();
+    const canEditBanking = isSuperAdmin || agencyRole === 'OWNER' || agencyRole === 'ACCOUNTANT';
+
+    // Əgər dəyişikliyi edən ACCOUNTANT-dırsa, şirkət adını və hüquqi adını dəyişə bilməz
+    if (!isSuperAdmin && agencyRole === 'ACCOUNTANT') {
+      if (data.name !== undefined && String(data.name).trim() !== previous.name) {
         throw ApiError.forbidden('Mühasib şirkətin adını dəyişə bilməz. Bu əməliyyat üçün rəhbərə müraciət edin.');
       }
-      if (data.legalName !== undefined && data.legalName.trim() !== (previous.legalName || '')) {
+      if (data.legalName !== undefined && String(data.legalName).trim() !== (previous.legalName || '')) {
         throw ApiError.forbidden('Mühasib şirkətin rəsmi hüquqi adını dəyişə bilməz.');
       }
     }
 
+    // Bank və VÖEN sahələrinin redaktəsi yalnız OWNER, ACCOUNTANT və ya SuperAdmin üçün icazəlidir (MANAGER qadağandır)
+    const rawIbanInput = data.iban !== undefined ? data.iban : data.bankIban;
+    const rawSwiftInput = data.swiftBic !== undefined ? data.swiftBic : data.swiftCode;
+
+    const normalizedIban = rawIbanInput !== undefined ? String(rawIbanInput).replace(/\s+/g, '').toUpperCase() : undefined;
+    const normalizedSwift = rawSwiftInput !== undefined ? String(rawSwiftInput).replace(/\s+/g, '').toUpperCase() : undefined;
+    const normalizedPayout = data.payoutAccount !== undefined ? String(data.payoutAccount).replace(/\s+/g, '').toUpperCase() : undefined;
+
+    const attemptedBankingChange =
+      (normalizedIban !== undefined && normalizedIban !== (previous.iban || '')) ||
+      (data.bankName !== undefined && String(data.bankName).trim() !== (previous.bankName || '')) ||
+      (normalizedSwift !== undefined && normalizedSwift !== (previous.swiftBic || '')) ||
+      (data.accountHolder !== undefined) ||
+      (data.voen !== undefined && String(data.voen).trim() !== (previous.voen || '')) ||
+      (data.bankVoen !== undefined && String(data.bankVoen).trim() !== (previous.bankVoen || '')) ||
+      (data.bankCode !== undefined && String(data.bankCode).trim() !== (previous.bankCode || '')) ||
+      (normalizedPayout !== undefined && normalizedPayout !== (previous.payoutAccount || ''));
+
+    if (!canEditBanking && attemptedBankingChange) {
+      throw ApiError.forbidden(
+        'Bank rekvizitlərini və VÖEN məlumatlarını yalnız şirkət rəhbəri (OWNER) və ya mühasib (ACCOUNTANT) dəyişə bilər.'
+      );
+    }
+
     const updateData = {};
 
-    if (data.name !== undefined) updateData.name = data.name.trim();
-    if (data.legalName !== undefined) updateData.legalName = data.legalName.trim();
+    if (data.name !== undefined) updateData.name = String(data.name).trim();
+    if (data.legalName !== undefined) updateData.legalName = String(data.legalName).trim();
     if (data.phoneNumber !== undefined || data.phone !== undefined) {
-      updateData.phoneNumber = (data.phoneNumber !== undefined ? data.phoneNumber : data.phone).trim();
+      updateData.phoneNumber = String(data.phoneNumber !== undefined ? data.phoneNumber : data.phone).trim();
     }
-    if (data.email !== undefined) updateData.email = data.email.trim();
-    if (data.address !== undefined) updateData.address = data.address.trim();
-    if (data.city !== undefined) updateData.city = data.city.trim();
-    if (data.website !== undefined) updateData.website = data.website.trim();
-    if (data.description !== undefined) updateData.description = data.description.trim();
-    if (data.workingHours !== undefined) updateData.workingHours = data.workingHours.trim();
+    if (data.email !== undefined) updateData.email = String(data.email).trim();
+    if (data.address !== undefined) updateData.address = String(data.address).trim();
+    if (data.city !== undefined) updateData.city = String(data.city).trim();
+    if (data.website !== undefined) updateData.website = String(data.website).trim();
+    if (data.description !== undefined) updateData.description = String(data.description).trim();
+    if (data.workingHours !== undefined) updateData.workingHours = String(data.workingHours).trim();
     if (data.logoUrl !== undefined) updateData.logoUrl = data.logoUrl;
     if (data.coverUrl !== undefined) updateData.coverUrl = data.coverUrl;
-    
+
     if (data.socialLinks !== undefined) {
       updateData.socialLinks = typeof data.socialLinks === 'object' ? JSON.stringify(data.socialLinks) : data.socialLinks;
     }
 
-    if (data.iban !== undefined || data.bankIban !== undefined) {
-      const rawIban = data.iban !== undefined ? data.iban : data.bankIban;
-      updateData.iban = rawIban.replace(/\s+/g, '').toUpperCase();
+    if (canEditBanking) {
+      if (normalizedIban !== undefined) updateData.iban = normalizedIban;
+      if (data.bankName !== undefined) updateData.bankName = String(data.bankName).trim();
+      if (data.voen !== undefined) updateData.voen = String(data.voen).trim();
+      if (data.bankVoen !== undefined) updateData.bankVoen = String(data.bankVoen).trim();
+      if (data.bankCode !== undefined) updateData.bankCode = String(data.bankCode).trim();
+      if (normalizedSwift !== undefined) updateData.swiftBic = normalizedSwift;
+      if (normalizedPayout !== undefined) updateData.payoutAccount = normalizedPayout;
+      if (data.accountantName !== undefined) updateData.accountantName = String(data.accountantName).trim();
+      if (data.accountantPhone !== undefined) updateData.accountantPhone = String(data.accountantPhone).trim();
     }
-    if (data.bankName !== undefined) updateData.bankName = data.bankName.trim();
-    if (data.bankVoen !== undefined) updateData.bankVoen = data.bankVoen.trim();
-    if (data.bankCode !== undefined) updateData.bankCode = data.bankCode.trim();
-    if (data.swiftBic !== undefined) updateData.swiftBic = data.swiftBic.replace(/\s+/g, '').toUpperCase();
-    if (data.payoutAccount !== undefined) updateData.payoutAccount = data.payoutAccount.replace(/\s+/g, '').toUpperCase();
-    if (data.accountantName !== undefined) updateData.accountantName = data.accountantName.trim();
-    if (data.accountantPhone !== undefined) updateData.accountantPhone = data.accountantPhone.trim();
 
     if (data.notificationSettings !== undefined) {
-      updateData.notificationSettings = typeof data.notificationSettings === 'object' ? JSON.stringify(data.notificationSettings) : data.notificationSettings;
+      updateData.notificationSettings =
+        typeof data.notificationSettings === 'object'
+          ? JSON.stringify(data.notificationSettings)
+          : data.notificationSettings;
     }
 
-    // Bank rekvizitlərinin dəyişdiyini aşkarlayaq
     const bankingChanged =
-      (updateData.iban && updateData.iban !== previous.iban) ||
-      (updateData.bankName && updateData.bankName !== previous.bankName) ||
-      (updateData.payoutAccount && updateData.payoutAccount !== previous.payoutAccount) ||
-      (updateData.swiftBic && updateData.swiftBic !== previous.swiftBic) ||
-      (updateData.bankVoen && updateData.bankVoen !== previous.bankVoen);
+      (updateData.iban !== undefined && updateData.iban !== previous.iban) ||
+      (updateData.bankName !== undefined && updateData.bankName !== previous.bankName) ||
+      (updateData.payoutAccount !== undefined && updateData.payoutAccount !== previous.payoutAccount) ||
+      (updateData.swiftBic !== undefined && updateData.swiftBic !== previous.swiftBic) ||
+      (updateData.voen !== undefined && updateData.voen !== previous.voen) ||
+      (updateData.bankVoen !== undefined && updateData.bankVoen !== previous.bankVoen);
 
     const updated = await prisma.company.update({
       where: { id },
@@ -127,7 +185,6 @@ class CompaniesService {
       include: { plan: true }
     });
 
-    // AuditLog Qeydiyyatı
     await prisma.auditLog.create({
       data: {
         id: await generateUniqueId('AUD', 'auditLog'),
@@ -135,11 +192,12 @@ class CompaniesService {
         entityName: 'Company',
         entityId: id,
         action: bankingChanged ? 'UPDATE_BANKING_DETAILS' : 'UPDATE_COMPANY_PROFILE',
-        performedBy: `${user?.name || user?.email || 'Rəhbər'} (${(user?.agencyRole || 'OWNER').toUpperCase()})`,
+        performedBy: `${user?.name || user?.email || 'Rəhbər'} (${(user?.agencyRole || user?.role || 'OWNER').toUpperCase()})`,
         oldValues: JSON.stringify({
           name: previous.name,
           legalName: previous.legalName,
           email: previous.email,
+          voen: previous.voen,
           iban: previous.iban,
           payoutAccount: previous.payoutAccount,
           bankName: previous.bankName
@@ -151,39 +209,59 @@ class CompaniesService {
     return formatCompanyResponse(updated);
   }
 
-  // Təhlükəsizlik: Şifrənin dəyişdirilməsi
+  // Təhlükəsizlik: Şifrənin dəyişdirilməsi (legacy SHA256 dəstəyi + bütün aktiv sessiyaların ləğvi)
   async changePassword(userId, { currentPassword, newPassword }, user = null) {
     if (!currentPassword || !newPassword) {
       throw ApiError.badRequest('Cari və yeni şifrə tələb olunur');
     }
 
-    if (newPassword.length < 8) {
+    if (String(newPassword).length < 8) {
       throw ApiError.badRequest('Yeni şifrə ən azı 8 simvoldan ibarət olmalıdır');
     }
 
-    const targetUser = await prisma.user.findUnique({
-      where: { id: userId }
+    const targetUser = await prisma.user.findFirst({
+      where: { id: userId, deletedAt: null }
     });
 
     if (!targetUser) {
       throw ApiError.notFound('İstifadəçi tapılmadı');
     }
 
-    const isMatch = await bcrypt.compare(currentPassword, targetUser.password);
+    let isMatch = false;
+    if (targetUser.hashAlgorithm === 'SHA256') {
+      const legacyHash = crypto.createHash('sha256').update(currentPassword).digest('hex');
+      isMatch = targetUser.password === legacyHash;
+    } else {
+      isMatch = await bcrypt.compare(currentPassword, targetUser.password);
+    }
+
     if (!isMatch) {
       throw ApiError.badRequest('Cari şifrə yanlışdır');
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        password: hashedPassword,
-        updatedAt: new Date()
-      }
-    });
 
-    // AuditLog Qeydiyyatı
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          password: hashedPassword,
+          hashAlgorithm: 'BCRYPT',
+          updatedAt: new Date()
+        }
+      }),
+      prisma.session.deleteMany({
+        where: { userId }
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: {
+          revokedAt: new Date(),
+          revokeReason: 'PASSWORD_CHANGED'
+        }
+      })
+    ]);
+
     await prisma.auditLog.create({
       data: {
         id: await generateUniqueId('AUD', 'auditLog'),
@@ -192,75 +270,84 @@ class CompaniesService {
         entityId: userId,
         action: 'CHANGE_PASSWORD',
         performedBy: `${user?.name || targetUser.name || targetUser.email} (${(user?.agencyRole || targetUser.role || 'VENDOR').toUpperCase()})`,
-        newValues: JSON.stringify({ passwordChangedAt: new Date() })
+        newValues: JSON.stringify({ passwordChangedAt: new Date(), sessionsRevoked: true })
       }
     }).catch((err) => console.error('[AuditLog] Password change error:', err));
 
-    return { message: 'Şifrəniz uğurla yeniləndi' };
+    return { message: 'Şifrəniz uğurla yeniləndi. Təhlükəsizlik üçün bütün aktiv sessiyalar sonlandırıldı.' };
   }
 
-  // Təhlükəsizlik: Aktiv Sessiyaların Gətirilməsi
-  async getActiveSessions(userId, currentIp = '127.0.0.1', currentUserAgent = '') {
-    const sessions = await prisma.refreshSession.findMany({
-      where: {
-        userId,
-        revokedAt: null,
-        expiresAt: { gt: new Date() }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+  // Təhlükəsizlik: Aktiv Sessiyaların Gətirilməsi (saxta 'sess-current' yaratmadan yalnız real DB qeydləri)
+  async getActiveSessions(userId, currentToken = null) {
+    const [refreshSessions, accessSessions] = await Promise.all([
+      prisma.refreshSession.findMany({
+        where: {
+          userId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() }
+        },
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.session.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' }
+      })
+    ]);
 
-    if (sessions.length === 0) {
-      return [
-        {
-          id: 'sess-current',
-          ipAddress: currentIp || '127.0.0.1',
-          device: 'Cari Brauzer (Windows PC)',
-          userAgent: currentUserAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-          createdAt: new Date(),
-          isCurrent: true,
-          status: 'Aktiv'
-        }
-      ];
-    }
-
-    return sessions.map((s, idx) => {
-      const ua = s.userAgent || '';
-      let deviceName = 'Veb Brauzer';
-      if (ua.includes('Windows')) deviceName = 'Windows PC (Chrome / Edge)';
-      else if (ua.includes('Macintosh')) deviceName = 'MacBook (Safari / Chrome)';
-      else if (ua.includes('iPhone') || ua.includes('iPad')) deviceName = 'Apple iOS Mobil Cihazı';
-      else if (ua.includes('Android')) deviceName = 'Android Mobil Cihazı';
-
-      return {
+    if (refreshSessions.length > 0) {
+      return refreshSessions.map((s, idx) => ({
         id: s.id,
-        ipAddress: s.ipAddress || '127.0.0.1',
-        device: deviceName,
-        userAgent: s.userAgent,
+        ipAddress: s.ipAddress || 'Naməlum',
+        device: formatDeviceFromUA(s.userAgent || ''),
+        userAgent: s.userAgent || '',
         createdAt: s.createdAt,
         isCurrent: idx === 0,
         status: 'Aktiv'
-      };
-    });
+      }));
+    }
+
+    return accessSessions.map((s) => ({
+      id: s.id,
+      ipAddress: 'Aktiv giriş',
+      device: formatDeviceFromUA(s.device || ''),
+      userAgent: s.device || '',
+      createdAt: s.createdAt,
+      isCurrent: Boolean(currentToken && s.token === currentToken),
+      status: 'Aktiv'
+    }));
   }
 
-  // Təhlükəsizlik: Digər Bütün Sessiyaların Ləğv Edilməsi (Revoke Sessions)
-  async revokeOtherSessions(userId, currentSessionId = null, user = null) {
-    const whereClause = {
+  // Təhlükəsizlik: Digər Bütün Sessiyaların Ləğv Edilməsi (həm Session, həm RefreshSession)
+  async revokeOtherSessions(userId, currentSessionId = null, user = null, currentToken = null) {
+    const refreshWhere = {
       userId,
       revokedAt: null
     };
-    if (currentSessionId && currentSessionId !== 'sess-current') {
-      whereClause.id = { not: currentSessionId };
+    if (currentSessionId) {
+      refreshWhere.id = { not: currentSessionId };
     }
 
-    const res = await prisma.refreshSession.updateMany({
-      where: whereClause,
-      data: {
-        revokedAt: new Date(),
-        revokeReason: 'USER_REVOKED_OTHER_SESSIONS'
-      }
-    });
+    const sessionWhere = { userId };
+    if (currentToken) {
+      sessionWhere.token = { not: currentToken };
+    } else if (currentSessionId) {
+      sessionWhere.id = { not: currentSessionId };
+    }
+
+    const [refreshRes, sessionRes] = await prisma.$transaction([
+      prisma.refreshSession.updateMany({
+        where: refreshWhere,
+        data: {
+          revokedAt: new Date(),
+          revokeReason: 'USER_REVOKED_OTHER_SESSIONS'
+        }
+      }),
+      prisma.session.deleteMany({
+        where: sessionWhere
+      })
+    ]);
+
+    const totalRevoked = refreshRes.count + sessionRes.count;
 
     await prisma.auditLog.create({
       data: {
@@ -269,14 +356,20 @@ class CompaniesService {
         entityName: 'RefreshSession',
         entityId: userId,
         action: 'REVOKE_SESSIONS',
-        performedBy: `${user?.name || user?.email || 'İstifadəçi'} (${(user?.agencyRole || 'OWNER').toUpperCase()})`,
-        newValues: JSON.stringify({ revokedCount: res.count, revokedAt: new Date() })
+        performedBy: `${user?.name || user?.email || 'İstifadəçi'} (${(user?.agencyRole || user?.role || 'OWNER').toUpperCase()})`,
+        newValues: JSON.stringify({
+          revokedRefreshSessions: refreshRes.count,
+          revokedAccessSessions: sessionRes.count,
+          revokedAt: new Date()
+        })
       }
     }).catch((err) => console.error('[AuditLog] Revoke sessions error:', err));
 
     return {
       success: true,
-      revokedCount: res.count,
+      revokedCount: totalRevoked,
+      revokedRefreshSessions: refreshRes.count,
+      revokedAccessSessions: sessionRes.count,
       message: 'Digər bütün aktiv sessiyalardan uğurla çıxış edildi.'
     };
   }
@@ -284,15 +377,15 @@ class CompaniesService {
   // Şirkətin profil üzrə analitik göstəriciləri
   async getCompanyStats(companyId) {
     const [company, activeTours, totalBookings, totalTurnover] = await Promise.all([
-      prisma.company.findUnique({
-        where: { id: companyId },
+      prisma.company.findFirst({
+        where: { id: companyId, deletedAt: null },
         include: { plan: true }
       }),
       prisma.tour.count({
-        where: { companyId, status: 'Active' }
+        where: { companyId, status: 'Active', deletedAt: null }
       }),
       prisma.booking.count({
-        where: { companyId }
+        where: { companyId, deletedAt: null }
       }),
       prisma.transaction.aggregate({
         where: { companyId, type: 'TICKET_SALE', status: 'Completed' },
@@ -300,16 +393,20 @@ class CompaniesService {
       })
     ]);
 
+    if (!company) {
+      throw ApiError.notFound('Şirkət profili tapılmadı');
+    }
+
     return {
       companyId,
-      name: company?.name || '',
-      rating: Number(company?.rating) || 4.9,
-      status: company?.status || 'Active',
-      planName: company?.plan?.name || 'Standart',
+      name: company.name || '',
+      rating: Number(company.rating || 0),
+      status: company.status || 'Active',
+      planName: company.plan?.name || 'Standart',
       activeTours,
       totalBookings,
       totalRevenue: Number(totalTurnover?._sum?.amount || 0),
-      memberSince: company?.createdAt
+      memberSince: company.createdAt
     };
   }
 
@@ -317,14 +414,16 @@ class CompaniesService {
   async getAllCompanies(filters = {}) {
     const { search, status } = filters;
 
-    const where = {};
-    if (status) {
-      where.status = status;
+    const where = { deletedAt: null };
+    if (status && status !== 'ALL') {
+      where.status = normalizeCompanyStatus(status) || status;
     }
-    if (search) {
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
       where.OR = [
-        { name: { contains: search } },
-        { id: { contains: search } }
+        { name: { contains: q } },
+        { id: { contains: q } },
+        { voen: { contains: q } }
       ];
     }
 
@@ -333,10 +432,12 @@ class CompaniesService {
       include: {
         plan: true,
         tours: {
-          where: { status: 'Active' }
+          where: { status: 'Active', deletedAt: null },
+          select: { id: true }
         },
         transactions: {
-          where: { type: 'TICKET_SALE', status: 'Completed' }
+          where: { type: 'TICKET_SALE', status: 'Completed' },
+          select: { amount: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -344,7 +445,9 @@ class CompaniesService {
 
     return companies.map((c) => {
       const activeTourCount = c.tours.length;
-      const totalTurnover = c.transactions.reduce((sum, t) => sum + t.amount, 0);
+      const totalTurnover = Number(
+        c.transactions.reduce((sum, t) => sum + Number(t.amount || 0), 0).toFixed(2)
+      );
 
       return {
         id: c.id,
@@ -356,7 +459,7 @@ class CompaniesService {
         iban: c.iban,
         bankName: c.bankName,
         status: c.status,
-        rating: c.rating,
+        rating: Number(c.rating || 0),
         createdAt: c.createdAt,
         activeTourCount,
         totalTurnover,
@@ -367,27 +470,32 @@ class CompaniesService {
 
   // SuperAdmin üçün: Bir şirkətin bütün məlumatları və yaratdığı turlar
   async getCompanyDetails(id) {
-    const company = await prisma.company.findUnique({
-      where: { id },
+    const company = await prisma.company.findFirst({
+      where: { id, deletedAt: null },
       include: {
         plan: true,
-        tours: true,
+        tours: {
+          where: { deletedAt: null }
+        },
         users: {
-          select: { id: true, name: true, email: true, role: true }
+          where: { deletedAt: null },
+          select: { id: true, name: true, email: true, role: true, agencyRole: true, status: true }
         }
       }
     });
 
     if (!company) return null;
 
-    // Şirkətin ümumi dövriyyəsini hesablayırıq
     const sales = await prisma.transaction.findMany({
-      where: { companyId: id, type: 'TICKET_SALE', status: 'Completed' }
+      where: { companyId: id, type: 'TICKET_SALE', status: 'Completed' },
+      select: { amount: true }
     });
-    const totalTurnover = sales.reduce((sum, t) => sum + t.amount, 0);
+    const totalTurnover = Number(
+      sales.reduce((sum, t) => sum + Number(t.amount || 0), 0).toFixed(2)
+    );
 
     return {
-      ...company,
+      ...formatCompanyResponse(company),
       totalTurnover,
       tours: company.tours
     };
@@ -396,6 +504,11 @@ class CompaniesService {
   // SuperAdmin üçün: Manual yeni agentlik əlavə etmək
   async adminCreateCompany(data) {
     const id = await generateUniqueId('C', 'company');
+    const normalizedStatus = data.status ? normalizeCompanyStatus(data.status) : 'Active';
+    if (!normalizedStatus) {
+      throw ApiError.badRequest('Keçərsiz şirkət statusu.');
+    }
+
     return prisma.company.create({
       data: {
         id,
@@ -406,7 +519,7 @@ class CompaniesService {
         voen: data.voen,
         iban: data.iban,
         bankName: data.bankName,
-        status: data.status || 'Active',
+        status: normalizedStatus,
         planId: data.planId
       }
     });
@@ -414,9 +527,19 @@ class CompaniesService {
 
   // SuperAdmin üçün: Şirkətin statusunun dəyişdirilməsi (Təsdiqləmə / Ləğv / Blok)
   async adminUpdateCompanyStatus(id, status) {
+    const normalizedStatus = normalizeCompanyStatus(status);
+    if (!normalizedStatus) {
+      throw ApiError.badRequest("Status yalnız 'Active', 'Pending', 'Suspended' və ya 'Rejected' ola bilər.");
+    }
+
+    const existing = await prisma.company.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) {
+      throw ApiError.notFound('Şirkət tapılmadı');
+    }
+
     return prisma.company.update({
       where: { id },
-      data: { status }
+      data: { status: normalizedStatus }
     });
   }
 
@@ -441,7 +564,7 @@ class CompaniesService {
       name: c.name,
       createdAt: c.createdAt.toISOString().split('T')[0],
       activeTourCount: c.activeTourCount,
-      totalTurnover: c.totalTurnover,
+      totalTurnover: Number(c.totalTurnover || 0).toFixed(2),
       status: c.status,
       voen: c.voen || 'Bilinmir',
       iban: c.iban || 'Bilinmir',
@@ -453,8 +576,8 @@ class CompaniesService {
 
   // İctimai müştəri vitrini: Təsdiqlənmiş lisenziyalı şirkətin profili və aktiv turları
   async getPublicCompanyProfile(id) {
-    const company = await prisma.company.findUnique({
-      where: { id, deletedAt: null },
+    const company = await prisma.company.findFirst({
+      where: { id, deletedAt: null, status: 'Active' },
       select: {
         id: true,
         name: true,
@@ -499,14 +622,14 @@ class CompaniesService {
     const formattedTours = (company.tours || []).map((t) => {
       let parsedImages = [];
       try {
-        parsedImages = typeof t.images === 'string' ? JSON.parse(t.images) : t.images;
+        parsedImages = typeof t.images === 'string' ? JSON.parse(t.images) : (t.images || []);
       } catch {
-        parsedImages = [t.images];
+        parsedImages = t.images ? [t.images] : [];
       }
       return {
         ...t,
         price: Number(t.price) || 0,
-        images: parsedImages
+        images: Array.isArray(parsedImages) ? parsedImages : []
       };
     });
 
@@ -518,6 +641,7 @@ class CompaniesService {
 
   // İctimai tərəfdaş şirkətlərin kataloq siyahısı (Web directory)
   async getPublicCompanies(limit = 20) {
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const companies = await prisma.company.findMany({
       where: { status: 'Active', deletedAt: null },
       select: {
@@ -541,7 +665,7 @@ class CompaniesService {
         }
       },
       orderBy: { rating: 'desc' },
-      take: parseInt(limit, 10) || 20
+      take: safeLimit
     });
 
     return companies.map((c) => ({

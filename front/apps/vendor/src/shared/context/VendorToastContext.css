@@ -1,0 +1,26 @@
+.vendor-toast-stack {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: var(--z-toast, 1100);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 420px;
+  width: calc(100vw - 32px);
+  pointer-events: none;
+}
+
+.vendor-toast-stack > * {
+  pointer-events: auto;
+}
+
+@media (max-width: 640px) {
+  .vendor-toast-stack {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+  }
+}

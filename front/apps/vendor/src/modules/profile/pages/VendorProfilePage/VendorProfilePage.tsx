@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { Eye, X } from 'lucide-react';
 import { Company, CompanyProfileStats, PasswordChangePayload } from '@toursales/types';
 import { vendorProfileApi } from '../../vendorProfileApi';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import { ProfileHeroBanner } from '../../components/ProfileHeroBanner/ProfileHeroBanner';
 import { GeneralInfoTab } from '../../components/GeneralInfoTab/GeneralInfoTab';
 import { BankingTab } from '../../components/BankingTab/BankingTab';
@@ -10,6 +12,7 @@ import { CompanyPublicPreviewModal } from '../../components/CompanyPublicPreview
 import './VendorProfilePage.css';
 
 export const VendorProfilePage: React.FC = () => {
+  const { refreshProfile } = useVendorAuth();
   const [company, setCompany] = useState<Company | null>(null);
   const [stats, setStats] = useState<CompanyProfileStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +53,7 @@ export const VendorProfilePage: React.FC = () => {
       setSaving(true);
       const updated = await vendorProfileApi.updateCompany(partialData);
       setCompany(updated);
+      await refreshProfile();
     } catch (err: any) {
       console.error('Profile update failed:', err);
       throw err;
@@ -142,7 +146,7 @@ export const VendorProfilePage: React.FC = () => {
             onClick={() => setShowPreviewModal(true)}
             title="Şirkət profilinizin müştərilərə necə göründüyünü canlı önizləyin"
           >
-            <span className="preview-btn-icon">👁️</span>
+            <span className="preview-btn-icon"><Eye size={15} strokeWidth={1.75} /></span>
             <span>Müştəri Gözü ilə Bax</span>
           </button>
         </div>
@@ -151,7 +155,7 @@ export const VendorProfilePage: React.FC = () => {
       {globalMessage && (
         <div className={`global-profile-alert ${globalMessage.type}`}>
           <span>{globalMessage.text}</span>
-          <button onClick={() => setGlobalMessage(null)} className="alert-close-btn">✕</button>
+          <button onClick={() => setGlobalMessage(null)} className="alert-close-btn"><X size={15} strokeWidth={1.75} /></button>
         </div>
       )}
 
@@ -172,8 +176,7 @@ export const VendorProfilePage: React.FC = () => {
           className={`profile-tab-btn ${activeTab === 'general' ? 'active' : ''}`}
           onClick={() => setActiveTab('general')}
         >
-          <span className="tab-icon">🏢</span>
-          <span>Əsas Məlumatlar & Brendinq</span>
+          Əsas Məlumatlar & Brendinq
         </button>
 
         <button
@@ -181,8 +184,7 @@ export const VendorProfilePage: React.FC = () => {
           className={`profile-tab-btn ${activeTab === 'banking' ? 'active' : ''}`}
           onClick={() => setActiveTab('banking')}
         >
-          <span className="tab-icon">🏦</span>
-          <span>Bank & Hesablaşma Rekvizitləri</span>
+          Bank & Hesablaşma Rekvizitləri
         </button>
 
         <button
@@ -190,8 +192,7 @@ export const VendorProfilePage: React.FC = () => {
           className={`profile-tab-btn ${activeTab === 'security' ? 'active' : ''}`}
           onClick={() => setActiveTab('security')}
         >
-          <span className="tab-icon">🔐</span>
-          <span>Təhlükəsizlik & Şifrə</span>
+          Təhlükəsizlik & Şifrə
         </button>
 
         <button
@@ -199,8 +200,7 @@ export const VendorProfilePage: React.FC = () => {
           className={`profile-tab-btn ${activeTab === 'notifications' ? 'active' : ''}`}
           onClick={() => setActiveTab('notifications')}
         >
-          <span className="tab-icon">🔔</span>
-          <span>Bildiriş Tənzimləmələri</span>
+          Bildiriş Tənzimləmələri
         </button>
       </div>
 

@@ -69,15 +69,15 @@ export const TeamActivityLogTable: React.FC = () => {
 
   const getActionLabel = (action: string) => {
     switch (action?.toUpperCase()) {
-      case 'CREATE': return '➕ Yaradıldı';
-      case 'INVITE': return '✉️ Dəvət Edildi';
-      case 'UPDATE': return '✏️ Redaktə';
-      case 'RESET_PASSWORD': return '🔑 Şifrə Sıfırlandı';
-      case 'STATUS_CHANGE': return '⏸️ Status Dəyişdirildi';
-      case 'CHECKIN': return '🎫 Minik Təsdiqi';
-      case 'CHANGE_PLAN': return '💎 Plan Dəyişimi';
+      case 'CREATE': return 'Yaradıldı';
+      case 'INVITE': return 'Dəvət Edildi';
+      case 'UPDATE': return 'Redaktə';
+      case 'RESET_PASSWORD': return 'Şifrə Sıfırlandı';
+      case 'STATUS_CHANGE': return 'Status Dəyişdirildi';
+      case 'CHECKIN': return 'Minik Təsdiqi';
+      case 'CHANGE_PLAN': return 'Plan Dəyişimi';
       case 'REMOVE':
-      case 'DELETE': return '🗑️ Silindi';
+      case 'DELETE': return 'Silindi';
       default: return action;
     }
   };
@@ -144,13 +144,13 @@ export const TeamActivityLogTable: React.FC = () => {
             className="activity-action-select"
           >
             <option value="ALL">Bütün Əməliyyatlar</option>
-            <option value="INVITE">✉️ Dəvət (INVITE)</option>
-            <option value="UPDATE">✏️ Redaktə (UPDATE)</option>
-            <option value="RESET_PASSWORD">🔑 Şifrə Sıfırlama (RESET_PASSWORD)</option>
-            <option value="STATUS_CHANGE">⏸️ Status Dəyişimi (STATUS_CHANGE)</option>
-            <option value="REMOVE">🗑️ Silinmə (REMOVE)</option>
-            <option value="CHECKIN">🎫 Minik Check-in (CHECKIN)</option>
-            <option value="CHANGE_PLAN">💎 Plan Dəyişimi (CHANGE_PLAN)</option>
+            <option value="INVITE">Dəvət (INVITE)</option>
+            <option value="UPDATE">Redaktə (UPDATE)</option>
+            <option value="RESET_PASSWORD">Şifrə Sıfırlama (RESET_PASSWORD)</option>
+            <option value="STATUS_CHANGE">Status Dəyişimi (STATUS_CHANGE)</option>
+            <option value="REMOVE">Silinmə (REMOVE)</option>
+            <option value="CHECKIN">Minik Check-in (CHECKIN)</option>
+            <option value="CHANGE_PLAN">Plan Dəyişimi (CHANGE_PLAN)</option>
           </select>
         </div>
       </div>

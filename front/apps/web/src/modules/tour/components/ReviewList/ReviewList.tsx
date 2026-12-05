@@ -20,32 +20,35 @@ export const ReviewList: React.FC<ReviewListProps> = ({ reviews = [] }) => {
 
   return (
     <div className="web-reviews-list">
-      {reviews.map((rev) => (
-        <div key={rev.id} className="web-review-item">
-          <div className="web-review-item-header">
-            <div className="web-review-user-info">
-              <div className="web-review-avatar">
-                {rev.userName ? rev.userName.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <div>
-                <div className="web-review-user-name">
-                  <span>{rev.userName}</span>
-                  {rev.verifiedBooking && (
-                    <Badge variant="success" size="sm" pill>
-                      <CheckCircle2 size={12} /> Təsdiqlənmiş Alıcı
-                    </Badge>
-                  )}
+      {reviews.map((rev) => {
+        const reviewerName = (rev as any).user?.name || rev.userName || 'Səyahətçi';
+        return (
+          <div key={rev.id} className="web-review-item">
+            <div className="web-review-item-header">
+              <div className="web-review-user-info">
+                <div className="web-review-avatar">
+                  {reviewerName.charAt(0).toUpperCase()}
                 </div>
-                <span className="web-review-date">{formatDate(rev.createdAt)}</span>
+                <div>
+                  <div className="web-review-user-name">
+                    <span>{reviewerName}</span>
+                    {rev.verifiedBooking && (
+                      <Badge variant="success" size="sm" pill>
+                        <CheckCircle2 size={12} /> Təsdiqlənmiş Alıcı
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="web-review-date">{formatDate(rev.createdAt)}</span>
+                </div>
               </div>
+
+              <StarRating rating={rev.rating} size={16} />
             </div>
 
-            <StarRating rating={rev.rating} size={16} />
+            <p className="web-review-comment">{rev.comment}</p>
           </div>
-
-          <p className="web-review-comment">{rev.comment}</p>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 };

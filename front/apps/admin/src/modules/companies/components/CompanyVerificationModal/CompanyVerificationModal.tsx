@@ -1,8 +1,20 @@
-import React, { useState } from 'react';
-import { Button, Badge } from '@toursales/ui';
-import { Company, CompanyStatus } from '@toursales/types';
+import React, { useEffect, useState } from 'react';
+import { Button } from '@toursales/ui';
+import { Company } from '@toursales/types';
 import { companiesApi } from '../../companiesApi';
+import { useAdminToast } from '../../../../shared/context/AdminToastContext';
+import { getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './CompanyVerificationModal.css';
+
+type CanonicalCompanyStatus = 'Active' | 'Pending' | 'Suspended' | 'Rejected';
+
+function normalizeStatusToTitleCase(raw?: string): CanonicalCompanyStatus {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'pending') return 'Pending';
+  if (s === 'suspended') return 'Suspended';
+  if (s === 'rejected') return 'Rejected';
+  return 'Active';
+}
 
 interface CompanyVerificationModalProps {
   company: Company | null;
@@ -17,10 +29,19 @@ export const CompanyVerificationModal: React.FC<CompanyVerificationModalProps> =
   onClose,
   onSuccess,
 }) => {
-  const [status, setStatus] = useState<CompanyStatus>((company?.status as CompanyStatus) || 'ACTIVE');
-  const [reason, setReason] = useState<string>(company?.rejectionReason || '');
+  const toast = useAdminToast();
+  const [status, setStatus] = useState<CanonicalCompanyStatus>('Active');
+  const [reason, setReason] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && company) {
+      setStatus(normalizeStatusToTitleCase(company.status));
+      setReason(company.rejectionReason || '');
+      setError(null);
+    }
+  }, [company, isOpen]);
 
   if (!isOpen || !company) return null;
 
@@ -29,11 +50,14 @@ export const CompanyVerificationModal: React.FC<CompanyVerificationModalProps> =
     try {
       setLoading(true);
       setError(null);
-      await companiesApi.updateStatus(company.id, status, reason);
+      await companiesApi.updateStatus(company.id, status, reason.trim() || undefined);
+      toast.success(`${company.name} statusu yeniləndi.`);
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Status dəyişdirilərkən xəta baş verdi');
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Status dəyişdirilərkən xəta baş verdi');
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -44,20 +68,20 @@ export const CompanyVerificationModal: React.FC<CompanyVerificationModalProps> =
       <div className="verify-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="verify-modal-header">
           <h3>Agentlik Verifikasiyası & Statusu</h3>
-          <button type="button" className="verify-close-btn" onClick={onClose}>×</button>
+          <button type="button" className="verify-close-btn" onClick={onClose} aria-label="Bağla">×</button>
         </div>
 
         <div className="verify-company-box">
-          <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--color-text-primary)' }}>
+          <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
             {company.name}
           </div>
-          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             VÖEN: {company.voen} | Əlaqə: {company.email}
           </div>
         </div>
 
         {error && (
-          <div style={{ color: 'var(--color-error)', fontSize: '0.875rem', marginBottom: '1rem' }}>
+          <div style={{ color: 'var(--error-600)', fontSize: '0.875rem', marginBottom: '1rem' }}>
             {error}
           </div>
         )}
@@ -67,16 +91,16 @@ export const CompanyVerificationModal: React.FC<CompanyVerificationModalProps> =
             <label>Yeni Hüquqi Status</label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as CompanyStatus)}
+              onChange={(e) => setStatus(e.target.value as CanonicalCompanyStatus)}
             >
-              <option value="ACTIVE">Təsdiq Et & Aktivləşdir (ACTIVE)</option>
-              <option value="PENDING">Gözləmədə Saxla (PENDING)</option>
-              <option value="SUSPENDED">Fəaliyyətini Dayandır (SUSPENDED)</option>
-              <option value="REJECTED">İmtina Et (REJECTED)</option>
+              <option value="Active">Təsdiq Et & Aktivləşdir (Active)</option>
+              <option value="Pending">Gözləmədə Saxla (Pending)</option>
+              <option value="Suspended">Fəaliyyətini Dayandır (Suspended)</option>
+              <option value="Rejected">İmtina Et (Rejected)</option>
             </select>
           </div>
 
-          {(status === 'SUSPENDED' || status === 'REJECTED') && (
+          {(status === 'Suspended' || status === 'Rejected') && (
             <div className="verify-form-group">
               <label>Səbəb və ya Tələb Edilən Sənəd</label>
               <textarea
@@ -90,7 +114,7 @@ export const CompanyVerificationModal: React.FC<CompanyVerificationModalProps> =
           )}
 
           <div className="verify-modal-actions">
-            <Button variant="secondary" onClick={onClose} disabled={loading}>
+            <Button variant="secondary" type="button" onClick={onClose} disabled={loading}>
               Ləğv et
             </Button>
             <Button variant="primary" type="submit" isLoading={loading}>

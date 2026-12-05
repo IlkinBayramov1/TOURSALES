@@ -11,7 +11,11 @@ interface SeatSelectionStepProps {
   lockTimeRemaining: number;
   promoCode: string;
   onApplyPromo: (code: string) => void;
+  onRemovePromo?: () => void;
   promoDiscount?: number;
+  promoError?: string | null;
+  onExtendLock?: () => void;
+  isSocketConnected?: boolean;
 }
 
 export const SeatSelectionStep: React.FC<SeatSelectionStepProps> = ({
@@ -21,14 +25,18 @@ export const SeatSelectionStep: React.FC<SeatSelectionStepProps> = ({
   lockTimeRemaining,
   promoCode,
   onApplyPromo,
+  onRemovePromo,
   promoDiscount,
+  promoError,
+  onExtendLock,
+  isSocketConnected,
 }) => {
   return (
     <div className="web-seat-step-wrapper">
       <div className="web-seat-step-header">
         <h3 className="web-step-heading">Avtobusda Oturacaq Yerinizi Seçin</h3>
         <p className="web-step-subheading">
-          Yaşıl rəngdə işarələnən yerlər sizin tərəfinizdən seçilmişdir. Hər bir yer üçün 5 dəqiqəlik eksklüziv bron təmin olunur.
+          Yaşıl rəngdə işarələnən yerlər sizin seçiminizdir. Canlı şəbəkə vasitəsilə 10 dəqiqə ərzində yerlər sizin üçün rezerv saxlanılır.
         </p>
       </div>
 
@@ -37,13 +45,17 @@ export const SeatSelectionStep: React.FC<SeatSelectionStepProps> = ({
         selectedSeats={selectedSeats}
         onToggleSeat={onToggleSeat}
         lockTimeRemaining={lockTimeRemaining}
+        onExtendLock={onExtendLock}
+        isSocketConnected={isSocketConnected}
       />
 
       <div className="web-seat-step-promo-box">
         <PromoInput
           onApplyPromo={onApplyPromo}
+          onRemovePromo={onRemovePromo}
           appliedPromo={promoCode}
           discountAmount={promoDiscount}
+          promoError={promoError}
         />
       </div>
     </div>

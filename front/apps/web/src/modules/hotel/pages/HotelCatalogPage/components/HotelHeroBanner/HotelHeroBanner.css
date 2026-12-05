@@ -1,0 +1,247 @@
+/* ==========================================================================
+   HOTEL HERO BANNER & SEARCH CONSOLE (SIMPLE & MINIMALIST - NO ICONS)
+   ========================================================================== */
+
+.web-hotel-hero-container {
+  width: 100%;
+  margin-bottom: 32px;
+}
+
+.web-hotel-hero-card {
+  background-color: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 16px;
+  padding: 36px 32px;
+  color: #ffffff;
+}
+
+/* Header & Typography */
+.web-hotel-hero-header {
+  margin-bottom: 24px;
+}
+
+.web-hotel-hero-title {
+  font-size: 1.85rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0 0 10px 0;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.web-hotel-hero-subtitle {
+  font-size: 0.98rem;
+  color: #94a3b8;
+  max-width: 720px;
+  margin: 0 0 20px 0;
+  line-height: 1.55;
+}
+
+/* Badge Pills - Simple Text (No icons) */
+.web-hotel-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.web-hotel-badge-pill {
+  display: inline-block;
+  padding: 5px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #cbd5e1;
+}
+
+/* Quick Cities Selection - Simple Text (No icons) */
+.web-hotel-cities-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #1e293b;
+}
+
+.web-hotel-cities-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.web-hotel-cities-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.web-hotel-city-chip {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.web-hotel-city-chip:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.web-hotel-city-chip.is-active {
+  background-color: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Search Console Card */
+.web-hotel-search-console {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+  color: #0f172a;
+}
+
+/* 6-Field Responsive Grid */
+.web-hotel-search-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 14px 16px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 992px) {
+  .web-hotel-search-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .web-hotel-field-keyword {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .web-hotel-search-grid {
+    grid-template-columns: 1fr;
+  }
+  .web-hotel-field-keyword {
+    grid-column: span 1;
+  }
+}
+
+/* Field Container */
+.web-hotel-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.web-hotel-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.web-hotel-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.web-hotel-input,
+.web-hotel-select {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  box-sizing: border-box;
+}
+
+.web-hotel-input:focus,
+.web-hotel-select:focus {
+  background-color: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.web-hotel-select {
+  cursor: pointer;
+}
+
+/* Clear text button (simple multiplication sign ×) */
+.web-hotel-clear-text-btn {
+  position: absolute;
+  right: 10px;
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.web-hotel-clear-text-btn:hover {
+  color: #0f172a;
+  background-color: #e2e8f0;
+}
+
+/* Action Buttons */
+.web-hotel-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.web-hotel-btn-submit {
+  height: 42px;
+  padding: 0 24px;
+  background-color: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.web-hotel-btn-submit:hover {
+  background-color: #1d4ed8;
+}
+
+.web-hotel-btn-reset {
+  height: 42px;
+  padding: 0 16px;
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.web-hotel-btn-reset:hover {
+  background-color: #e2e8f0;
+  color: #0f172a;
+}

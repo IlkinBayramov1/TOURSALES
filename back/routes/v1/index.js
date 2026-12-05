@@ -1,4 +1,7 @@
 import express from 'express';
+import { authMiddleware } from '../../middlewares/auth.middleware.js';
+import { roleMiddleware } from '../../middlewares/role.middleware.js';
+import { ROLES } from '../../config/constants.js';
 import authRoutes from '../../modules/auth/auth.routes.js';
 import usersRoutes from '../../modules/users/users.routes.js';
 import subscriptionsRoutes from '../../modules/subscriptions/subscriptions.routes.js';
@@ -18,7 +21,6 @@ import notificationsRoutes from '../../modules/notifications/notifications.route
 import vouchersRoutes from '../../modules/vouchers/vouchers.routes.js';
 import paymentsRoutes from '../../modules/payments/payments.routes.js';
 import commonRoutes from '../../modules/common/common.routes.js';
-import companyRoutes from '../../modules/company/company.routes.js';
 import crmRoutes from '../../modules/crm/crm.routes.js';
 import teamsRoutes from '../../modules/teams/teams.routes.js';
 import apiKeysRoutes from '../../modules/apikeys/apikeys.routes.js';
@@ -53,7 +55,6 @@ router.use('/notifications', notificationsRoutes);
 router.use('/vouchers', vouchersRoutes);
 router.use('/payments', paymentsRoutes);
 router.use('/common', commonRoutes);
-router.use('/company', companyRoutes);
 router.use('/crm', crmRoutes);
 router.use('/api-keys', apiKeysRoutes);
 router.use('/chat', chatRoutes);
@@ -64,12 +65,13 @@ router.use('/yield-pricing', yieldPricingRoutes);
 router.use('/ai-concierge', aiConciergeRoutes);
 
 // Admin Portal compatibility aliases
+const adminGuard = [authMiddleware(), roleMiddleware(ROLES.SUPERADMIN)];
 router.use('/admin/auth', authRoutes);
-router.use('/admin/dashboard', superadminRoutes);
-router.use('/admin/companies', companiesRoutes);
-router.use('/admin/subscriptions', subscriptionsRoutes);
-router.use('/admin/finance', financeRoutes);
-router.use('/admin/cms', cmsRoutes);
+router.use('/admin/dashboard', ...adminGuard, superadminRoutes);
+router.use('/admin/companies', ...adminGuard, companiesRoutes);
+router.use('/admin/subscriptions', ...adminGuard, subscriptionsRoutes);
+router.use('/admin/finance', ...adminGuard, financeRoutes);
+router.use('/admin/cms', ...adminGuard, cmsRoutes);
 
 export default router;
 

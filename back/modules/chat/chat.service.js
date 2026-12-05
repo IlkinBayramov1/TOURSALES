@@ -1,6 +1,20 @@
 import prisma from '../../config/db.js';
+import env from '../../config/env.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+import { generateUniqueId } from '../../utils/id-generator.js';
 import { whatsappProvider } from '../notifications/whatsapp.provider.js';
 import notificationsService from '../notifications/notifications.service.js';
+
+const assertConversationParticipant = (conversation, currentUser) => {
+  if (!currentUser) {
+    throw ApiError.unauthorized('Autentifikasiya tələb olunur.');
+  }
+  if (currentUser.role === ROLES.SUPERADMIN) return true;
+  if (conversation.userId === currentUser.id) return true;
+  if (currentUser.companyId && conversation.companyId === currentUser.companyId) return true;
+  throw ApiError.forbidden('Bu söhbətə giriş icazəniz yoxdur.');
+};
 
 class ChatService {
   /**
@@ -15,10 +29,9 @@ class ChatService {
     contextBookingId = null,
   }) {
     if (!userId || !companyId) {
-      throw new Error('userId və companyId tələb olunur.');
+      throw ApiError.badRequest('userId və companyId tələb olunur.');
     }
 
-    // Check if an existing conversation exists with this context
     let conversation = await prisma.conversation.findFirst({
       where: {
         userId,
@@ -39,7 +52,6 @@ class ChatService {
       return conversation;
     }
 
-    // Build pinnedMeta based on context
     let pinnedMeta = null;
 
     if (contextTourId) {
@@ -108,7 +120,7 @@ class ChatService {
       }
     }
 
-    const conversationId = 'C-' + Math.floor(100000 + Math.random() * 900000);
+    const conversationId = await generateUniqueId('C', 'conversation');
 
     conversation = await prisma.conversation.create({
       data: {
@@ -158,9 +170,20 @@ class ChatService {
   }
 
   /**
-   * Get message history for a conversation
+   * Get message history for a conversation (strict participant check)
    */
-  async getMessages(conversationId) {
+  async getMessages(conversationId, currentUser) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, userId: true, companyId: true },
+    });
+
+    if (!conversation) {
+      throw ApiError.notFound('Çat otağı tapılmadı.');
+    }
+
+    assertConversationParticipant(conversation, currentUser);
+
     return prisma.chatMessage.findMany({
       where: { conversationId },
       orderBy: { createdAt: 'asc' },
@@ -168,32 +191,36 @@ class ChatService {
   }
 
   /**
-   * Send a chat message
+   * Send a chat message (strict participant check + valid WhatsApp text alert)
    */
   async sendMessage({
     conversationId,
+    currentUser,
     senderId,
     senderRole = 'USER',
     content,
     attachments = null,
   }) {
-    if (!content && (!attachments || attachments.length === 0)) {
-      throw new Error('Mesaj mətni və ya qoşma fayl tələb olunur.');
+    const trimmedContent = typeof content === 'string' ? content.trim() : '';
+    if (!trimmedContent && (!attachments || attachments.length === 0)) {
+      throw ApiError.badRequest('Mesaj mətni və ya qoşma fayl tələb olunur.');
     }
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       include: {
-        user: true,
-        company: true,
+        user: { select: { id: true, name: true, email: true, phoneNumber: true } },
+        company: { select: { id: true, name: true } },
       },
     });
 
     if (!conversation) {
-      throw new Error('Çat otağı tapılmadı.');
+      throw ApiError.notFound('Çat otağı tapılmadı.');
     }
 
-    const messageId = 'CM-' + Math.floor(100000 + Math.random() * 900000);
+    assertConversationParticipant(conversation, currentUser);
+
+    const messageId = await generateUniqueId('CM', 'chatMessage');
 
     const message = await prisma.chatMessage.create({
       data: {
@@ -201,51 +228,72 @@ class ChatService {
         conversationId,
         senderId,
         senderRole,
-        content: content || '',
+        content: trimmedContent,
         attachments: attachments ? JSON.stringify(attachments) : null,
         isRead: false,
       },
     });
 
-    // Update conversation last message and unread count
     const isSenderUser = senderRole === 'USER';
     await prisma.conversation.update({
       where: { id: conversationId },
       data: {
-        lastMessageText: content || '[Fayl əlavə edildi]',
+        lastMessageText: trimmedContent || '[Fayl əlavə edildi]',
         lastMessageAt: new Date(),
         unreadCountVendor: isSenderUser ? { increment: 1 } : undefined,
         unreadCountUser: !isSenderUser ? { increment: 1 } : undefined,
       },
     });
 
-    // Offline notification fallback (e.g. WhatsApp alert)
+    // Offline notification fallback via WhatsApp (with valid formal text & env.FRONTEND_WEB_URL)
     if (!isSenderUser && conversation.user?.phoneNumber) {
-      // Vendor answered -> alert customer via WhatsApp simulator
       const recipientPhone = conversation.user.phoneNumber;
-      const cleanContent = content.length > 80 ? content.slice(0, 80) + '...' : content;
-      whatsappProvider.sendMessage({
-        to: recipientPhone,
-        templateName: 'chat_new_message_alert',
-        parameters: [
-          { type: 'text', text: conversation.company?.name || 'Agentlik' },
-          { type: 'text', text: cleanContent },
-          { type: 'text', text: `http://localhost:5173/chat/${conversationId}` },
-        ],
-        bookingId: conversation.contextBookingId || undefined,
-      }).catch((err) => console.warn('[WhatsApp Chat Alert] Offline warning:', err.message));
+      const preview = trimmedContent.length > 80 ? `${trimmedContent.slice(0, 80)}...` : (trimmedContent || 'Yeni fayl əlavəsi');
+      const chatUrl = `${env.FRONTEND_WEB_URL.replace(/\/+$/, '')}/chat/${conversationId}`;
+      const senderName = conversation.company?.name || 'Tur Agentliyi';
+
+      const alertText = [
+        `Hörmətli müştəri, ${senderName} tərəfindən yeni mesajınız var.`,
+        `Mesaj: "${preview}"`,
+        `Cavab vermək üçün keçid: ${chatUrl}`,
+        'TOURSALES Müştəri Dəstəyi',
+      ].join('\n');
+
+      whatsappProvider
+        .sendMessage({
+          to: recipientPhone,
+          text: alertText,
+          templateName: 'chat_new_message_alert',
+          bookingId: conversation.contextBookingId || null,
+          metadata: { conversationId, companyId: conversation.companyId },
+        })
+        .catch((err) => console.warn('[WhatsApp Chat Alert] Offline warning:', err.message));
     }
 
-    // Real-time WebSocket broadcast
-    notificationsService.broadcastChatMessage(conversationId, message);
+    try {
+      notificationsService.broadcastChatMessage(conversationId, message);
+    } catch (e) {
+      console.warn('Chat message broadcast warning:', e.message);
+    }
 
     return message;
   }
 
   /**
-   * Mark conversation messages as read
+   * Mark conversation messages as read (strict participant check)
    */
-  async markAsRead(conversationId, readerRole) {
+  async markAsRead(conversationId, readerRole, currentUser) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, userId: true, companyId: true },
+    });
+
+    if (!conversation) {
+      throw ApiError.notFound('Çat otağı tapılmadı.');
+    }
+
+    assertConversationParticipant(conversation, currentUser);
+
     const isUser = readerRole === 'USER';
 
     await prisma.conversation.update({
@@ -268,7 +316,11 @@ class ChatService {
       },
     });
 
-    notificationsService.broadcastChatRead(conversationId, readerRole);
+    try {
+      notificationsService.broadcastChatRead(conversationId, readerRole);
+    } catch (e) {
+      console.warn('Chat read broadcast warning:', e.message);
+    }
 
     return { success: true };
   }
@@ -284,14 +336,18 @@ class ChatService {
   }
 
   async createCannedResponse(companyId, { title, shortcut, content, category = 'GENERAL' }) {
-    const id = 'CR-' + Math.floor(100000 + Math.random() * 900000);
+    if (!title || !shortcut || !content) {
+      throw ApiError.badRequest('Başlıq, qısa yol (shortcut) və mətn tələb olunur.');
+    }
+    const id = await generateUniqueId('CR', 'cannedResponse');
+    const cleanShortcut = String(shortcut).trim();
     return prisma.cannedResponse.create({
       data: {
         id,
         companyId,
-        title,
-        shortcut: shortcut.startsWith('/') ? shortcut : `/${shortcut}`,
-        content,
+        title: String(title).trim(),
+        shortcut: cleanShortcut.startsWith('/') ? cleanShortcut : `/${cleanShortcut}`,
+        content: String(content).trim(),
         category,
       },
     });
@@ -321,12 +377,13 @@ class ChatService {
     });
 
     if (!user) {
-      throw new Error('İstifadəçi tapılmadı');
+      throw ApiError.notFound('İstifadəçi tapılmadı.');
     }
 
     const bookings = await prisma.booking.findMany({
       where: {
         companyId,
+        deletedAt: null,
         OR: [
           { contactEmail: user.email },
           ...(user.phoneNumber ? [{ contactNumber: user.phoneNumber }] : []),
@@ -353,7 +410,9 @@ class ChatService {
       take: 5,
     });
 
-    const totalSpent = bookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+    const totalSpent = Number(
+      bookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0).toFixed(2)
+    );
 
     return {
       user,
@@ -364,44 +423,55 @@ class ChatService {
   }
 
   /**
-   * Müştərinin CRM profilini söhbət ID-si üzrə gətirir
+   * Müştərinin CRM profilini söhbət ID-si üzrə gətirir (strict participant & tenant check)
    */
-  async getCustomerCrmProfileByConversation(conversationId, companyId, userRole) {
+  async getCustomerCrmProfileByConversation(conversationId, currentUser) {
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { userId: true, companyId: true },
     });
 
     if (!conversation) {
-      throw new Error('Söhbət tapılmadı');
+      throw ApiError.notFound('Söhbət tapılmadı.');
     }
 
-    if (companyId && conversation.companyId !== companyId && userRole !== 'SuperAdmin') {
-      throw new Error('Bu məlumatı görmək hüququnuz yoxdur');
+    if (
+      currentUser.role !== ROLES.SUPERADMIN &&
+      (!currentUser.companyId || conversation.companyId !== currentUser.companyId)
+    ) {
+      throw ApiError.forbidden('Bu müştəri məlumatlarını görmək hüququnuz yoxdur.');
     }
 
     return this.getCustomerCrmProfile(conversation.companyId, conversation.userId);
   }
 
   /**
-   * Söhbətin statusunu yeniləyir (ACTIVE, RESOLVED, ARCHIVED)
+   * Söhbətin statusunu yeniləyir (ACTIVE, ARCHIVED, BLOCKED)
    */
-  async updateConversationStatus(conversationId, companyId, status) {
+  async updateConversationStatus(conversationId, currentUser, status) {
+    const allowedStatuses = ['ACTIVE', 'ARCHIVED', 'BLOCKED', 'RESOLVED'];
+    if (!status || !allowedStatuses.includes(String(status).toUpperCase())) {
+      throw ApiError.badRequest('Keçərsiz söhbət statusu.');
+    }
+
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
     });
 
     if (!conversation) {
-      throw new Error('Söhbət tapılmadı');
+      throw ApiError.notFound('Söhbət tapılmadı.');
     }
 
-    if (conversation.companyId !== companyId) {
-      throw new Error('Bu söhbəti dəyişmək hüququnuz yoxdur');
+    if (
+      currentUser.role !== ROLES.SUPERADMIN &&
+      (!currentUser.companyId || conversation.companyId !== currentUser.companyId)
+    ) {
+      throw ApiError.forbidden('Bu söhbəti dəyişmək hüququnuz yoxdur.');
     }
 
     return prisma.conversation.update({
       where: { id: conversationId },
-      data: { status },
+      data: { status: String(status).toUpperCase() },
     });
   }
 }

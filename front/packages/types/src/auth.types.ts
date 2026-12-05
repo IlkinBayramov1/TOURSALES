@@ -1,12 +1,23 @@
-export type UserRole = 'CUSTOMER' | 'VENDOR' | 'ADMIN' | 'GUIDE' | 'ACCOUNTANT';
+export type UserRole =
+  | 'User'
+  | 'Vendor'
+  | 'SuperAdmin'
+  | 'CUSTOMER'
+  | 'VENDOR'
+  | 'ADMIN'
+  | 'GUIDE'
+  | 'ACCOUNTANT';
 
 export interface User {
   id: string;
   email: string;
   name: string;
   phone?: string;
+  phoneNumber?: string;
   role: UserRole;
-  isTwoFactorEnabled: boolean;
+  agencyRole?: string | null;
+  isTwoFactorEnabled?: boolean;
+  twoFactorEnabled?: boolean;
   companyId?: string | null;
   avatarUrl?: string;
   loyaltyPoints?: number;
@@ -37,7 +48,8 @@ export interface RegisterPayload {
   email: string;
   password: string;
   phone?: string;
-  role?: 'CUSTOMER' | 'VENDOR';
+  phoneNumber?: string;
+  role?: 'User' | 'Vendor' | 'CUSTOMER' | 'VENDOR';
   companyName?: string;
   companyVoen?: string;
 }

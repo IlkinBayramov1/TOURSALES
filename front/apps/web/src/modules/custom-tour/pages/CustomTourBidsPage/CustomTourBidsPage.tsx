@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import {
-  Sparkles,
   MapPin,
   Calendar,
   Users,
@@ -13,29 +12,94 @@ import {
   Star,
   MessageCircle,
   CreditCard,
-  QrCode,
   ArrowRight,
-  ArrowLeft,
   X,
   Loader2,
   Check,
-  AlertTriangle
 } from 'lucide-react';
 import { customTourApi } from '../../api/customTourApi';
 import { CustomTourRequest, CustomTourBid, CustomTourBooking } from '@toursales/types';
+import { webSocketService } from '@/shared/services/webSocketService';
+import { useToast } from '@/shared/context/ToastContext';
+import { useCurrency } from '@/shared/context/CurrencyContext';
+import { parseApiError } from '@/shared/api/errorHandler';
 import './CustomTourBidsPage.css';
+
+const getVehicleLabel = (vehicleType?: string): string => {
+  switch (vehicleType) {
+    case 'SEDAN_4':
+      return 'Komfortlu Sedan (1-3 nəfər)';
+    case 'MINIVAN_MERCEDES_VITO_7':
+      return 'Minivan (Mercedes Vito, 7 yer)';
+    case 'MINIBUS_MERCEDES_SPRINTER_18':
+      return 'Minibus (Mercedes Sprinter, 18 yer)';
+    case 'BUS_NEOPLAN_50':
+      return 'Turist Avtobusu (Neoplan, 50 yer)';
+    case 'OWN_TRANSPORT':
+      return 'Öz Şəxsi Nəqliyyatı';
+    default:
+      return vehicleType ? vehicleType.replace(/_/g, ' ') : 'Standart Nəqliyyat';
+  }
+};
+
+const getHotelPreferenceLabel = (pref?: string): string => {
+  switch (pref) {
+    case 'NONE':
+      return 'Qonaqlamasız (1 Günlük)';
+    case 'HOTEL_3_STAR':
+      return '3 Ulduzlu Otel';
+    case 'HOTEL_4_STAR':
+      return '4 Ulduzlu Otel';
+    case 'HOTEL_5_STAR':
+      return '5 Ulduzlu Otel';
+    case 'COTTAGES':
+      return 'A-Frame Kotteclər';
+    case 'BOUTIQUE':
+      return 'Butik Dağ Evi';
+    default:
+      return pref ? pref.replace(/_/g, ' ') : 'Standart Otel';
+  }
+};
+
+const getStatusLabel = (status?: string): string => {
+  switch (status) {
+    case 'OPEN_FOR_BIDS':
+      return 'Tender Açıqdır';
+    case 'BIDS_REVIEW':
+      return 'Təkliflər Nəzərdən Keçirilir';
+    case 'ACCEPTED':
+      return 'Təklif Seçildi (Ödəniş Gözlənilir)';
+    case 'PAID_CONFIRMED':
+      return 'Sifariş Təsdiqləndi (Ödənildi)';
+    default:
+      return status || '';
+  }
+};
+
+const getExpiryCountdownLabel = (expiresAt?: string): string => {
+  if (!expiresAt) return 'Tender aktivdir';
+  const diffMs = new Date(expiresAt).getTime() - Date.now();
+  if (Number.isNaN(diffMs) || diffMs <= 0) {
+    return 'Tender müddəti bitib';
+  }
+  const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) {
+    return `Bitməsinə ${days} gün ${hours} saat qalıb`;
+  }
+  return `Bitməsinə ${Math.max(1, hours)} saat qalıb`;
+};
 
 export const CustomTourBidsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
+  const { addToast } = useToast();
+  const { formatPrice } = useCurrency();
 
   const [request, setRequest] = useState<CustomTourRequest | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Itinerary modal
   const [selectedItineraryBid, setSelectedItineraryBid] = useState<CustomTourBid | null>(null);
-
-  // Checkout modal
   const [checkoutBid, setCheckoutBid] = useState<CustomTourBid | null>(null);
   const [paymentType, setPaymentType] = useState<'FULL' | 'DEPOSIT_30' | 'INSTALLMENT'>('DEPOSIT_30');
   const [installmentMonths, setInstallmentMonths] = useState(3);
@@ -48,8 +112,8 @@ export const CustomTourBidsPage: React.FC = () => {
     try {
       const data = await customTourApi.getRequestDetails(id);
       setRequest(data);
-    } catch (err) {
-      console.error('Failed to load custom tour request:', err);
+    } catch {
+      setRequest(null);
     } finally {
       setLoading(false);
     }
@@ -58,6 +122,38 @@ export const CustomTourBidsPage: React.FC = () => {
   useEffect(() => {
     fetchRequest();
   }, [fetchRequest]);
+
+  useEffect(() => {
+    if (!id) return;
+
+    webSocketService.connect();
+    webSocketService.joinTender(id);
+
+    const handleNewBid = (data: { requestId: string; bid: CustomTourBid }) => {
+      if (data.requestId === id) {
+        addToast({
+          type: 'info',
+          message: `Yeni qiymət təklifi daxil oldu: ${formatPrice(data.bid?.offeredPrice || 0)}`,
+        });
+        fetchRequest();
+      }
+    };
+
+    const handleBidUpdated = (data: { requestId: string }) => {
+      if (data.requestId === id) {
+        fetchRequest();
+      }
+    };
+
+    const unsubNewBid = webSocketService.on('tender:new_bid', handleNewBid);
+    const unsubUpdated = webSocketService.on('tender:bid_updated', handleBidUpdated);
+
+    return () => {
+      unsubNewBid();
+      unsubUpdated();
+      webSocketService.leaveTender(id);
+    };
+  }, [id, fetchRequest, addToast, formatPrice]);
 
   const handleOpenChat = (companyId?: string) => {
     if (!companyId) return;
@@ -76,21 +172,24 @@ export const CustomTourBidsPage: React.FC = () => {
 
     setPaying(true);
     try {
-      // 1. Accept bid first if not already accepted
       if (request.acceptedBidId !== checkoutBid.id) {
         await customTourApi.acceptBid(request.id, checkoutBid.id);
       }
 
-      // 2. Checkout booking
       const booking = await customTourApi.checkoutBooking(request.id, checkoutBid.id, {
         paymentType,
         installmentMonths: paymentType === 'INSTALLMENT' ? installmentMonths : undefined,
       });
 
       setConfirmedBooking(booking);
-      fetchRequest();
-    } catch (err: any) {
-      alert(err?.response?.data?.message || 'Ödəniş zamanı xəta baş verdi.');
+      setCheckoutBid(null);
+      addToast({ type: 'success', message: 'Fərdi tur rezervasiyanız uğurla təsdiqləndi!' });
+      await fetchRequest();
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        message: parseApiError(err, 'Ödəniş zamanı xəta baş verdi.'),
+      });
     } finally {
       setPaying(false);
     }
@@ -98,18 +197,18 @@ export const CustomTourBidsPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="custom-bids-page" style={{ textAlign: 'center', padding: '100px 0' }}>
-        <Loader2 size={40} className="animate-spin" color="#2563eb" />
-        <p style={{ marginTop: 14, color: '#64748b' }}>Fərdi tur məlumatları və təkliflər yüklənir...</p>
+      <div className="custom-bids-page custom-bids-center-state">
+        <Loader2 size={40} strokeWidth={1.75} className="animate-spin custom-bids-loader" />
+        <p className="custom-bids-state-text">Fərdi tur məlumatları və təkliflər yüklənir...</p>
       </div>
     );
   }
 
   if (!request) {
     return (
-      <div className="custom-bids-page" style={{ textAlign: 'center', padding: '80px 0' }}>
+      <div className="custom-bids-page custom-bids-center-state">
         <h2>Sorğu tapılmadı</h2>
-        <Link to="/custom-tour" style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 600 }}>
+        <Link to="/custom-tour" className="custom-bids-notfound-link">
           Yeni Fərdi Tur Quraşdır
         </Link>
       </div>
@@ -118,37 +217,21 @@ export const CustomTourBidsPage: React.FC = () => {
 
   const isConfirmed = request.status === 'PAID_CONFIRMED';
   const bids = request.bids || [];
+  const voucherCode =
+    confirmedBooking?.voucherCode || request.booking?.voucherCode || 'VOUCHER-CONFIRMED';
 
   return (
     <div className="custom-bids-page">
-      {/* Top Request Specification Card */}
       <div className="custom-bids-header-card">
         <div className="custom-bids-top-row">
           <div>
             <span className="custom-bids-req-num">Sorğu №: {request.requestNumber}</span>
             <h1 className="custom-bids-title">{request.title}</h1>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
-              <span
-                style={{
-                  background: isConfirmed ? '#ecfdf5' : '#eff6ff',
-                  color: isConfirmed ? '#059669' : '#2563eb',
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
-                  padding: '3px 10px',
-                  borderRadius: 6,
-                }}
-              >
-                {request.status === 'OPEN_FOR_BIDS'
-                  ? 'Tender Açıqdır'
-                  : request.status === 'BIDS_REVIEW'
-                  ? 'Təkliflər Nəzərdən Keçirilir'
-                  : request.status === 'ACCEPTED'
-                  ? 'Təklif Seçildi (Ödəniş Gözlənilir)'
-                  : isConfirmed
-                  ? 'Sifariş Təsdiqləndi (Ödənildi)'
-                  : request.status}
+            <div className="custom-bids-status-row">
+              <span className={`custom-bids-status-badge ${isConfirmed ? 'confirmed' : ''}`}>
+                {getStatusLabel(request.status)}
               </span>
-              <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+              <span className="custom-bids-created-date">
                 Yaradıldı: {new Date(request.createdAt).toLocaleDateString('az-AZ')}
               </span>
             </div>
@@ -156,17 +239,16 @@ export const CustomTourBidsPage: React.FC = () => {
 
           {!isConfirmed && (
             <div className="custom-countdown-badge">
-              <Clock size={16} />
-              <span>Tender aktivdir • 48 saatlıq rəqabət</span>
+              <Clock size={16} strokeWidth={1.75} />
+              <span>{getExpiryCountdownLabel((request as any).expiresAt)}</span>
             </div>
           )}
         </div>
 
-        {/* Specs Chips Grid */}
         <div className="custom-specs-grid">
           <div className="custom-spec-item">
             <div className="custom-spec-icon">
-              <MapPin size={18} />
+              <MapPin size={18} strokeWidth={1.75} />
             </div>
             <div>
               <div className="custom-spec-label">İstiqamət</div>
@@ -176,7 +258,7 @@ export const CustomTourBidsPage: React.FC = () => {
 
           <div className="custom-spec-item">
             <div className="custom-spec-icon">
-              <Calendar size={18} />
+              <Calendar size={18} strokeWidth={1.75} />
             </div>
             <div>
               <div className="custom-spec-label">Tarixlər & Müddət</div>
@@ -188,7 +270,7 @@ export const CustomTourBidsPage: React.FC = () => {
 
           <div className="custom-spec-item">
             <div className="custom-spec-icon">
-              <Users size={18} />
+              <Users size={18} strokeWidth={1.75} />
             </div>
             <div>
               <div className="custom-spec-label">Sərnişin Heyəti</div>
@@ -198,90 +280,66 @@ export const CustomTourBidsPage: React.FC = () => {
 
           <div className="custom-spec-item">
             <div className="custom-spec-icon">
-              <Car size={18} />
+              <Car size={18} strokeWidth={1.75} />
             </div>
             <div>
               <div className="custom-spec-label">Nəqliyyat Növü</div>
-              <div className="custom-spec-val">{request.vehicleType.replace(/_/g, ' ')}</div>
+              <div className="custom-spec-val">{getVehicleLabel(request.vehicleType)}</div>
             </div>
           </div>
 
           <div className="custom-spec-item">
             <div className="custom-spec-icon">
-              <Hotel size={18} />
+              <Hotel size={18} strokeWidth={1.75} />
             </div>
             <div>
               <div className="custom-spec-label">Qonaqlama</div>
-              <div className="custom-spec-val">{request.hotelPreference.replace(/_/g, ' ')}</div>
+              <div className="custom-spec-val">{getHotelPreferenceLabel(request.hotelPreference)}</div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Confirmed Booking Banner */}
       {isConfirmed && (
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)',
-            border: '2px solid #6ee7b7',
-            borderRadius: 16,
-            padding: 24,
-            marginBottom: 32,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className="custom-confirmed-banner">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#065f46', fontWeight: 800, fontSize: '1.2rem' }}>
-              <CheckCircle2 size={24} color="#059669" />
+            <div className="custom-confirmed-title">
+              <CheckCircle2 size={22} strokeWidth={1.75} className="custom-confirmed-icon" />
               <span>Fərdi Tur Rezervasiyanız Rəsmiləşdirildi!</span>
             </div>
-            <p style={{ margin: '6px 0 0', color: '#047857', fontSize: '0.9rem' }}>
+            <p className="custom-confirmed-desc">
               QR Vauçeriniz hazırlandı və WhatsApp vasitəsilə sizə və partnyor şirkətə göndərildi.
             </p>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.8rem', color: '#065f46' }}>Vauçer Kodu:</div>
-            <div style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '1.1rem', color: '#065f46' }}>
-              {request.booking?.voucherCode || 'VOUCHER-CONFIRMED'}
-            </div>
+          <div className="custom-confirmed-voucher">
+            <div className="custom-confirmed-voucher-label">Vauçer Kodu:</div>
+            <div className="custom-confirmed-voucher-code">{voucherCode}</div>
           </div>
         </div>
       )}
 
-      {/* Bids Section */}
       <div>
         <div className="custom-bids-section-title">
           <span>Daxil Olmuş Qiymət və Proqram Təklifləri</span>
           <span className="custom-bids-count-pill">{bids.length} Təklif</span>
         </div>
-        <p style={{ color: '#64748b', fontSize: '0.92rem', margin: 0 }}>
+        <p className="custom-bids-section-desc">
           Təsdiqlənmiş tərəfdaş turizm şirkətləri tərəfindən göndərilmiş fərdi təkliflər. Ən uyğununu seçərək dərhal
           30% depozitlə təsdiqləyə bilərsiniz.
         </p>
 
         {bids.length === 0 ? (
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: 16,
-              border: '1px solid #e2e8f0',
-              padding: '60px 20px',
-              textAlign: 'center',
-              marginTop: 20,
-            }}
-          >
-            <Clock size={40} color="#94a3b8" style={{ marginBottom: 12 }} />
-            <h3 style={{ margin: '0 0 6px', color: '#0f172a' }}>Tender aktivdir, təkliflər toplanır</h3>
-            <p style={{ color: '#64748b', fontSize: '0.9rem', maxWidth: 460, margin: '0 auto' }}>
+          <div className="custom-bids-empty">
+            <Clock size={40} strokeWidth={1.5} className="custom-bids-empty-icon" />
+            <h3 className="custom-bids-empty-title">Tender aktivdir, təkliflər toplanır</h3>
+            <p className="custom-bids-empty-desc">
               Sorğunuz lisenziyalı turizm agentliklərinə göndərildi. İlk təkliflər daxil olduqda sizə WhatsApp və
               SMS bildirişi gələcəkdir.
             </p>
           </div>
         ) : (
           <div className="custom-bids-grid">
-            {bids.map(bid => {
+            {bids.map((bid) => {
               const isAccepted = request.acceptedBidId === bid.id;
               const isRejected = bid.status === 'REJECTED';
 
@@ -291,67 +349,63 @@ export const CustomTourBidsPage: React.FC = () => {
                   className={`custom-bid-card ${isAccepted ? 'accepted' : isRejected ? 'rejected' : ''}`}
                 >
                   <div>
-                    {/* Company info */}
                     <div className="custom-bid-company-row">
                       <div className="custom-bid-company-avatar">
                         {bid.company?.name ? bid.company.name.charAt(0).toUpperCase() : 'A'}
                       </div>
-                      <div style={{ flex: 1 }}>
+                      <div className="custom-bid-company-meta">
                         <div className="custom-bid-company-name">
                           <span>{bid.company?.name}</span>
-                          <ShieldCheck size={16} color="#059669" />
+                          <ShieldCheck size={16} strokeWidth={1.75} className="custom-bid-verified-icon" />
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.8rem', color: '#f59e0b' }}>
-                          <Star size={13} fill="#f59e0b" />
+                        <div className="custom-bid-rating-row">
+                          <Star size={13} strokeWidth={1.75} className="custom-bid-rating-star" />
                           <span>{(bid.company?.rating || 4.9).toFixed(1)} / 5.0 Reytinq</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Price box */}
                     <div className="custom-bid-price-box">
                       <div>
-                        <div className="custom-bid-price-amount">{bid.offeredPrice} ₼</div>
-                        <div style={{ fontSize: '0.72rem', color: '#059669', fontWeight: 700 }}>
-                          İlkin 30% Depozit: {(bid.offeredPrice * 0.3).toFixed(1)} ₼
+                        <div className="custom-bid-price-amount">{formatPrice(bid.offeredPrice)}</div>
+                        <div className="custom-bid-deposit-note">
+                          İlkin 30% Depozit: {formatPrice(Math.round(bid.offeredPrice * 0.3))}
                         </div>
                       </div>
                       <div className="custom-bid-price-pax">
                         <div>Adambaşı</div>
-                        <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>
-                          {bid.pricePerPerson ? `${bid.pricePerPerson.toFixed(1)} ₼` : ''}
+                        <strong className="custom-bid-pax-amount">
+                          {bid.pricePerPerson ? formatPrice(Math.round(bid.pricePerPerson)) : ''}
                         </strong>
                       </div>
                     </div>
 
-                    {/* Features list */}
                     <div className="custom-bid-features">
                       {bid.vehicleDetails && (
                         <div className="custom-bid-feature-item">
-                          <Car size={16} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <Car size={16} strokeWidth={1.75} className="custom-bid-feature-icon" />
                           <span>{bid.vehicleDetails}</span>
                         </div>
                       )}
                       {bid.hotelDetails && (
                         <div className="custom-bid-feature-item">
-                          <Hotel size={16} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <Hotel size={16} strokeWidth={1.75} className="custom-bid-feature-icon" />
                           <span>{bid.hotelDetails}</span>
                         </div>
                       )}
                     </div>
 
-                    {/* Included services */}
                     <div className="custom-bid-included-wrap">
                       {bid.includedServices &&
                         bid.includedServices.slice(0, 4).map((inc, i) => (
                           <span key={i} className="custom-bid-included-pill">
-                            ✓ {inc}
+                            <Check size={12} strokeWidth={2} />
+                            <span>{inc}</span>
                           </span>
                         ))}
                     </div>
                   </div>
 
-                  {/* Actions */}
                   <div className="custom-bid-actions">
                     <button
                       type="button"
@@ -368,7 +422,7 @@ export const CustomTourBidsPage: React.FC = () => {
                       title="Agentliklə Çatda Danış"
                       onClick={() => handleOpenChat(bid.companyId)}
                     >
-                      <MessageCircle size={16} />
+                      <MessageCircle size={16} strokeWidth={1.75} />
                     </button>
 
                     {!isConfirmed && (
@@ -378,24 +432,13 @@ export const CustomTourBidsPage: React.FC = () => {
                         onClick={() => setCheckoutBid(bid)}
                       >
                         <span>{isAccepted ? 'Ödəniş Et' : 'Təklifi Seç'}</span>
-                        <ArrowRight size={16} />
+                        <ArrowRight size={16} strokeWidth={1.75} />
                       </button>
                     )}
 
                     {isConfirmed && isAccepted && (
-                      <div
-                        style={{
-                          flex: 1,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 6,
-                          color: '#059669',
-                          fontWeight: 700,
-                          fontSize: '0.85rem',
-                        }}
-                      >
-                        <CheckCircle2 size={16} />
+                      <div className="custom-bid-winner-tag">
+                        <CheckCircle2 size={16} strokeWidth={1.75} />
                         <span>Seçilmiş Qalib Təklif</span>
                       </div>
                     )}
@@ -407,66 +450,46 @@ export const CustomTourBidsPage: React.FC = () => {
         )}
       </div>
 
-      {/* Itinerary Modal */}
       {selectedItineraryBid && (
         <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-          }}
+          className="custom-modal-backdrop"
           onClick={() => setSelectedItineraryBid(null)}
         >
           <div
-            style={{
-              background: '#ffffff',
-              borderRadius: 16,
-              padding: 28,
-              width: 540,
-              maxWidth: '90vw',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-            onClick={e => e.stopPropagation()}
+            className="custom-modal-card custom-modal-itinerary"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, color: '#0f172a' }}>
+            <div className="custom-modal-header">
+              <h3 className="custom-modal-title">
                 {selectedItineraryBid.company?.name} — Fərdi Proqram
               </h3>
               <button
                 type="button"
                 onClick={() => setSelectedItineraryBid(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}
+                className="custom-modal-close-btn"
+                aria-label="Bağla"
               >
-                <X size={20} />
+                <X size={20} strokeWidth={1.75} />
               </button>
             </div>
 
-            <div style={{ background: '#f8fafc', padding: 16, borderRadius: 12, border: '1px solid #e2e8f0', marginBottom: 16 }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b', marginBottom: 6 }}>
-                GÜNBƏGÜN SƏYAHƏT PROQRAMI:
-              </div>
-              <div style={{ lineHeight: 1.6, color: '#1e293b', whiteSpace: 'pre-line', fontSize: '0.9rem' }}>
+            <div className="custom-itinerary-box">
+              <div className="custom-itinerary-label">GÜNBƏGÜN SƏYAHƏT PROQRAMI:</div>
+              <div className="custom-itinerary-text">
                 {selectedItineraryBid.itineraryProgram}
               </div>
             </div>
 
             {selectedItineraryBid.vendorNotes && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
-                  Agentlik Menecerinin Qeydləri:
-                </div>
-                <div style={{ fontSize: '0.88rem', color: '#475569' }}>
+              <div className="custom-vendor-notes-box">
+                <div className="custom-vendor-notes-label">Agentlik Menecerinin Qeydləri:</div>
+                <div className="custom-vendor-notes-text">
                   {selectedItineraryBid.vendorNotes}
                 </div>
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="custom-modal-footer-end">
               <button
                 type="button"
                 className="custom-btn-back"
@@ -479,123 +502,75 @@ export const CustomTourBidsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Checkout Booking Modal */}
       {checkoutBid && (
         <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 10000,
-          }}
+          className="custom-modal-backdrop custom-modal-backdrop-top"
           onClick={() => setCheckoutBid(null)}
         >
           <div
-            style={{
-              background: '#ffffff',
-              borderRadius: 18,
-              padding: 28,
-              width: 500,
-              maxWidth: '92vw',
-            }}
-            onClick={e => e.stopPropagation()}
+            className="custom-modal-card custom-modal-checkout"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div className="custom-modal-header">
               <div>
-                <h3 style={{ margin: 0, color: '#0f172a', fontSize: '1.2rem' }}>Təklifi Qəbul Et və Təsdiqlə</h3>
-                <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                  {checkoutBid.company?.name} • Ümumi Qiymət: {checkoutBid.offeredPrice} ₼
+                <h3 className="custom-modal-title">Təklifi Qəbul Et və Təsdiqlə</h3>
+                <span className="custom-modal-subtitle">
+                  {checkoutBid.company?.name} • Ümumi Qiymət: {formatPrice(checkoutBid.offeredPrice)}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setCheckoutBid(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}
+                className="custom-modal-close-btn"
+                aria-label="Bağla"
               >
-                <X size={20} />
+                <X size={20} strokeWidth={1.75} />
               </button>
             </div>
 
-            {/* Payment Type Selection */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 14,
-                  borderRadius: 12,
-                  border: `2px solid ${paymentType === 'DEPOSIT_30' ? '#2563eb' : '#e2e8f0'}`,
-                  background: paymentType === 'DEPOSIT_30' ? '#eff6ff' : '#ffffff',
-                  cursor: 'pointer',
-                }}
-              >
+            <div className="custom-checkout-modes">
+              <label className={`custom-checkout-mode-label ${paymentType === 'DEPOSIT_30' ? 'active' : ''}`}>
                 <input
                   type="radio"
                   name="paymentType"
                   checked={paymentType === 'DEPOSIT_30'}
                   onChange={() => setPaymentType('DEPOSIT_30')}
                 />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                    30% İlkin Depozit ({(checkoutBid.offeredPrice * 0.3).toFixed(1)} ₼)
+                <div className="custom-checkout-mode-body">
+                  <div className="custom-checkout-mode-title">
+                    30% İlkin Depozit ({formatPrice(Math.round(checkoutBid.offeredPrice * 0.3))})
                   </div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Qalan 70% ({(checkoutBid.offeredPrice * 0.7).toFixed(1)} ₼) səfərə 5 gün qalmışadək ödənilir
+                  <div className="custom-checkout-mode-desc">
+                    Qalan 70% ({formatPrice(Math.round(checkoutBid.offeredPrice * 0.7))}) səfərə 5 gün qalmışadək ödənilir
                   </div>
                 </div>
               </label>
 
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 14,
-                  borderRadius: 12,
-                  border: `2px solid ${paymentType === 'FULL' ? '#2563eb' : '#e2e8f0'}`,
-                  background: paymentType === 'FULL' ? '#eff6ff' : '#ffffff',
-                  cursor: 'pointer',
-                }}
-              >
+              <label className={`custom-checkout-mode-label ${paymentType === 'FULL' ? 'active' : ''}`}>
                 <input
                   type="radio"
                   name="paymentType"
                   checked={paymentType === 'FULL'}
                   onChange={() => setPaymentType('FULL')}
                 />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>100% Tam Nağdsız Ödəniş</div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Bütün məbləğ dərhal ödənilir ({checkoutBid.offeredPrice} ₼)
+                <div className="custom-checkout-mode-body">
+                  <div className="custom-checkout-mode-title">100% Tam Nağdsız Ödəniş</div>
+                  <div className="custom-checkout-mode-desc">
+                    Bütün məbləğ dərhal ödənilir ({formatPrice(checkoutBid.offeredPrice)})
                   </div>
                 </div>
               </label>
 
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 14,
-                  borderRadius: 12,
-                  border: `2px solid ${paymentType === 'INSTALLMENT' ? '#2563eb' : '#e2e8f0'}`,
-                  background: paymentType === 'INSTALLMENT' ? '#eff6ff' : '#ffffff',
-                  cursor: 'pointer',
-                }}
-              >
+              <label className={`custom-checkout-mode-label ${paymentType === 'INSTALLMENT' ? 'active' : ''}`}>
                 <input
                   type="radio"
                   name="paymentType"
                   checked={paymentType === 'INSTALLMENT'}
                   onChange={() => setPaymentType('INSTALLMENT')}
                 />
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, color: '#0f172a' }}>Birkart / Tamkart Taksitlə</div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                <div className="custom-checkout-mode-body">
+                  <div className="custom-checkout-mode-title">Birkart / Tamkart Taksitlə</div>
+                  <div className="custom-checkout-mode-desc">
                     12 ayadək faizsiz bərabər hissələrə böl
                   </div>
                 </div>
@@ -603,30 +578,21 @@ export const CustomTourBidsPage: React.FC = () => {
             </div>
 
             {paymentType === 'INSTALLMENT' && (
-              <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-                {[3, 6, 12].map(m => (
+              <div className="custom-checkout-months-row">
+                {[3, 6, 12].map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setInstallmentMonths(m)}
-                    style={{
-                      flex: 1,
-                      padding: 10,
-                      borderRadius: 8,
-                      border: `1px solid ${installmentMonths === m ? '#2563eb' : '#cbd5e1'}`,
-                      background: installmentMonths === m ? '#eff6ff' : '#fff',
-                      fontWeight: 700,
-                      color: installmentMonths === m ? '#2563eb' : '#475569',
-                      cursor: 'pointer',
-                    }}
+                    className={`custom-checkout-month-btn ${installmentMonths === m ? 'active' : ''}`}
                   >
-                    {m} Ay ({(checkoutBid.offeredPrice / m).toFixed(1)} ₼/ay)
+                    {m} Ay ({formatPrice(Math.round(checkoutBid.offeredPrice / m))}/ay)
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <div className="custom-modal-footer-end">
               <button
                 type="button"
                 className="custom-btn-back"
@@ -638,28 +604,17 @@ export const CustomTourBidsPage: React.FC = () => {
                 type="button"
                 disabled={paying}
                 onClick={handleAcceptAndPay}
-                style={{
-                  padding: '10px 24px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: '#16a34a',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
+                className="custom-checkout-pay-btn"
               >
                 {paying ? (
-                  <Loader2 size={16} className="animate-spin" />
+                  <Loader2 size={16} strokeWidth={1.75} className="animate-spin" />
                 ) : (
                   <>
-                    <CreditCard size={16} />
+                    <CreditCard size={16} strokeWidth={1.75} />
                     <span>
                       {paymentType === 'DEPOSIT_30'
-                        ? `${(checkoutBid.offeredPrice * 0.3).toFixed(1)} ₼ Ödə və Təsdiqlə`
-                        : `${checkoutBid.offeredPrice} ₼ Ödə və Təsdiqlə`}
+                        ? `${formatPrice(Math.round(checkoutBid.offeredPrice * 0.3))} Ödə və Təsdiqlə`
+                        : `${formatPrice(checkoutBid.offeredPrice)} Ödə və Təsdiqlə`}
                     </span>
                   </>
                 )}

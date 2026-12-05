@@ -27,38 +27,62 @@ export interface LoyaltyData {
 
 export const accountApi = {
   getProfile: async (): Promise<ApiResponse<User>> => {
-    return axiosClient.get('/users/profile');
+    const res = await axiosClient.get('/users/profile');
+    return res.data;
   },
 
   updateProfile: async (data: UpdateProfilePayload): Promise<ApiResponse<User>> => {
-    return axiosClient.put('/users/profile', data);
+    const res = await axiosClient.put('/users/profile', data);
+    return res.data;
   },
 
   changePassword: async (data: ChangePasswordPayload): Promise<ApiResponse<void>> => {
-    return axiosClient.put('/users/change-password', data);
+    const res = await axiosClient.put('/users/change-password', data);
+    return res.data;
   },
 
   getMyBookings: async (params?: { page?: number; limit?: number; status?: string }): Promise<ApiResponse<Booking[]>> => {
-    return axiosClient.get('/bookings/my-bookings', { params });
+    const res = await axiosClient.get('/bookings/my-bookings', { params });
+    return res.data;
   },
 
   cancelBooking: async (bookingId: string, reason?: string): Promise<ApiResponse<Booking>> => {
-    return axiosClient.post(`/bookings/${bookingId}/cancel`, { reason });
+    const res = await axiosClient.post(`/bookings/${bookingId}/cancel`, { reason });
+    return res.data;
   },
 
   getFavorites: async (): Promise<ApiResponse<Tour[]>> => {
-    return axiosClient.get('/users/favorites');
+    const res = await axiosClient.get('/users/favorites');
+    return res.data;
   },
 
   toggleFavorite: async (tourId: string): Promise<ApiResponse<{ isFavorite: boolean }>> => {
-    return axiosClient.post(`/users/favorites/${tourId}`);
+    const res = await axiosClient.post(`/users/favorites/${tourId}`);
+    return res.data;
   },
 
   getLoyaltyInfo: async (): Promise<ApiResponse<LoyaltyData>> => {
-    return axiosClient.get('/users/loyalty');
+    const res = await axiosClient.get('/users/loyalty');
+    return res.data;
   },
 
   syncFavorites: async (tourIds: string[]): Promise<ApiResponse<Tour[]>> => {
-    return axiosClient.post('/users/favorites/sync', { tourIds });
+    const res = await axiosClient.post('/users/favorites/sync', { tourIds });
+    return res.data;
+  },
+
+  setup2FA: async (): Promise<ApiResponse<{ secret: string; qrCodeUrl?: string; otpauthUrl?: string }>> => {
+    const res = await axiosClient.post('/auth/2fa/setup');
+    return res.data;
+  },
+
+  enable2FA: async (token: string): Promise<ApiResponse<{ enabled: boolean }>> => {
+    const res = await axiosClient.post('/auth/2fa/enable', { token });
+    return res.data;
+  },
+
+  disable2FA: async (token?: string): Promise<ApiResponse<{ enabled: boolean }>> => {
+    const res = await axiosClient.post('/auth/2fa/disable', token ? { token } : {});
+    return res.data;
   },
 };

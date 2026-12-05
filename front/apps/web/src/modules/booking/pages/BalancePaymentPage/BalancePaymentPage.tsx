@@ -62,7 +62,7 @@ export const BalancePaymentPage: React.FC = () => {
       setPaying(true);
       const providerKey = paymentMethod === 'KAPITAL_BANK' ? 'KAPITAL' : paymentMethod;
 
-      await bookingApi.payBalance({
+      const paymentRes = await bookingApi.payBalance({
         bookingId,
         provider: providerKey,
         token,
@@ -70,6 +70,24 @@ export const BalancePaymentPage: React.FC = () => {
         returnUrl: `${window.location.origin}/voucher/${bookingId}`,
         cancelUrl: `${window.location.origin}/pay/balance/${bookingId}?token=${token}`
       });
+
+      const redirectUrl = paymentRes?.paymentUrl || paymentRes?.redirectUrl || paymentRes?.checkoutUrl;
+      if (redirectUrl) {
+        window.location.href = redirectUrl;
+        return;
+      }
+
+      if (import.meta.env.DEV) {
+        try {
+          await bookingApi.simulateSuccess({
+            bookingId,
+            paymentType: 'BALANCE',
+            amount: balanceData.remainingAmount,
+          });
+        } catch {
+          // continue
+        }
+      }
 
       addToast({
         type: 'success',

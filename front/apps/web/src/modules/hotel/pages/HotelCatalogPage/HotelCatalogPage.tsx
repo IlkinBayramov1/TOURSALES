@@ -1,45 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import {
-  Search,
-  MapPin,
-  Star,
-  SlidersHorizontal,
-  ArrowRight,
-  Sparkles,
-  CreditCard,
-  Building,
-  RotateCcw,
-  Loader2
-} from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
-import { Hotel, RoomType } from '@toursales/types';
+import { Hotel } from '@toursales/types';
+import { HotelHeroBanner } from './components/HotelHeroBanner/HotelHeroBanner';
+import { HotelFilterSidebar } from './components/HotelFilterSidebar/HotelFilterSidebar';
+import { HotelResultsBar } from './components/HotelResultsBar/HotelResultsBar';
+import { HotelCard } from './components/HotelCard/HotelCard';
+import { HotelEmptyState } from './components/HotelEmptyState/HotelEmptyState';
 import './HotelCatalogPage.css';
 
-const AZERBAIJAN_CITIES = [
-  'Bütün Şəhərlər',
-  'Bakı',
-  'Qəbələ',
-  'Quba',
-  'Şəki',
-  'Şamaxı',
-  'Lənkəran',
-  'İsmayıllı',
-  'Qusar',
-  'Naftalan'
-];
-
-const HOTEL_CATEGORIES = [
-  { id: 'LUXURY', label: 'Lüks və Premium' },
-  { id: 'RESORT', label: 'Kurort və Dağ İstirahəti' },
-  { id: 'BOUTIQUE', label: 'Butik Otel' },
-  { id: 'SPA', label: 'Sağlamlıq və SPA' },
-  { id: 'BUSINESS', label: 'Biznes və Şəhər' },
-  { id: 'BUDGET', label: 'Büdcəli / Ailəvi' }
-];
-
 export const HotelCatalogPage: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
 
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,11 +19,30 @@ export const HotelCatalogPage: React.FC = () => {
 
   // Filter States
   const [keyword, setKeyword] = useState(searchParams.get('q') || '');
+  const [debouncedKeyword, setDebouncedKeyword] = useState(searchParams.get('q') || '');
   const [selectedCity, setSelectedCity] = useState(searchParams.get('city') || 'Bütün Şəhərlər');
   const [selectedStars, setSelectedStars] = useState<number[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [checkIn, setCheckIn] = useState(
+    searchParams.get('checkIn') || searchParams.get('date') || ''
+  );
+  const [checkOut, setCheckOut] = useState(searchParams.get('checkOut') || '');
+  const [guests, setGuests] = useState(
+    searchParams.get('guests') || searchParams.get('pax') || ''
+  );
+  const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
+  const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
   const [allowDepositOnly, setAllowDepositOnly] = useState(false);
   const [allowInstallmentsOnly, setAllowInstallmentsOnly] = useState(false);
+  const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || searchParams.get('sort') || 'popular');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedKeyword(keyword);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
 
   const fetchHotels = useCallback(async () => {
     setLoading(true);
@@ -61,175 +52,140 @@ export const HotelCatalogPage: React.FC = () => {
         limit: 20,
       };
 
-      if (keyword.trim()) queryParams.q = keyword.trim();
+      if (debouncedKeyword.trim()) queryParams.q = debouncedKeyword.trim();
       if (selectedCity && selectedCity !== 'Bütün Şəhərlər') queryParams.city = selectedCity;
-      if (selectedStars.length > 0) queryParams.starRating = selectedStars[0]; // primary filter
+      if (selectedStars.length > 0) queryParams.starRating = selectedStars.join(',');
       if (selectedCategory) queryParams.category = selectedCategory;
       if (allowDepositOnly) queryParams.allowDeposit = true;
       if (allowInstallmentsOnly) queryParams.allowInstallments = true;
+      if (checkIn) queryParams.checkIn = checkIn;
+      if (checkOut) queryParams.checkOut = checkOut;
+      if (guests) queryParams.adults = Number(guests);
+      if (minPrice) queryParams.minPrice = minPrice;
+      if (maxPrice) queryParams.maxPrice = maxPrice;
+      if (selectedAmenities.length > 0) queryParams.amenities = selectedAmenities.join(',');
+      if (sortBy) queryParams.sortBy = sortBy;
 
       const data = await hotelApi.searchHotels(queryParams);
-      setHotels(data?.hotels || []);
-    } catch (err: any) {
-      console.error('Failed to load hotels:', err);
+      const hotelList = Array.isArray(data) ? data : (data?.hotels || []);
+      setHotels(hotelList);
+    } catch {
       setError('Otellər yüklənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.');
     } finally {
       setLoading(false);
     }
-  }, [keyword, selectedCity, selectedStars, selectedCategory, allowDepositOnly, allowInstallmentsOnly]);
+  }, [
+    debouncedKeyword,
+    selectedCity,
+    selectedStars,
+    selectedCategory,
+    allowDepositOnly,
+    allowInstallmentsOnly,
+    checkIn,
+    checkOut,
+    guests,
+    minPrice,
+    maxPrice,
+    selectedAmenities,
+    sortBy,
+  ]);
 
   useEffect(() => {
     fetchHotels();
   }, [fetchHotels]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchHotels();
-  };
 
   const handleResetFilters = () => {
     setKeyword('');
     setSelectedCity('Bütün Şəhərlər');
     setSelectedStars([]);
     setSelectedCategory('');
+    setCheckIn('');
+    setCheckOut('');
+    setGuests('');
+    setMinPrice('');
+    setMaxPrice('');
+    setSelectedAmenities([]);
     setAllowDepositOnly(false);
     setAllowInstallmentsOnly(false);
+    setSortBy('popular');
   };
 
-  const toggleStar = (star: number) => {
-    if (selectedStars.includes(star)) {
-      setSelectedStars(selectedStars.filter((s) => s !== star));
-    } else {
-      setSelectedStars([...selectedStars, star]);
-    }
-  };
+  const activeFilterCount =
+    (keyword.trim() ? 1 : 0) +
+    (selectedCity && selectedCity !== 'Bütün Şəhərlər' ? 1 : 0) +
+    (selectedCategory ? 1 : 0) +
+    selectedStars.length +
+    (minPrice ? 1 : 0) +
+    (maxPrice ? 1 : 0) +
+    selectedAmenities.length +
+    (allowDepositOnly ? 1 : 0) +
+    (allowInstallmentsOnly ? 1 : 0) +
+    (checkIn ? 1 : 0) +
+    (checkOut ? 1 : 0) +
+    (guests ? 1 : 0);
 
   return (
     <div className="web-hotel-catalog-page">
-      {/* Hero Search Banner */}
-      <div className="web-hotel-hero-banner">
-        <h1 className="web-hotel-hero-title">Azərbaycanın Seçilmiş Otelləri və İstirahət Mərkəzləri</h1>
-        <p className="web-hotel-hero-subtitle">
-          Qəbələ dağlarından Xəzər sahillərinədək ən yaxşı otellər. 30% ilkin ödəniş, BirKart/Tamkart taksitləri və ani WhatsApp təsdiqi ilə bron edin.
-        </p>
-
-        <form className="web-hotel-quick-search" onSubmit={handleSearchSubmit}>
-          <div className="web-hotel-search-input-wrap">
-            <Search size={18} color="#64748b" />
-            <input
-              type="text"
-              placeholder="Otel adı, rayon və ya məkan..."
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-          </div>
-
-          <div className="web-hotel-search-input-wrap">
-            <MapPin size={18} color="#64748b" />
-            <select
-              value={selectedCity}
-              onChange={(e) => setSelectedCity(e.target.value)}
-            >
-              {AZERBAIJAN_CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="web-hotel-search-input-wrap">
-            <Building size={18} color="#64748b" />
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-            >
-              <option value="">Bütün Kateqoriyalar</option>
-              {HOTEL_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button type="submit" className="web-hotel-search-btn">
-            <Search size={18} />
-            <span>Axtar</span>
-          </button>
-        </form>
-      </div>
+      {/* Hero Banner & Search Console (Simple & Icon-free) */}
+      <HotelHeroBanner
+        filters={{
+          keyword,
+          city: selectedCity,
+          category: selectedCategory,
+          checkIn,
+          checkOut,
+          guests
+        }}
+        onFilterChange={(newFilters) => {
+          if (newFilters.keyword !== undefined) setKeyword(newFilters.keyword);
+          if (newFilters.city !== undefined) setSelectedCity(newFilters.city);
+          if (newFilters.category !== undefined) setSelectedCategory(newFilters.category);
+          if (newFilters.checkIn !== undefined) setCheckIn(newFilters.checkIn);
+          if (newFilters.checkOut !== undefined) setCheckOut(newFilters.checkOut);
+          if (newFilters.guests !== undefined) setGuests(newFilters.guests);
+        }}
+        onSearch={fetchHotels}
+        onReset={handleResetFilters}
+        selectedCity={selectedCity}
+        onCitySelect={(city) => {
+          setSelectedCity(city);
+        }}
+      />
 
       {/* Main Layout Grid */}
       <div className="web-hotel-layout-grid">
-        {/* Filter Sidebar */}
-        <aside className="web-hotel-filter-sidebar">
-          <div className="web-hotel-filter-header">
-            <span className="web-hotel-filter-title">Filtrlər</span>
-            <button
-              type="button"
-              className="web-hotel-filter-reset"
-              onClick={handleResetFilters}
-            >
-              <RotateCcw size={14} style={{ marginRight: 4 }} />
-              Sıfırla
-            </button>
-          </div>
-
-          {/* Star Rating Filter */}
-          <div className="web-hotel-filter-section">
-            <div className="web-hotel-filter-label">Ulduz Sayı</div>
-            <div className="web-hotel-checkbox-group">
-              {[5, 4, 3].map((star) => (
-                <label key={star} className="web-hotel-checkbox-item">
-                  <input
-                    type="checkbox"
-                    checked={selectedStars.includes(star)}
-                    onChange={() => toggleStar(star)}
-                  />
-                  <span>{star} Ulduzlu</span>
-                  <div style={{ display: 'flex', marginLeft: 'auto', gap: 2 }}>
-                    {Array.from({ length: star }).map((_, i) => (
-                      <Star key={i} size={13} fill="#facc15" color="#facc15" />
-                    ))}
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Payment & Offer Filters */}
-          <div className="web-hotel-filter-section">
-            <div className="web-hotel-filter-label">Ödəniş Üstünlükləri</div>
-            <div className="web-hotel-checkbox-group">
-              <label className="web-hotel-checkbox-item">
-                <input
-                  type="checkbox"
-                  checked={allowDepositOnly}
-                  onChange={(e) => setAllowDepositOnly(e.target.checked)}
-                />
-                <span>30% İlkin Ödənişlə</span>
-              </label>
-
-              <label className="web-hotel-checkbox-item">
-                <input
-                  type="checkbox"
-                  checked={allowInstallmentsOnly}
-                  onChange={(e) => setAllowInstallmentsOnly(e.target.checked)}
-                />
-                <span>Birkart / Tamkart Taksit</span>
-              </label>
-            </div>
-          </div>
-        </aside>
+        {/* Filter Sidebar (Simple & Minimalist) */}
+        <HotelFilterSidebar
+          filters={{
+            selectedStars,
+            minPrice,
+            maxPrice,
+            selectedAmenities,
+            allowDepositOnly,
+            allowInstallmentsOnly,
+          }}
+          onChange={(newFilters) => {
+            if (newFilters.selectedStars !== undefined) setSelectedStars(newFilters.selectedStars);
+            if (newFilters.minPrice !== undefined) setMinPrice(newFilters.minPrice);
+            if (newFilters.maxPrice !== undefined) setMaxPrice(newFilters.maxPrice);
+            if (newFilters.selectedAmenities !== undefined) setSelectedAmenities(newFilters.selectedAmenities);
+            if (newFilters.allowDepositOnly !== undefined) setAllowDepositOnly(newFilters.allowDepositOnly);
+            if (newFilters.allowInstallmentsOnly !== undefined) setAllowInstallmentsOnly(newFilters.allowInstallmentsOnly);
+          }}
+          onReset={handleResetFilters}
+          totalResults={hotels.length}
+        />
 
         {/* Results Area */}
         <section className="web-hotel-results-area">
-          <div className="web-hotel-results-bar">
-            <div className="web-hotel-count-text">
-              <span>{hotels.length}</span> otel təklifi tapıldı
-            </div>
-          </div>
+          {/* Results Bar & Sorting */}
+          <HotelResultsBar
+            totalResults={hotels.length}
+            sortBy={sortBy}
+            onSortChange={(newSort) => setSortBy(newSort)}
+            activeFilterCount={activeFilterCount}
+            onResetFilters={handleResetFilters}
+          />
 
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '80px 0' }}>
@@ -238,97 +194,16 @@ export const HotelCatalogPage: React.FC = () => {
           ) : error ? (
             <div className="web-catalog-error-state">{error}</div>
           ) : hotels.length === 0 ? (
-            <div className="web-hotel-empty-state">
-              <Building size={48} color="#94a3b8" style={{ marginBottom: 16 }} />
-              <h3 className="web-hotel-empty-title">Axtarışa uyğun otel tapılmadı</h3>
-              <p className="web-hotel-empty-desc">
-                Zəhmət olmasa axtarış parametrlərini və ya seçilmiş filtrləri dəyişərək yenidən yoxlayın.
-              </p>
-              <button
-                type="button"
-                className="web-hotel-search-btn"
-                style={{ margin: '0 auto' }}
-                onClick={handleResetFilters}
-              >
-                Bütün Otelləri Göstər
-              </button>
-            </div>
+            <HotelEmptyState
+              onReset={handleResetFilters}
+              searchQuery={keyword}
+              selectedCity={selectedCity}
+            />
           ) : (
             <div className="web-hotel-cards-grid">
-              {hotels.map((hotel) => {
-                const mainImage =
-                  hotel.images && hotel.images.length > 0
-                    ? hotel.images[0]
-                    : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
-
-                // Find lowest room base price
-                const minPrice =
-                  hotel.roomTypes && hotel.roomTypes.length > 0
-                    ? Math.min(...hotel.roomTypes.map((r: RoomType) => r.basePrice))
-                    : (hotel.minPrice || 120);
-
-                return (
-                  <div key={hotel.id} className="web-hotel-card">
-                    <div className="web-hotel-card-media">
-                      <img
-                        src={mainImage}
-                        alt={hotel.name}
-                        className="web-hotel-card-img"
-                        loading="lazy"
-                      />
-                      <div className="web-hotel-card-badge-top">
-                        <span className="web-hotel-badge-stars">
-                          <Star size={13} fill="#facc15" color="#facc15" />
-                          {hotel.starRating} Ulduz
-                        </span>
-                        <span className="web-hotel-badge-category">
-                          {hotel.category}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="web-hotel-card-body">
-                      <div className="web-hotel-card-location">
-                        <MapPin size={14} color="#2563eb" />
-                        <span>{hotel.city}, {hotel.region || 'Azərbaycan'}</span>
-                      </div>
-
-                      <h2 className="web-hotel-card-name">{hotel.name}</h2>
-
-                      <div className="web-hotel-card-amenities">
-                        {hotel.amenities && hotel.amenities.slice(0, 4).map((amenity, idx) => (
-                          <span key={idx} className="web-hotel-amenity-tag">
-                            {amenity}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div className="web-hotel-card-footer">
-                        <div className="web-hotel-price-block">
-                          <span className="web-hotel-price-label">Gecəlik qiymət</span>
-                          <div className="web-hotel-price-val">
-                            {minPrice} ₼ <span>/ gecə</span>
-                          </div>
-                          {hotel.allowInstallments && (
-                            <div className="web-hotel-installments-note">
-                              <CreditCard size={12} style={{ display: 'inline', marginRight: 4 }} />
-                              Birkart ilə {(minPrice / 12).toFixed(1)} ₼/ay
-                            </div>
-                          )}
-                        </div>
-
-                        <Link
-                          to={`/hotels/${hotel.id}`}
-                          className="web-hotel-view-btn"
-                        >
-                          <span>Otaqları Seç</span>
-                          <ArrowRight size={16} />
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {hotels.map((hotel) => (
+                <HotelCard key={hotel.id} hotel={hotel} />
+              ))}
             </div>
           )}
         </section>

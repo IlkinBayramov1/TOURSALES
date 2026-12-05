@@ -26,15 +26,18 @@ class CompaniesController {
   });
 
   getActiveSessions = asyncHandler(async (req, res) => {
-    const currentIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
-    const currentUserAgent = req.headers['user-agent'] || '';
-    const result = await companiesService.getActiveSessions(req.user.id, currentIp, currentUserAgent);
+    const result = await companiesService.getActiveSessions(req.user.id, req.token || null);
     return res.json({ status: 'success', msg: 'Aktiv sessiyalar gətirildi', data: result });
   });
 
   revokeOtherSessions = asyncHandler(async (req, res) => {
     const currentSessionId = req.body?.currentSessionId || null;
-    const result = await companiesService.revokeOtherSessions(req.user.id, currentSessionId, req.user);
+    const result = await companiesService.revokeOtherSessions(
+      req.user.id,
+      currentSessionId,
+      req.user,
+      req.token || null
+    );
     return res.json({ status: 'success', msg: result.message, data: result });
   });
 

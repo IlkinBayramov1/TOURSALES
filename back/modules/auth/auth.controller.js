@@ -2,10 +2,15 @@ import { asyncHandler } from '../../core/utils.js';
 import { authService } from './auth.service.js';
 import ApiError from '../../core/api.error.js';
 
+const getRequestContext = (req) => ({
+  ipAddress: req.ip || req.socket?.remoteAddress || 'Unknown',
+  userAgent: req.headers['user-agent'] || 'Unknown Device',
+});
+
 class AuthController {
   register = asyncHandler(async (req, res) => {
-    const device = req.headers['user-agent'] || 'Unknown Device';
-    const result = await authService.register(req.body, device);
+    const { ipAddress, userAgent } = getRequestContext(req);
+    const result = await authService.register(req.body, userAgent, ipAddress, userAgent);
     return res.status(201).json({
       status: 'success',
       msg: 'Qeydiyyat uğurla tamamlandı.',
@@ -15,8 +20,8 @@ class AuthController {
 
   login = asyncHandler(async (req, res) => {
     const { email, password } = req.body;
-    const device = req.headers['user-agent'] || 'Unknown Device';
-    const result = await authService.login(email, password, device);
+    const { ipAddress, userAgent } = getRequestContext(req);
+    const result = await authService.login(email, password, userAgent, ipAddress, userAgent);
     return res.json({
       status: 'success',
       msg: result.twoFactorRequired ? '2FA doğrulaması tələb olunur.' : 'Giriş uğurla tamamlandı.',
@@ -25,12 +30,13 @@ class AuthController {
   });
 
   verify2FA = asyncHandler(async (req, res) => {
-    const { tempToken, code } = req.body;
-    const device = req.headers['user-agent'] || 'Unknown Device';
+    const tempToken = req.body.tempToken || req.body.token || req.body.userId;
+    const { code } = req.body;
+    const { ipAddress, userAgent } = getRequestContext(req);
     if (!tempToken || !code) {
       throw ApiError.badRequest('Müvəqqəti token və 2FA kodu daxil edilməlidir.');
     }
-    const result = await authService.verify2FAAndLogin(tempToken, code, device);
+    const result = await authService.verify2FAAndLogin(tempToken, code, userAgent, ipAddress, userAgent);
     return res.json({
       status: 'success',
       msg: '2FA doğrulaması uğurla keçdi. Giriş tamamlandı.',
@@ -99,18 +105,18 @@ class AuthController {
   });
 
   getMe = asyncHandler(async (req, res) => {
+    const { password: _password, twoFactorSecret: _twoFactorSecret, ...safeUser } = req.user || {};
     return res.json({
       status: 'success',
       msg: 'İstifadəçi profili gətirildi.',
-      data: { user: req.user }
+      data: { user: safeUser }
     });
   });
 
   refreshToken = asyncHandler(async (req, res) => {
     const { refreshToken } = req.body;
     if (!refreshToken) throw ApiError.badRequest('Refresh token tələb olunur.');
-    const ipAddress = req.ip || req.connection?.remoteAddress || 'Unknown';
-    const userAgent = req.headers['user-agent'] || 'Unknown';
+    const { ipAddress, userAgent } = getRequestContext(req);
     const result = await authService.refreshTokens(refreshToken, ipAddress, userAgent);
     return res.json({
       status: 'success',
@@ -120,7 +126,7 @@ class AuthController {
   });
 
   logout = asyncHandler(async (req, res) => {
-    await authService.logoutCurrentSession(req.user.id, req.token);
+    await authService.logoutCurrentSession(req.user.id, req.token, req.body?.refreshToken || null);
     return res.json({
       status: 'success',
       msg: 'Uğurla çıxış edildi.'

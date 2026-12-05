@@ -13,11 +13,13 @@ import { EditKeyModal } from '../../components/EditKeyModal/EditKeyModal';
 import { RegenerateKeyModal } from '../../components/RegenerateKeyModal/RegenerateKeyModal';
 import { EditWebhookModal } from '../../components/EditWebhookModal/EditWebhookModal';
 import { ApiTestConsoleModal } from '../../components/ApiTestConsoleModal/ApiTestConsoleModal';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './ApiKeysPage.css';
 
 type ApiTab = 'KEYS' | 'WEBHOOKS' | 'DOCS';
 
 export const ApiKeysPage: React.FC = () => {
+  const toast = useVendorToast();
   const [activeTab, setActiveTab] = useState<ApiTab>('KEYS');
   const [loading, setLoading] = useState(true);
 
@@ -93,8 +95,9 @@ export const ApiKeysPage: React.FC = () => {
     try {
       await apiKeysApi.revokeKey(id);
       await loadData();
+      toast.success('API açarı ləğv edildi.');
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Açar ləğv edilərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Açar ləğv edilərkən xəta baş verdi');
     }
   };
 
@@ -102,8 +105,9 @@ export const ApiKeysPage: React.FC = () => {
     try {
       await apiKeysApi.deleteKey(id);
       await loadData();
+      toast.success('API açarı silindi.');
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Açar silinərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Açar silinərkən xəta baş verdi');
     }
   };
 
@@ -117,8 +121,9 @@ export const ApiKeysPage: React.FC = () => {
     try {
       await apiKeysApi.deleteWebhook(id);
       await loadData();
+      toast.success('Webhook silindi.');
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Webhook silinərkən xəta baş verdi');
+      toast.error(err?.response?.data?.msg || err?.message || 'Webhook silinərkən xəta baş verdi');
     }
   };
 

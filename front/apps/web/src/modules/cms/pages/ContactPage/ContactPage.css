@@ -1,0 +1,329 @@
+/* ==========================================================================
+   2026 SAAS MARKETPLACE - CONTACT US PAGE STYLES
+   ========================================================================== */
+
+.web-contact-page {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 40px 24px 100px;
+  color: #0f172a;
+}
+
+/* Header */
+.web-contact-header {
+  text-align: center;
+  margin-bottom: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.web-contact-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #2563eb;
+  padding: 6px 14px;
+  border-radius: 100px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-bottom: 16px;
+}
+
+.web-contact-header h1 {
+  font-size: 2.8rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 14px;
+  color: #0f172a;
+}
+
+.web-contact-header p {
+  font-size: 1.1rem;
+  color: #64748b;
+  max-width: 640px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+/* Layout Grid */
+.web-contact-layout-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 40px;
+  align-items: flex-start;
+}
+
+/* Left Column: Contact Cards Stack */
+.web-contact-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.web-contact-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.web-contact-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 22px 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+  transition: all 0.2s ease;
+}
+
+.web-contact-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.05);
+}
+
+.web-contact-icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.web-contact-icon-box.blue {
+  background: var(--primary-50, #eff6ff);
+  color: var(--brand-primary, #1d4ed8);
+}
+
+.web-contact-icon-box.green {
+  background: var(--primary-50, #eff6ff);
+  color: var(--navy-900, #0f172a);
+}
+
+.web-contact-icon-box.purple {
+  background: var(--bg-surface-subtle, #f1f5f9);
+  color: var(--navy-900, #0f172a);
+}
+
+.web-contact-icon-box.amber {
+  background: var(--primary-50, #eff6ff);
+  color: var(--brand-primary, #1d4ed8);
+}
+
+.web-contact-card-content h4 {
+  font-size: 1.05rem;
+  font-weight: 800;
+  margin: 0 0 4px;
+  color: #0f172a;
+}
+
+.web-contact-card-content p {
+  font-size: 0.85rem;
+  color: #64748b;
+  margin: 0 0 8px;
+}
+
+.web-contact-link {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #2563eb;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.2s ease;
+}
+
+.web-contact-link:hover {
+  text-decoration: underline;
+}
+
+.web-contact-link.wa {
+  color: #16a34a;
+}
+
+.web-contact-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+/* Ticket Banner */
+.web-contact-ticket-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.web-contact-ticket-banner strong {
+  display: block;
+  font-size: 0.95rem;
+  color: #1e3a8a;
+  margin-bottom: 4px;
+}
+
+.web-contact-ticket-banner p {
+  font-size: 0.85rem;
+  color: #3b82f6;
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.web-ticket-banner-link {
+  color: #1d4ed8;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.web-ticket-banner-link:hover {
+  text-decoration: underline;
+}
+
+/* Right Column: Form Card */
+.web-contact-form-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 36px 32px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+}
+
+.web-contact-form-card h3 {
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+  color: #0f172a;
+}
+
+.web-contact-form-card p {
+  font-size: 0.95rem;
+  color: #64748b;
+  margin: 0 0 24px;
+}
+
+.web-contact-success-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+  padding: 14px 18px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 20px;
+}
+
+.web-contact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.web-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.web-form-group label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.web-form-group input,
+.web-form-group select,
+.web-form-group textarea {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 0.95rem;
+  color: #0f172a;
+  outline: none;
+  font-family: inherit;
+  transition: all 0.2s ease;
+}
+
+.web-form-group input:focus,
+.web-form-group select:focus,
+.web-form-group textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.web-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.web-contact-submit-btn {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  border: none;
+  padding: 14px 28px;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 4px 15px rgba(37, 99, 235, 0.35);
+  transition: all 0.2s ease;
+  margin-top: 6px;
+}
+
+.web-contact-submit-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+}
+
+.web-contact-submit-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@media (max-width: 900px) {
+  .web-contact-layout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .web-contact-header h1 {
+    font-size: 2.1rem;
+  }
+
+  .web-form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .web-contact-form-card {
+    padding: 24px 20px;
+  }
+}

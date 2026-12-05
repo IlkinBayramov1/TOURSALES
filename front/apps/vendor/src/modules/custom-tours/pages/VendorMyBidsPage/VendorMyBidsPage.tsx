@@ -116,7 +116,7 @@ export const VendorMyBidsPage: React.FC = () => {
   const filteredBids = useMemo(() => {
     return bids.filter((bid) => {
       // 1. Tab filter
-      const isAccepted = bid.status === 'ACCEPTED' || bid.request?.status === 'PAID_CONFIRMED' || bid.request?.status === 'ACCEPTED';
+      const isAccepted = bid.status === 'ACCEPTED';
       if (activeTab === 'ACCEPTED' && !isAccepted) return false;
       if (activeTab === 'PENDING' && bid.status !== 'PENDING') return false;
       if (activeTab === 'REJECTED' && bid.status !== 'REJECTED') return false;
@@ -140,9 +140,7 @@ export const VendorMyBidsPage: React.FC = () => {
   }, [bids, activeTab, searchQuery]);
 
   // Statistics
-  const acceptedBids = bids.filter(
-    (b) => b.status === 'ACCEPTED' || b.request?.status === 'PAID_CONFIRMED' || b.request?.status === 'ACCEPTED'
-  );
+  const acceptedBids = bids.filter((b) => b.status === 'ACCEPTED');
   const pendingBidsCount = bids.filter((b) => b.status === 'PENDING').length;
   const rejectedBidsCount = bids.filter((b) => b.status === 'REJECTED').length;
   const totalWonRevenue = acceptedBids.reduce((sum, b) => sum + (Number(b.offeredPrice) || 0), 0);
@@ -366,7 +364,7 @@ export const VendorMyBidsPage: React.FC = () => {
         <div className="vendor-bids-list">
           {filteredBids.map((bid) => {
             const req = bid.request;
-            const isAccepted = bid.status === 'ACCEPTED' || req?.status === 'PAID_CONFIRMED' || req?.status === 'ACCEPTED';
+            const isAccepted = bid.status === 'ACCEPTED';
             const isRejected = bid.status === 'REJECTED';
             const isPending = bid.status === 'PENDING';
             const booking = req?.booking;

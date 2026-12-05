@@ -116,60 +116,58 @@
 .vendor-kpi-card {
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 20px;
-  padding: 22px;
+  border-radius: 12px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: border-color 0.15s ease;
 }
 
 .vendor-kpi-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.08);
+  border-color: #cbd5e1;
 }
 
 .vendor-kpi-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .vendor-kpi-label {
-  font-size: 13px;
+  font-size: 11px;
   color: #64748b;
-  font-weight: 700;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .vendor-kpi-iconbox {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .box-blue {
   background-color: #eff6ff;
-  color: #3b82f6;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 
-.box-green {
-  background-color: #ecfdf5;
-  color: #10b981;
-}
-
-.box-purple {
-  background-color: #ede9fe;
-  color: #635bff;
-}
-
+.box-green,
+.box-purple,
 .box-orange {
-  background-color: #fff7ed;
-  color: #f97316;
+  background-color: #f8fafc;
+  border-color: #e2e8f0;
+  color: #475569;
 }
 
 .vendor-kpi-value {
@@ -485,33 +483,30 @@
 }
 
 .quick-action-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.qa-purple {
-  background: #f5f3ff;
-  color: #7c3aed;
-}
-
 .qa-blue {
   background: #eff6ff;
-  color: #2563eb;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 
-.qa-green {
-  background: #f0fdf4;
-  color: #16a34a;
-}
-
+.qa-purple,
+.qa-green,
 .qa-orange {
-  background: #fff7ed;
-  color: #ea580c;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #475569;
 }
 
 .quick-action-text {
@@ -558,7 +553,7 @@
 }
 
 .vendor-empty-action-btn {
-  background: #635bff;
+  background: #1d4ed8;
   color: #ffffff;
   border: none;
   padding: 8px 16px;
@@ -570,7 +565,7 @@
 }
 
 .vendor-empty-action-btn:hover {
-  background: #4f46e5;
+  background: #1e40af;
 }
 
 @media (max-width: 1200px) {
@@ -663,7 +658,7 @@
 
 .vendor-alert-card.alert-success {
   background: #f8fafc;
-  border-left-color: #635bff;
+  border-left-color: #1d4ed8;
   border: 1px solid #e2e8f0;
   border-left-width: 5px;
 }

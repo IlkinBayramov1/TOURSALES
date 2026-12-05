@@ -2,15 +2,21 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
+import { ledgerService } from './ledger.service.js';
+
+const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
 
 class FinanceService {
   async getBalances(companyId) {
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      select: { availableBalance: true, pendingBalance: true }
+      select: { availableBalance: true, pendingBalance: true, deletedAt: true }
     });
-    if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
-    return company;
+    if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
+    return {
+      availableBalance: Number(company.availableBalance || 0),
+      pendingBalance: Number(company.pendingBalance || 0)
+    };
   }
 
   async getTransactions(filters = {}, companyId = null) {
@@ -42,39 +48,100 @@ class FinanceService {
     });
   }
 
-  // Vendor payout sorğusu açır (Təkmil IBAN & Hədd yoxlanışı ilə)
+  // SuperAdmin Platforma Maliyyə Statistikası (GET /finance/stats)
+  async getPlatformStats() {
+    const [salesAgg, refundRows, completedPayoutsAgg, pendingPayoutsAgg, ledgerStatus] = await Promise.all([
+      prisma.transaction.aggregate({
+        where: { type: { in: SALES_TYPES }, status: 'Completed' },
+        _sum: { amount: true, commission: true, netAmount: true }
+      }),
+      prisma.transaction.findMany({
+        where: { type: 'REFUND', status: 'Completed' },
+        select: { amount: true }
+      }),
+      prisma.payout.aggregate({
+        where: { status: { in: ['Completed', 'COMPLETED'] } },
+        _sum: { amount: true },
+        _count: { id: true }
+      }),
+      prisma.payout.aggregate({
+        where: { status: { in: ['Pending', 'PENDING'] } },
+        _sum: { amount: true },
+        _count: { id: true }
+      }),
+      ledgerService.checkLedgerBalance()
+    ]);
+
+    const grossSales = Number(salesAgg._sum.amount || 0);
+    const totalRefunds = refundRows.reduce((sum, r) => sum + Math.abs(Number(r.amount || 0)), 0);
+    const totalTurnover = Math.max(0, Number((grossSales - totalRefunds).toFixed(2)));
+    const totalCommissions = Number(Number(salesAgg._sum.commission || 0).toFixed(2));
+    const totalPayouts = Number(Number(completedPayoutsAgg._sum.amount || 0).toFixed(2));
+    const pendingPayoutsCount = pendingPayoutsAgg._count.id || 0;
+    const pendingPayoutsAmount = Number(Number(pendingPayoutsAgg._sum.amount || 0).toFixed(2));
+
+    return {
+      totalTurnover,
+      grossSales: Number(grossSales.toFixed(2)),
+      totalRefunds: Number(totalRefunds.toFixed(2)),
+      totalCommissions,
+      totalCommission: totalCommissions,
+      totalPayouts,
+      settledPayoutsCount: completedPayoutsAgg._count.id || 0,
+      settledPayoutsAmount: totalPayouts,
+      pendingPayoutsCount,
+      pendingPayoutsAmount,
+      isLedgerBalanced: ledgerStatus.isBalanced,
+      totalLedgerDebit: ledgerStatus.totalDebit,
+      totalLedgerCredit: ledgerStatus.totalCredit,
+      currency: 'AZN'
+    };
+  }
+
+  // Vendor payout sorğusu açır (Atomik balans yoxlaması və çıxılması $transaction daxilində)
   async requestPayout(companyId, amount, bankAccount) {
-    const requestedAmount = parseFloat(amount);
-    if (isNaN(requestedAmount) || requestedAmount <= 0) {
+    const requestedAmount = Number(parseFloat(amount).toFixed(2));
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
       throw ApiError.badRequest('Məbləğ 0-dan böyük rəqəm olmalıdır.');
     }
     if (requestedAmount < 20) {
       throw ApiError.badRequest('Minimum pul çıxarışı məbləği 20 AZN təşkil edir.');
     }
 
-    const cleanIban = (bankAccount || '').replace(/\s+/g, '').toUpperCase();
+    const cleanIban = String(bankAccount || '').replace(/\s+/g, '').toUpperCase();
     if (!cleanIban || cleanIban.length < 15 || !cleanIban.startsWith('AZ')) {
       throw ApiError.badRequest('Düzgün Azərbaycan bank IBAN hesabı daxil edin (məs: AZ... 28 simvol).');
     }
 
-    const company = await prisma.company.findUnique({ where: { id: companyId } });
-    if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
-
-    const availableBal = Number(company.availableBalance || 0);
-    if (availableBal < requestedAmount) {
-      throw ApiError.badRequest(`Balansda kifayət qədər vəsait yoxdur. Mövcud balans: ${availableBal.toFixed(2)} AZN, Tələb olunan: ${requestedAmount.toFixed(2)} AZN`);
-    }
-
     const payoutId = await generateUniqueId('P', 'payout');
+    const txId = await generateUniqueId('TX', 'transaction');
 
-    // Atomik olaraq balansı azaldırıq və payout yaradırıq
+    // Atomik olaraq balans şərtli yoxlanılır və azaldılır (double-spend race condition qoruması)
     return prisma.$transaction(async (tx) => {
-      await tx.company.update({
-        where: { id: companyId },
+      const updated = await tx.company.updateMany({
+        where: {
+          id: companyId,
+          deletedAt: null,
+          availableBalance: { gte: requestedAmount }
+        },
         data: {
           availableBalance: { decrement: requestedAmount }
         }
       });
+
+      if (updated.count === 0) {
+        const company = await tx.company.findUnique({
+          where: { id: companyId },
+          select: { availableBalance: true, deletedAt: true }
+        });
+        if (!company || company.deletedAt) {
+          throw ApiError.notFound('Şirkət tapılmadı.');
+        }
+        const availableBal = Number(company.availableBalance || 0);
+        throw ApiError.badRequest(
+          `Balansda kifayət qədər vəsait yoxdur. Mövcud balans: ${availableBal.toFixed(2)} AZN, Tələb olunan: ${requestedAmount.toFixed(2)} AZN`
+        );
+      }
 
       const payout = await tx.payout.create({
         data: {
@@ -86,7 +153,6 @@ class FinanceService {
         }
       });
 
-      const txId = await generateUniqueId('TX', 'transaction');
       await tx.transaction.create({
         data: {
           id: txId,
@@ -103,33 +169,40 @@ class FinanceService {
     });
   }
 
-  // Vendor tərəfindən 'Pending' statuslu çıxarış sorğusunun ləğv edilməsi
+  // Vendor tərəfindən 'Pending' statuslu çıxarış sorğusunun ləğv edilməsi (Atomik double-refund qoruması)
   async cancelPayout(companyId, payoutId) {
-    const payout = await prisma.payout.findUnique({ where: { id: payoutId } });
-    if (!payout || payout.companyId !== companyId) {
-      throw ApiError.notFound('Çıxarış sorğusu tapılmadı.');
-    }
-
-    if (payout.status.toLowerCase() !== 'pending') {
-      throw ApiError.badRequest(`Yalnız gözləmədə olan (Pending) sorğular ləğv edilə bilər. Cari status: ${payout.status}`);
-    }
-
     return prisma.$transaction(async (tx) => {
-      // 1. Payout statusunu 'Cancelled' edirik
-      const updatedPayout = await tx.payout.update({
-        where: { id: payoutId },
+      const payout = await tx.payout.findUnique({ where: { id: payoutId } });
+      if (!payout || payout.companyId !== companyId) {
+        throw ApiError.notFound('Çıxarış sorğusu tapılmadı.');
+      }
+
+      const transition = await tx.payout.updateMany({
+        where: {
+          id: payoutId,
+          companyId,
+          status: { in: ['Pending', 'PENDING', 'pending'] }
+        },
         data: { status: 'Cancelled' }
       });
 
-      // 2. Məbləği şirkətin mövcud balansına dərhal qaytarırıq
+      if (transition.count === 0) {
+        throw ApiError.badRequest(
+          `Yalnız gözləmədə olan (Pending) sorğular ləğv edilə bilər. Cari status: ${payout.status}`
+        );
+      }
+
+      const refundAmount = Number(payout.amount || 0);
+
+      // Məbləği şirkətin mövcud balansına atomik qaytarırıq
       await tx.company.update({
         where: { id: companyId },
         data: {
-          availableBalance: { increment: payout.amount }
+          availableBalance: { increment: refundAmount }
         }
       });
 
-      // 3. Əlaqəli Transaction statusunu 'Cancelled' edirik
+      // Əlaqəli Transaction statusunu 'Cancelled' edirik
       const relatedTx = await tx.transaction.findFirst({
         where: {
           companyId,
@@ -146,70 +219,114 @@ class FinanceService {
       }
 
       return {
-        id: updatedPayout.id,
+        id: payoutId,
         status: 'CANCELLED',
-        refundedAmount: Number(payout.amount),
+        refundedAmount: refundAmount,
         message: 'Çıxarış sorğusu uğurla ləğv edildi və vəsait mövcud balansa qaytarıldı.'
       };
     });
   }
 
-  // SuperAdmin payout sorğusunu təsdiqləyir və ya rədd edir
-  async processPayout(payoutId, status) {
-    if (status !== 'Completed' && status !== 'Failed') {
+  // SuperAdmin payout sorğusunu təsdiqləyir və ya rədd edir (Atomik status guard)
+  async processPayout(payoutId, status, reason = null) {
+    const normalizedInput = String(status || '').trim();
+    const mappedStatus =
+      normalizedInput.toLowerCase() === 'completed' || normalizedInput.toLowerCase() === 'approved'
+        ? 'Completed'
+        : normalizedInput.toLowerCase() === 'failed' || normalizedInput.toLowerCase() === 'rejected'
+        ? 'Failed'
+        : null;
+
+    if (!mappedStatus) {
       throw ApiError.badRequest("Status yalnız 'Completed' və ya 'Failed' ola bilər.");
     }
 
-    const payout = await prisma.payout.findUnique({ where: { id: payoutId } });
-    if (!payout) throw ApiError.notFound('Çıxarış sorğusu tapılmadı.');
-    if (payout.status !== 'Pending') {
-      throw ApiError.badRequest('Bu sorğu artıq emal edilib.');
-    }
-
     return prisma.$transaction(async (tx) => {
-      // Payout statusunu yeniləyirik
-      const updatedPayout = await tx.payout.update({
-        where: { id: payoutId },
-        data: { status }
+      const payout = await tx.payout.findUnique({ where: { id: payoutId } });
+      if (!payout) {
+        throw ApiError.notFound('Çıxarış sorğusu tapılmadı.');
+      }
+
+      const transition = await tx.payout.updateMany({
+        where: {
+          id: payoutId,
+          status: { in: ['Pending', 'PENDING', 'pending'] }
+        },
+        data: { status: mappedStatus }
       });
 
-      // Payout-a bağlı olan transaction-ı tapırıq və yeniləyirik
+      if (transition.count === 0) {
+        throw ApiError.badRequest('Bu sorğu artıq emal edilib.');
+      }
+
+      // Payout-a bağlı olan transaction-ı yeniləyirik
       const transaction = await tx.transaction.findFirst({
         where: { description: { contains: payoutId }, type: 'PAYOUT' }
       });
 
       if (transaction) {
+        const updatedDesc =
+          mappedStatus === 'Failed' && reason
+            ? `${transaction.description || ''} | Rədd səbəbi: ${String(reason).trim()}`.trim()
+            : transaction.description;
         await tx.transaction.update({
           where: { id: transaction.id },
-          data: { status }
-        });
-      }
-
-      // Əgər payout uğursuz oldusa (Failed), pulu şirkətin mövcud balansına qaytarırıq (refund)
-      if (status === 'Failed') {
-        await tx.company.update({
-          where: { id: payout.companyId },
           data: {
-            availableBalance: { increment: payout.amount }
+            status: mappedStatus,
+            description: updatedDesc
           }
         });
       }
 
-      return updatedPayout;
+      // Əgər payout rədd edildisə/uğursuz oldusa (Failed), pulu şirkətin mövcud balansına qaytarırıq
+      if (mappedStatus === 'Failed') {
+        await tx.company.update({
+          where: { id: payout.companyId },
+          data: {
+            availableBalance: { increment: Number(payout.amount || 0) }
+          }
+        });
+      }
+
+      const updatedPayout = await tx.payout.findUnique({
+        where: { id: payoutId },
+        include: { company: { select: { name: true } } }
+      });
+
+      return {
+        ...updatedPayout,
+        amount: Number(updatedPayout.amount || 0),
+        companyName: updatedPayout.company?.name || null
+      };
     });
   }
 
   async getAllPayouts(filters = {}) {
     const { status } = filters;
     const where = {};
-    if (status) {
+    if (status && status !== 'ALL') {
       where.status = status;
     }
-    return prisma.payout.findMany({
+    const payouts = await prisma.payout.findMany({
       where,
       include: { company: { select: { name: true } } },
       orderBy: { payoutDate: 'desc' }
     });
+
+    return payouts.map((p) => ({
+      id: p.id,
+      companyId: p.companyId,
+      companyName: p.company?.name || 'Bilinməyən Şirkət',
+      company: p.company,
+      amount: Number(p.amount || 0),
+      currency: 'AZN',
+      bankAccount: p.bankAccount,
+      status: p.status.toUpperCase(),
+      rawStatus: p.status,
+      payoutDate: p.payoutDate,
+      requestedAt: p.payoutDate.toISOString(),
+      processedAt: p.status.toLowerCase() !== 'pending' ? p.payoutDate.toISOString() : null
+    }));
   }
 
   async exportTransactionsToExcel(filters = {}, companyId = null) {
@@ -256,35 +373,40 @@ class FinanceService {
         bankName: true,
         voen: true,
         bankCode: true,
-        swiftBic: true
+        swiftBic: true,
+        deletedAt: true
       }
     });
 
-    if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
+    if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
 
-    const payoutsAgg = await prisma.payout.aggregate({
-      where: { companyId, status: 'Completed' },
-      _sum: { amount: true }
-    });
+    const [payoutsAgg, txSalesAgg, txRefundRows] = await Promise.all([
+      prisma.payout.aggregate({
+        where: { companyId, status: { in: ['Completed', 'COMPLETED'] } },
+        _sum: { amount: true }
+      }),
+      prisma.transaction.aggregate({
+        where: { companyId, type: { in: SALES_TYPES }, status: 'Completed' },
+        _sum: { amount: true, commission: true, netAmount: true }
+      }),
+      prisma.transaction.findMany({
+        where: { companyId, type: 'REFUND', status: 'Completed' },
+        select: { amount: true }
+      })
+    ]);
+
     const totalWithdrawn = Number(payoutsAgg._sum.amount || 0);
-
-    // Bütün satış növlərinin və qaytarmaların tam hesablanması
-    const salesTypes = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
-    const txSalesAgg = await prisma.transaction.aggregate({
-      where: { companyId, type: { in: salesTypes }, status: 'Completed' },
-      _sum: { amount: true, commission: true, netAmount: true }
-    });
-
-    const txRefundsAgg = await prisma.transaction.aggregate({
-      where: { companyId, type: 'REFUND', status: 'Completed' },
-      _sum: { amount: true }
-    });
-    const totalRefunds = Number(txRefundsAgg._sum.amount || 0);
+    // Hər refund məbləğini Math.abs ilə toplayırıq ki, mənfi refund dəyərləri gəliri süni artırmasın
+    const totalRefunds = txRefundRows.reduce((sum, t) => sum + Math.abs(Number(t.amount || 0)), 0);
 
     const grossSales = Number(txSalesAgg._sum.amount || 0);
-    const totalTurnover = Math.max(0, grossSales - totalRefunds);
-    const totalCommissions = Number(txSalesAgg._sum.commission || 0);
-    const netEarnings = Number(txSalesAgg._sum.netAmount || (grossSales - totalCommissions)) - totalRefunds;
+    const totalTurnover = Math.max(0, Number((grossSales - totalRefunds).toFixed(2)));
+    const totalCommissions = Number(Number(txSalesAgg._sum.commission || 0).toFixed(2));
+    const rawNetSales =
+      txSalesAgg._sum.netAmount !== null && txSalesAgg._sum.netAmount !== undefined
+        ? Number(txSalesAgg._sum.netAmount)
+        : grossSales - totalCommissions;
+    const netEarnings = Number((rawNetSales - totalRefunds).toFixed(2));
 
     const now = new Date();
     const upcomingBookings = await prisma.booking.findMany({
@@ -296,17 +418,20 @@ class FinanceService {
       },
       select: { paidAmount: true, totalAmount: true }
     });
-    const calculatedPending = upcomingBookings.reduce((sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0), 0);
+    const calculatedPending = upcomingBookings.reduce(
+      (sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0),
+      0
+    );
     const pendingBalance = Math.max(Number(company.pendingBalance || 0), calculatedPending);
 
     return {
       availableBalance: Number(company.availableBalance || 0),
-      pendingBalance,
-      totalWithdrawn,
+      pendingBalance: Number(pendingBalance.toFixed(2)),
+      totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
       totalTurnover,
       totalCommissions,
       netEarnings,
-      totalRefunds,
+      totalRefunds: Number(totalRefunds.toFixed(2)),
       iban: company.iban || '',
       bankName: company.bankName || '',
       voen: company.voen || '',
@@ -357,7 +482,7 @@ class FinanceService {
       orderBy: { createdAt: 'desc' }
     });
 
-    const inflowTypes = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
+    const inflowTypes = SALES_TYPES;
     const outflowTypes = ['PAYOUT', 'REFUND', 'SUBSCRIPTION', 'AD_PAYMENT', 'EXPENSE'];
 
     return txs.map((t) => {
@@ -373,14 +498,12 @@ class FinanceService {
       } else if (outflowTypes.includes(t.type)) {
         debit = amountNum;
         credit = 0;
+      } else if (netAmountNum < 0) {
+        debit = Math.abs(netAmountNum);
+        credit = 0;
       } else {
-        if (netAmountNum < 0) {
-          debit = Math.abs(netAmountNum);
-          credit = 0;
-        } else {
-          credit = netAmountNum;
-          debit = 0;
-        }
+        credit = netAmountNum;
+        debit = 0;
       }
 
       let accountName = 'Maliyyə Əməliyyatı';
@@ -426,12 +549,12 @@ class FinanceService {
     return payouts.map((p) => ({
       id: p.id,
       companyId: p.companyId,
-      amount: Number(p.amount),
+      amount: Number(p.amount || 0),
       currency: 'AZN',
       bankAccount: p.bankAccount,
       status: p.status.toUpperCase(),
       requestedAt: p.payoutDate.toISOString(),
-      processedAt: p.status !== 'Pending' ? p.payoutDate.toISOString() : null
+      processedAt: p.status.toLowerCase() !== 'pending' ? p.payoutDate.toISOString() : null
     }));
   }
 
@@ -477,17 +600,17 @@ class FinanceService {
 
     const updateData = {};
     if (iban !== undefined) {
-      const clean = (iban || '').replace(/\s+/g, '').toUpperCase();
+      const clean = String(iban || '').replace(/\s+/g, '').toUpperCase();
       if (clean && (!clean.startsWith('AZ') || clean.length < 15)) {
         throw ApiError.badRequest('Düzgün Azərbaycan IBAN formatı daxil edin.');
       }
       updateData.iban = clean;
     }
-    if (bankName !== undefined) updateData.bankName = bankName.trim();
-    if (voen !== undefined) updateData.voen = voen.trim();
-    if (swiftBic !== undefined) updateData.swiftBic = swiftBic.trim();
-    if (bankCode !== undefined) updateData.bankCode = bankCode.trim();
-    if (bankVoen !== undefined) updateData.bankVoen = bankVoen.trim();
+    if (bankName !== undefined) updateData.bankName = String(bankName).trim();
+    if (voen !== undefined) updateData.voen = String(voen).trim();
+    if (swiftBic !== undefined) updateData.swiftBic = String(swiftBic).trim();
+    if (bankCode !== undefined) updateData.bankCode = String(bankCode).trim();
+    if (bankVoen !== undefined) updateData.bankVoen = String(bankVoen).trim();
 
     return prisma.company.update({
       where: { id: companyId },

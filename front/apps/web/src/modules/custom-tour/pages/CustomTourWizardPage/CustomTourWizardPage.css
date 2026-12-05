@@ -538,3 +538,42 @@
   line-height: 1.4;
   margin-bottom: 16px;
 }
+
+.custom-estimator-collecting {
+  color: var(--text-muted, #94a3b8);
+}
+
+@media (max-width: 960px) {
+  .custom-wizard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .custom-estimator-card {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .custom-wizard-page {
+    padding: 20px 16px 72px;
+  }
+
+  .custom-wizard-stepper {
+    overflow-x: auto;
+    justify-content: flex-start;
+    padding-bottom: 8px;
+  }
+
+  .custom-step-label {
+    white-space: nowrap;
+  }
+
+  .custom-wizard-card {
+    padding: 20px 16px;
+  }
+
+  .custom-regions-grid,
+  .custom-attractions-grid {
+    grid-template-columns: 1fr;
+  }
+}

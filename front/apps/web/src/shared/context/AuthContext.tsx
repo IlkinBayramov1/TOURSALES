@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, LoginPayload, RegisterPayload } from '@toursales/types';
 import { storage } from '../utils/storage';
 import { axiosClient } from '../api/axiosClient';
@@ -27,7 +27,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const { success, error: toastError } = useToast();
 
-  const refreshProfile = async () => {
+  const clearSessionState = useCallback(() => {
+    storage.clearAll();
+    setUser(null);
+    setToken(null);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
     try {
       const res = await axiosClient.get(API_ENDPOINTS.AUTH.ME);
       if (res.data?.data) {
@@ -35,10 +41,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(userData);
         storage.setUser(userData);
       }
-    } catch {
-      // If profile fails and token expired, storage will be handled
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        clearSessionState();
+      }
     }
-  };
+  }, [clearSessionState]);
+
+  useEffect(() => {
+    const handleForcedLogout = () => {
+      setUser(null);
+      setToken(null);
+    };
+    window.addEventListener('auth:logout', handleForcedLogout);
+    return () => {
+      window.removeEventListener('auth:logout', handleForcedLogout);
+    };
+  }, []);
 
   useEffect(() => {
     if (token) {
@@ -46,15 +65,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else {
       setIsLoading(false);
     }
-  }, [token]);
+  }, [token, refreshProfile]);
 
   const login = async (payload: LoginPayload): Promise<{ requires2FA?: boolean; userId?: string }> => {
     try {
       const res = await axiosClient.post(API_ENDPOINTS.AUTH.LOGIN, payload);
       const data = res.data?.data || res.data;
 
-      if (data.requiresTwoFactor) {
-        return { requires2FA: true, userId: data.userId };
+      if (data.requiresTwoFactor || data.twoFactorRequired) {
+        return { requires2FA: true, userId: data.userId || data.tempToken };
       }
 
       const receivedToken = data.token || data.accessToken;
@@ -81,7 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const verify2FA = async (userId: string, code: string): Promise<void> => {
     try {
-      const res = await axiosClient.post(API_ENDPOINTS.AUTH.VERIFY_2FA, { userId, code });
+      const res = await axiosClient.post(API_ENDPOINTS.AUTH.VERIFY_2FA, { tempToken: userId, userId, code });
       const data = res.data?.data || res.data;
 
       const receivedToken = data.token || data.accessToken;
@@ -138,9 +157,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     } finally {
-      storage.clearAll();
-      setUser(null);
-      setToken(null);
+      clearSessionState();
+      window.dispatchEvent(new Event('auth:logout'));
       success('Hesabdan çıxış edildi');
     }
   };

@@ -85,7 +85,8 @@ export const guideApi = {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `manifest-${tourTitle ? tourTitle.replace(/\s+/g, '_') : tourId}.xlsx`;
+    const safeName = tourTitle ? tourTitle.replace(/\.xlsx$/i, '').replace(/\s+/g, '_') : tourId;
+    a.download = `manifest-${safeName}.xlsx`;
     document.body.appendChild(a);
     a.click();
     window.URL.revokeObjectURL(url);

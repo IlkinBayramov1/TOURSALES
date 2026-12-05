@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Tag, Sparkles, AlertCircle } from 'lucide-react';
-import { Spinner, Card } from '@toursales/ui';
+import { Spinner } from '@toursales/ui';
 import { campaignApi, CampaignOffer } from '../../api/campaignApi';
 import { CampaignBanner } from '../../components/CampaignBanner/CampaignBanner';
 import { PromoCodeModal } from '../../components/PromoCodeModal/PromoCodeModal';
+import { CampaignHeroBanner } from '../../components/CampaignHeroBanner/CampaignHeroBanner';
+import { CampaignCategoryTabs, CampaignCategoryTab } from '../../components/CampaignCategoryTabs/CampaignCategoryTabs';
+import { CampaignResultsBar } from '../../components/CampaignResultsBar/CampaignResultsBar';
+import { CampaignEmptyState } from '../../components/CampaignEmptyState/CampaignEmptyState';
 import './SpecialOffersPage.css';
 
 export const SpecialOffersPage: React.FC = () => {
   const [offers, setOffers] = useState<CampaignOffer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'ALL' | 'DOMESTIC' | 'FOREIGN'>('ALL');
+  const [activeTab, setActiveTab] = useState<CampaignCategoryTab>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<string>('latest');
   const [selectedOffer, setSelectedOffer] = useState<CampaignOffer | null>(null);
 
   useEffect(() => {
@@ -29,62 +34,82 @@ export const SpecialOffersPage: React.FC = () => {
   }, []);
 
   const filteredOffers = offers.filter((offer) => {
-    if (activeTab === 'ALL') return true;
-    return offer.targetCategory === activeTab || offer.targetCategory === 'ALL';
+    if (activeTab !== 'ALL' && offer.targetCategory !== activeTab && offer.targetCategory !== 'ALL') {
+      return false;
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const matchCode = offer.promoCode?.toLowerCase().includes(q);
+      const matchTitle = offer.title?.toLowerCase().includes(q);
+      const matchSub = offer.subtitle?.toLowerCase().includes(q);
+      if (!matchCode && !matchTitle && !matchSub) return false;
+    }
+    return true;
+  });
+
+  const sortedOffers = [...filteredOffers].sort((a, b) => {
+    if (sortBy === 'discount_high') {
+      const aVal = a.discountPercentage || a.discountValue || 0;
+      const bVal = b.discountPercentage || b.discountValue || 0;
+      return bVal - aVal;
+    }
+    if (sortBy === 'ending_soon') {
+      return new Date(a.endDate).getTime() - new Date(b.endDate).getTime();
+    }
+    return new Date(b.startDate || 0).getTime() - new Date(a.startDate || 0).getTime();
   });
 
   return (
     <div className="web-offers-page">
-      <div className="web-offers-hero">
-        <div className="web-offers-hero-badge">
-          <Sparkles size={16} />
-          <span>FURSƏTLƏR VƏ ENDİRİMLƏR</span>
-        </div>
-        <h1>Xüsusi Təkliflər və Kampaniyalar</h1>
-        <p>
-          Mövsümi endirimlərdən və xüsusi promo kodlardan faydalanaraq ən sərfəli qiymətlərlə səyahət edin.
-        </p>
-      </div>
+      {/* Hero Banner & Search Console (Simple & Icon-free) */}
+      <CampaignHeroBanner
+        searchQuery={searchQuery}
+        onSearchChange={(q) => setSearchQuery(q)}
+        onResetSearch={() => setSearchQuery('')}
+        onQuickCodeSelect={(code) => setSearchQuery(code)}
+        totalActiveCount={offers.length}
+        quickCodes={offers.map((o) => o.promoCode).filter(Boolean).slice(0, 5)}
+      />
 
       <div className="web-offers-container">
-        <div className="web-offers-filter-row">
-          <button
-            type="button"
-            className={`web-offer-tab ${activeTab === 'ALL' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ALL')}
-          >
-            Bütün Kampaniyalar
-          </button>
-          <button
-            type="button"
-            className={`web-offer-tab ${activeTab === 'DOMESTIC' ? 'active' : ''}`}
-            onClick={() => setActiveTab('DOMESTIC')}
-          >
-            Daxili Turlar (Qarabağ & Bölgələr)
-          </button>
-          <button
-            type="button"
-            className={`web-offer-tab ${activeTab === 'FOREIGN' ? 'active' : ''}`}
-            onClick={() => setActiveTab('FOREIGN')}
-          >
-            Xarici Turlar & Erkən Rezervasiya
-          </button>
-        </div>
+        {/* Category Tabs with Dynamic Counters */}
+        <CampaignCategoryTabs
+          activeTab={activeTab}
+          onTabChange={(tab) => setActiveTab(tab)}
+          offers={offers}
+        />
+
+        {/* Results Bar & Sorting */}
+        <CampaignResultsBar
+          totalResults={sortedOffers.length}
+          activeCategory={activeTab}
+          searchQuery={searchQuery}
+          sortBy={sortBy}
+          onSortChange={(sort) => setSortBy(sort)}
+          onResetAll={() => {
+            setActiveTab('ALL');
+            setSearchQuery('');
+            setSortBy('latest');
+          }}
+        />
 
         {loading ? (
           <div className="web-offers-loading">
             <Spinner size="lg" />
             <p>Aktiv kampaniyalar yüklənir...</p>
           </div>
-        ) : filteredOffers.length === 0 ? (
-          <Card variant="default" className="web-offers-empty">
-            <Tag size={40} />
-            <h3>Aktiv kampaniya tapılmadı</h3>
-            <p>Hazırda bu kateqoriyada aktiv kampaniya yoxdur. Tezliklə yeni fürsətlər əlavə ediləcək.</p>
-          </Card>
+        ) : sortedOffers.length === 0 ? (
+          <CampaignEmptyState
+            searchQuery={searchQuery}
+            activeCategory={activeTab}
+            onReset={() => {
+              setActiveTab('ALL');
+              setSearchQuery('');
+            }}
+          />
         ) : (
           <div className="web-offers-grid">
-            {filteredOffers.map((offer) => (
+            {sortedOffers.map((offer) => (
               <CampaignBanner
                 key={offer.id}
                 offer={offer}

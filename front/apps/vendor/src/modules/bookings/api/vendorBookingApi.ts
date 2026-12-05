@@ -111,6 +111,7 @@ export const vendorBookingApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   exportRosterExcel: async (tourId: string) => {
@@ -124,6 +125,7 @@ export const vendorBookingApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   sendBalanceReminderWhatsApp: async (bookingId: string): Promise<ApiResponse<{ success: boolean; message: string; remainingAmount: number }>> => {

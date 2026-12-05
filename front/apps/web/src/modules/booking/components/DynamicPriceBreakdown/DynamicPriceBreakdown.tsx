@@ -22,33 +22,39 @@ export const DynamicPriceBreakdown: React.FC<DynamicPriceBreakdownProps> = ({
     );
   }
 
+  const subtotal = Number(breakdown.subtotal ?? (breakdown as any).totalAmountAZN ?? 0);
+  const totalPrice = Number(breakdown.totalPrice ?? (breakdown as any).totalAmountAZN ?? subtotal);
+  const earlyBirdDiscount = Number(breakdown.earlyBirdDiscount || 0);
+  const loyaltyDiscount = Number(breakdown.loyaltyDiscount || 0);
+  const promoDiscount = Number(breakdown.promoDiscount || (breakdown as any).promoDiscountAZN || 0);
+
   return (
     <div className="web-price-breakdown-box">
       <h4 className="web-breakdown-heading">Qiymət Hesablaması</h4>
 
       <div className="web-breakdown-row">
         <span>Baza qiymət ({seatsCount} oturacaq)</span>
-        <span>{format(breakdown.subtotal)}</span>
+        <span>{format(subtotal)}</span>
       </div>
 
-      {breakdown.earlyBirdDiscount > 0 && (
+      {earlyBirdDiscount > 0 && (
         <div className="web-breakdown-row discount">
           <span>Erkən Rezervasiya (-20%)</span>
-          <span>-{format(breakdown.earlyBirdDiscount)}</span>
+          <span>-{format(earlyBirdDiscount)}</span>
         </div>
       )}
 
-      {breakdown.loyaltyDiscount > 0 && (
+      {loyaltyDiscount > 0 && (
         <div className="web-breakdown-row discount">
           <span>Loyallıq Xal Endirimi</span>
-          <span>-{format(breakdown.loyaltyDiscount)}</span>
+          <span>-{format(loyaltyDiscount)}</span>
         </div>
       )}
 
-      {breakdown.promoDiscount > 0 && (
+      {promoDiscount > 0 && (
         <div className="web-breakdown-row discount">
           <span>Promokod Endirimi</span>
-          <span>-{format(breakdown.promoDiscount)}</span>
+          <span>-{format(promoDiscount)}</span>
         </div>
       )}
 
@@ -56,7 +62,7 @@ export const DynamicPriceBreakdown: React.FC<DynamicPriceBreakdownProps> = ({
 
       <div className="web-breakdown-row total">
         <strong>Yekun Məbləğ</strong>
-        <strong className="total-amount">{format(breakdown.totalPrice)}</strong>
+        <strong className="total-amount">{format(totalPrice)}</strong>
       </div>
     </div>
   );

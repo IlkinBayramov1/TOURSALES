@@ -44,7 +44,15 @@ export const authMiddleware = (options = {}) => {
         return next(ApiError.unauthorized('Oturum sonlandırılıb və ya etibarsızdır. Yenidən daxil olun.'));
       }
 
-      req.user = session.user;
+      if (session.user.status === 'Suspended') {
+        if (options.isPublic) {
+          return next();
+        }
+        return next(ApiError.forbidden('Hesabınız dayandırılıb. Dəstək xidməti ilə əlaqə saxlayın.'));
+      }
+
+      const { password: _password, twoFactorSecret: _twoFactorSecret, ...safeUser } = session.user;
+      req.user = safeUser;
       req.token = token; // Müvafiq olaraq sessiyanı silmək (logout) üçün
       next();
     } catch (err) {

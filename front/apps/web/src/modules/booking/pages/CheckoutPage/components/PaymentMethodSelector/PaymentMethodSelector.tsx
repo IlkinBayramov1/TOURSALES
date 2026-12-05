@@ -1,6 +1,6 @@
 import React from 'react';
 import { PaymentMethod, BinDetectionResult } from '@toursales/types';
-import { CreditCard, QrCode, Building, Terminal, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { CreditCard, QrCode, Building, Terminal, CheckCircle2, ShieldCheck, Sparkles, Globe } from 'lucide-react';
 import { BinDetector } from '../../../../components/BinDetector/BinDetector';
 import './PaymentMethodSelector.css';
 
@@ -12,6 +12,7 @@ interface PaymentMethodSelectorProps {
   selectedInstallment?: number;
   onSelectInstallment?: (months: number) => void;
   onCardDetected?: (detection: BinDetectionResult | null) => void;
+  isForeignTour?: boolean;
 }
 
 export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
@@ -22,8 +23,9 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
   selectedInstallment = 1,
   onSelectInstallment,
   onCardDetected,
+  isForeignTour = false,
 }) => {
-  const methods = [
+  const domesticMethods = [
     {
       id: 'BIRBANK' as PaymentMethod,
       name: 'BirBank / Birkart (Kapital Bank)',
@@ -83,6 +85,69 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
     },
   ];
 
+  const foreignMethods = [
+    {
+      id: 'STRIPE' as PaymentMethod,
+      name: 'Beynəlxalq Kartlar (Stripe)',
+      badge: 'Tövsiyə Olunur (Apple & Google Pay)',
+      badgeType: 'highlight',
+      desc: 'Bütün xarici və yerli bank kartları (Visa, Mastercard, Amex), Apple Pay və Google Pay ilə komissiyasız sürətli ödəniş',
+      icon: <CreditCard size={22} />,
+    },
+    {
+      id: 'BIRBANK' as PaymentMethod,
+      name: 'BirBank / Birkart (Kapital Bank)',
+      badge: '0% Taksit + Keşbek',
+      badgeType: '',
+      bankCode: 'KAPITAL' as const,
+      desc: 'Birkart ilə 2, 3, 6, 12, 18 ay faizsiz hissə-hissə ödəniş və ya BirBank QR ilə anında ödəniş',
+      icon: <QrCode size={22} />,
+      supportsInstallments: true,
+    },
+    {
+      id: 'TAMKART' as PaymentMethod,
+      name: 'Tamkart (ABB)',
+      badge: '0% Faizsiz Taksit',
+      badgeType: '',
+      bankCode: 'ABB' as const,
+      desc: 'ABB Tamkart ilə 2, 3, 6, 12, 18 ay faizsiz taksit imkanı və əlavə keşbek',
+      icon: <CreditCard size={22} />,
+      supportsInstallments: true,
+    },
+    {
+      id: 'BOLKART' as PaymentMethod,
+      name: 'Bolkart (Bank of Baku)',
+      badge: '3, 6, 12 Ay Taksit',
+      bankCode: 'BANK_OF_BAKU' as const,
+      desc: 'Bolkart ilə səyahətinizi rahat aylıq hissələrə bölün',
+      icon: <CreditCard size={22} />,
+      supportsInstallments: true,
+    },
+    {
+      id: 'KAPITAL_BANK' as PaymentMethod,
+      name: 'Kapital Bank (Visa / Mastercard)',
+      badge: 'Yerli Kartlar',
+      desc: 'İstənilən yerli bank kartı ilə 3D Secure təhlükəsiz birbaşa ödəniş',
+      icon: <Building size={22} />,
+    },
+    {
+      id: 'EMANAT' as PaymentMethod,
+      name: 'eManat Terminalı',
+      badge: 'Yalnız AZ-da Nağd',
+      desc: 'Unikal rezervasiya kodu ilə Azərbaycan daxilindəki eManat terminallarında 12 saat ərzində nağd ödəyin',
+      icon: <Terminal size={22} />,
+    },
+    {
+      id: 'MILLION' as PaymentMethod,
+      name: 'MilliÖN Terminalı',
+      badge: 'Yalnız AZ-da Nağd',
+      desc: 'Azərbaycan daxilindəki MilliÖN terminallarında "Turizm və Səyahət" bölməsindən rezervasiya kodu ilə ödəniş',
+      icon: <Terminal size={22} />,
+    },
+  ];
+
+  const methods = isForeignTour ? foreignMethods : domesticMethods;
+
   return (
     <div className="web-payment-selector-wrapper">
       <div className="web-payment-selector-heading-wrap">
@@ -91,6 +156,26 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
           <ShieldCheck size={16} /> 256-Bit SSL Şifrələnmə
         </span>
       </div>
+
+      {isForeignTour && totalAmount > 0 && (
+        <div className="web-foreign-currency-estimate">
+          <div className="estimate-currency-icon-badge">
+            <Globe size={18} />
+          </div>
+          <div className="estimate-currency-body">
+            <div className="estimate-currency-top">
+              <span className="estimate-currency-title">Valyuta Ekvivalenti:</span>
+              <div className="estimate-currency-chips">
+                <span className="currency-chip">≈ ${(totalAmount / 1.70).toFixed(2)} USD</span>
+                <span className="currency-chip">≈ €{(totalAmount / 1.85).toFixed(2)} EUR</span>
+              </div>
+            </div>
+            <span className="estimate-currency-note">
+              Hesablaşma {currency} ilə aparılır. Bankınızın kart məzənnəsinə uyğun konvertasiya oluna bilər.
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="web-payment-cards-list">
         {methods.map((m) => {

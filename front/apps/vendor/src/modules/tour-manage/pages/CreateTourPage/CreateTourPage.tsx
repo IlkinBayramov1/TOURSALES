@@ -1,25 +1,25 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, Sparkles } from 'lucide-react';
-import { Button } from '@toursales/ui';
+import { ArrowLeft } from 'lucide-react';
 
 import { TourFormWizard } from '../../components/TourFormWizard/TourFormWizard';
 import { tourManageApi, CreateTourPayload } from '../../api/tourManageApi';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './CreateTourPage.css';
 
 export const CreateTourPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const toast = useVendorToast();
 
   const handleCreate = async (payload: CreateTourPayload) => {
     try {
       setSubmitting(true);
       await tourManageApi.createTour(payload);
-      alert('Tur uğurla yaradıldı və satışa çıxarıldı!');
+      toast.success('Tur uğurla yaradıldı və satışa çıxarıldı!');
       navigate('/tours');
     } catch (err: any) {
-      console.error('Tur yaradılarkən xəta:', err);
-      alert(err.response?.data?.message || 'Tur yaradılarkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Tur yaradılarkən xəta baş verdi.');
     } finally {
       setSubmitting(false);
     }

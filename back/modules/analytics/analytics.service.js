@@ -1,6 +1,5 @@
 import prisma from '../../config/db.js';
 
-// Helper for date filtering based on predefined periods
 function getDateFilter(period) {
   if (!period || period === 'ALL') return null;
   const now = new Date();
@@ -32,6 +31,7 @@ export const analyticsService = {
   getSalesHeatmap: async (companyId, period = 'ALL') => {
     const dateFilter = getDateFilter(period);
     const whereClause = {
+      deletedAt: null,
       status: { notIn: ['CANCELLED', 'REJECTED'] },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
@@ -49,8 +49,6 @@ export const analyticsService = {
       },
     });
 
-    // Days: 0 (Monday) to 6 (Sunday)
-    // Hours: 0 to 23
     const daysNameAz = [
       'Bazar ertəsi',
       'Çərşənbə axşamı',
@@ -58,10 +56,9 @@ export const analyticsService = {
       'Cümə axşamı',
       'Cümə',
       'Şənbə',
-      'Bazar'
+      'Bazar',
     ];
 
-    // Initialize 7 x 24 grid
     const heatmap = [];
     for (let d = 0; d < 7; d++) {
       for (let h = 0; h < 24; h++) {
@@ -77,8 +74,8 @@ export const analyticsService = {
     }
 
     let maxBookingsInCell = 0;
-    let peakDay = 'Çərşənbə';
-    let peakHour = '13:00';
+    let peakDay = null;
+    let peakHour = null;
 
     bookings.forEach((b) => {
       const date = new Date(b.bookingDate);
@@ -86,10 +83,10 @@ export const analyticsService = {
       const dayIdx = jsDay === 0 ? 6 : jsDay - 1;
       const hour = date.getHours();
 
-      const cell = heatmap.find((item) => item.dayIndex === dayIdx && item.hour === hour);
+      const cell = heatmap[dayIdx * 24 + hour];
       if (cell) {
         cell.bookingCount += 1;
-        cell.revenue += Number(b.totalAmount || 0);
+        cell.revenue = Number((cell.revenue + Number(b.totalAmount || 0)).toFixed(2));
         if (cell.bookingCount > maxBookingsInCell) {
           maxBookingsInCell = cell.bookingCount;
           peakDay = cell.dayName;
@@ -101,59 +98,90 @@ export const analyticsService = {
     return {
       heatmap,
       totalAnalyzedBookings: bookings.length,
-      peakDay,
-      peakHour,
+      peakDay: peakDay || 'Məlumat yoxdur',
+      peakHour: peakHour || '—',
       maxDensity: maxBookingsInCell,
       period,
     };
   },
 
-  // 2. Route Profitability and Occupancy (Load Factor)
+  // 2. Route Performance, Real Revenue / Commission / Net, and Occupancy
   getRouteProfitability: async (companyId, period = 'ALL') => {
     const dateFilter = getDateFilter(period);
-    const whereClause = companyId ? { companyId } : {};
+    const whereClause = {
+      deletedAt: null,
+      ...(companyId ? { companyId } : {}),
+    };
 
     const tours = await prisma.tour.findMany({
       where: whereClause,
       include: {
         bookings: {
           where: {
+            deletedAt: null,
             status: { notIn: ['CANCELLED', 'REJECTED'] },
             ...(dateFilter ? { bookingDate: dateFilter } : {}),
           },
           select: {
+            id: true,
             seats: true,
             totalAmount: true,
             paidAmount: true,
+            transactions: {
+              where: {
+                type: { in: ['TICKET_SALE', 'TICKET_SALE_DEPOSIT'] },
+                status: 'Completed',
+              },
+              select: {
+                amount: true,
+                commission: true,
+                netAmount: true,
+              },
+            },
           },
         },
       },
     });
 
     const routeStats = tours.map((tour) => {
-      const totalCapacity = tour.busCapacity || (tour.type === 'DOMESTIC' ? 48 : 30);
+      const totalCapacity = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
       const bookedSeats = tour.bookings.reduce((sum, b) => sum + (b.seats || 1), 0);
       const occupancyRate = totalCapacity > 0 ? Math.min(100, Math.round((bookedSeats / totalCapacity) * 100)) : 0;
-      const revenue = tour.bookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
 
-      // Estimated operational cost model (vehicle + guide + driver)
-      const estimatedCost = tour.type === 'DOMESTIC' 
-        ? Math.round(revenue * 0.55 + 150) 
-        : Math.round(revenue * 0.70 + 400);
-      const profit = Math.max(0, revenue - estimatedCost);
-      const margin = revenue > 0 ? Math.round((profit / revenue) * 100) : 0;
+      let revenue = 0;
+      let commission = 0;
+      let netRevenue = 0;
+
+      for (const b of tour.bookings) {
+        const bookingRev = Number(b.totalAmount || 0);
+        revenue += bookingRev;
+        if (b.transactions && b.transactions.length > 0) {
+          const txComm = b.transactions.reduce((s, t) => s + Number(t.commission || 0), 0);
+          const txNet = b.transactions.reduce((s, t) => s + Number(t.netAmount || 0), 0);
+          commission += txComm;
+          netRevenue += txNet;
+        } else {
+          netRevenue += bookingRev;
+        }
+      }
+
+      revenue = Number(revenue.toFixed(2));
+      commission = Number(commission.toFixed(2));
+      netRevenue = Number(Math.max(0, netRevenue).toFixed(2));
+      const netSharePercent = revenue > 0 ? Math.round((netRevenue / revenue) * 100) : 0;
 
       return {
         id: tour.id,
         title: tour.title,
         type: tour.type,
-        basePrice: Number(tour.price),
+        basePrice: Number(tour.price || 0),
         totalCapacity,
         bookedSeats,
         occupancyRate,
         revenue,
-        estimatedProfit: profit,
-        marginPercent: margin,
+        commission,
+        netRevenue,
+        netSharePercent,
         isDynamicPricingActive: Boolean(tour.dynamicPricingActive),
         surgeThreshold: tour.surgeThreshold ?? 5,
         surgePercent: tour.surgePercent ?? 10,
@@ -166,17 +194,21 @@ export const analyticsService = {
       };
     });
 
-    // Sort by revenue descending
     routeStats.sort((a, b) => b.revenue - a.revenue);
 
-    const totalRevenue = routeStats.reduce((sum, r) => sum + r.revenue, 0);
-    const avgOccupancy = routeStats.length > 0 
-      ? Math.round(routeStats.reduce((sum, r) => sum + r.occupancyRate, 0) / routeStats.length) 
-      : 0;
+    const totalRevenue = Number(routeStats.reduce((sum, r) => sum + r.revenue, 0).toFixed(2));
+    const totalCommission = Number(routeStats.reduce((sum, r) => sum + r.commission, 0).toFixed(2));
+    const totalNetRevenue = Number(routeStats.reduce((sum, r) => sum + r.netRevenue, 0).toFixed(2));
+    const avgOccupancy =
+      routeStats.length > 0
+        ? Math.round(routeStats.reduce((sum, r) => sum + r.occupancyRate, 0) / routeStats.length)
+        : 0;
 
     return {
       routes: routeStats,
       totalRevenue,
+      totalCommission,
+      totalNetRevenue,
       avgOccupancy,
       topPerforming: routeStats.slice(0, 5),
       needsAttention: routeStats.filter((r) => r.occupancyRate < 40),
@@ -188,6 +220,7 @@ export const analyticsService = {
   getCustomerRetention: async (companyId, period = 'ALL') => {
     const dateFilter = getDateFilter(period);
     const whereClause = {
+      deletedAt: null,
       status: { notIn: ['CANCELLED', 'REJECTED'] },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
@@ -230,8 +263,8 @@ export const analyticsService = {
 
     const totalUniqueCustomers = customerMap.size;
     let singleTimeBuyers = 0;
-    let repeatBuyers = 0; // 2+ bookings
-    let loyalVipBuyers = 0; // 4+ bookings
+    let repeatBuyers = 0;
+    let loyalVipBuyers = 0;
     let totalRevenue = 0;
 
     customerMap.forEach((data) => {
@@ -245,12 +278,8 @@ export const analyticsService = {
       }
     });
 
-    const repeatRate = totalUniqueCustomers > 0 
-      ? Math.round((repeatBuyers / totalUniqueCustomers) * 100) 
-      : 0;
-    const avgLifetimeValue = totalUniqueCustomers > 0 
-      ? Math.round(totalRevenue / totalUniqueCustomers) 
-      : 0;
+    const repeatRate = totalUniqueCustomers > 0 ? Math.round((repeatBuyers / totalUniqueCustomers) * 100) : 0;
+    const avgLifetimeValue = totalUniqueCustomers > 0 ? Math.round(totalRevenue / totalUniqueCustomers) : 0;
 
     return {
       totalUniqueCustomers,
@@ -261,8 +290,8 @@ export const analyticsService = {
       avgLifetimeValue,
       cohortBreakdown: [
         { name: 'İlk Dəfə Alış Edənlər', value: singleTimeBuyers, color: '#94a3b8' },
-        { name: 'Təkrar Alış Edənlər (2-3 tur)', value: Math.max(0, repeatBuyers - loyalVipBuyers), color: '#3b82f6' },
-        { name: 'Daimi VIP Müştərilər (4+ tur)', value: loyalVipBuyers, color: '#10b981' },
+        { name: 'Təkrar Alış Edənlər (2-3 tur)', value: Math.max(0, repeatBuyers - loyalVipBuyers), color: '#2563eb' },
+        { name: 'Daimi VIP Müştərilər (4+ tur)', value: loyalVipBuyers, color: '#b45309' },
       ],
       period,
     };
@@ -272,6 +301,7 @@ export const analyticsService = {
   getRevenueTrend: async (companyId, period = '30D') => {
     const dateFilter = getDateFilter(period);
     const whereClause = {
+      deletedAt: null,
       status: { notIn: ['CANCELLED', 'REJECTED'] },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
@@ -308,13 +338,13 @@ export const analyticsService = {
         });
       }
       const entry = map.get(dateKey);
-      entry.revenue += Number(b.totalAmount || 0);
+      entry.revenue = Number((entry.revenue + Number(b.totalAmount || 0)).toFixed(2));
       entry.bookingsCount += 1;
-      entry.seatsCount += (b.seats || 1);
+      entry.seatsCount += b.seats || 1;
     });
 
     const trend = Array.from(map.values());
-    const totalRevenue = trend.reduce((sum, item) => sum + item.revenue, 0);
+    const totalRevenue = Number(trend.reduce((sum, item) => sum + item.revenue, 0).toFixed(2));
     const totalBookings = trend.reduce((sum, item) => sum + item.bookingsCount, 0);
     const avgBookingValue = totalBookings > 0 ? Math.round(totalRevenue / totalBookings) : 0;
 
@@ -332,18 +362,18 @@ export const analyticsService = {
     let tourIds = undefined;
     const tourMap = new Map();
 
+    const tourWhere = {
+      deletedAt: null,
+      ...(companyId ? { companyId } : {}),
+    };
+
+    const companyTours = await prisma.tour.findMany({
+      where: tourWhere,
+      select: { id: true, title: true, type: true },
+    });
+    companyTours.forEach((t) => tourMap.set(t.id, t));
     if (companyId) {
-      const companyTours = await prisma.tour.findMany({
-        where: { companyId },
-        select: { id: true, title: true, type: true },
-      });
-      companyTours.forEach((t) => tourMap.set(t.id, t));
       tourIds = companyTours.map((t) => t.id);
-    } else {
-      const allTours = await prisma.tour.findMany({
-        select: { id: true, title: true, type: true },
-      });
-      allTours.forEach((t) => tourMap.set(t.id, t));
     }
 
     const where = tourIds ? { tourId: { in: tourIds } } : {};
@@ -358,15 +388,15 @@ export const analyticsService = {
 
     const formattedLogs = logs.map((log) => {
       const tour = tourMap.get(log.tourId);
-      const base = Number(log.basePrice);
-      const applied = Number(log.appliedPrice);
-      const diff = applied - base;
+      const base = Number(log.basePrice || 0);
+      const applied = Number(log.appliedPrice || 0);
+      const diff = Number((applied - base).toFixed(2));
       if (diff > 0) totalYieldUplift += diff;
 
       return {
         id: log.id,
         tourId: log.tourId,
-        tourTitle: tour ? tour.title : 'Tur #' + log.tourId,
+        tourTitle: tour ? tour.title : `Tur #${log.tourId}`,
         tourType: tour ? tour.type : 'DOMESTIC',
         basePrice: base,
         appliedPrice: applied,
@@ -380,7 +410,7 @@ export const analyticsService = {
     return {
       logs: formattedLogs,
       totalLogs: formattedLogs.length,
-      estimatedYieldUplift: totalYieldUplift,
+      estimatedYieldUplift: Number(totalYieldUplift.toFixed(2)),
     };
   },
 };

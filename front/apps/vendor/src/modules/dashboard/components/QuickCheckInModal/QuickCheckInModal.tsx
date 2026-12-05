@@ -59,11 +59,30 @@ export const QuickCheckInModal: React.FC<QuickCheckInModalProps> = ({
       setFoundBooking(null);
       setSuccessAnimation(false);
 
-      // Search using getBookings query
+      // Search using getBookings query first; fallback to verifyQr (checkIn) if input is a QR token
       const res = await vendorBookingApi.getBookings({ search: query });
       const items = res.data || [];
 
       if (items.length === 0) {
+        try {
+          const qrRes = await vendorBookingApi.checkIn({ qrToken: query });
+          if (qrRes.data?.verified) {
+            setFoundBooking({
+              id: qrRes.data.bookingNumber,
+              bookingNumber: qrRes.data.bookingNumber,
+              passengerNames: qrRes.data.passengerNames,
+              seatNumbers: qrRes.data.seatNumbers,
+              isCheckedIn: true,
+              checkedInAt: qrRes.data.checkedInAt,
+              tour: { title: qrRes.data.tourTitle },
+            });
+            setSuccessAnimation(true);
+            onSuccess?.();
+            return;
+          }
+        } catch {
+          // Fall through to not found message
+        }
         setErrorMsg(`"${query}" nömrəli bilet və ya aktiv sifariş tapılmadı.`);
         return;
       }

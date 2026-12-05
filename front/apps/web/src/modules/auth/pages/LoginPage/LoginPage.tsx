@@ -1,21 +1,29 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { LoginCard } from './components/LoginCard/LoginCard';
 import { LoginForm } from '../../components/LoginForm/LoginForm';
-import { SocialAuthButtons } from './components/SocialAuthButtons/SocialAuthButtons';
 import { Verify2FAModal } from '../../components/Verify2FAModal/Verify2FAModal';
 import { useAuthActions } from '../../hooks/useAuthActions';
+import { useAuth } from '../../../../shared/context/AuthContext';
 import { LoginPayload } from '@toursales/types';
 import './LoginPage.css';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as any)?.from?.pathname || '/';
+  const { isAuthenticated } = useAuth();
+  const fromState = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const from = fromState?.pathname
+    ? `${fromState.pathname}${fromState.search || ''}${fromState.hash || ''}`
+    : '/';
 
   const { handleLogin, handleVerify2FA, loading } = useAuthActions();
   const [show2FA, setShow2FA] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+
+  if (isAuthenticated) {
+    return <Navigate to={from} replace />;
+  }
 
   const onLoginSubmit = async (payload: LoginPayload) => {
     const result = await handleLogin(payload);
@@ -46,8 +54,6 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <LoginForm onSubmit={onLoginSubmit} isLoading={loading} />
-
-        <SocialAuthButtons />
 
         <div className="login-footer-text">
           <span>Hesabınız yoxdur? </span>

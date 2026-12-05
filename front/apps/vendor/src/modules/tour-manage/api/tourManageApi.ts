@@ -1,6 +1,6 @@
 import { vendorAxiosClient } from '../../../shared/api/vendorAxiosClient';
 import { VENDOR_ENDPOINTS } from '../../../shared/api/vendorEndpoints';
-import { ApiResponse, Tour, ItineraryItem, SeatMatrix } from '@toursales/types';
+import { ApiResponse, Tour, ItineraryItem } from '@toursales/types';
 
 export interface CreateTourPayload {
   title: string;
@@ -19,6 +19,7 @@ export interface CreateTourPayload {
   busType?: 'SPRINTER' | 'STANDARD_48' | 'VIP_30';
   hotelName?: string;
   hotelCategory?: string;
+  mealPlan?: string;
   flightIncluded?: boolean;
   passportVisaRequired?: boolean;
   inclusions: string[];
@@ -55,15 +56,14 @@ export const tourManageApi = {
   },
 
   getTourById: async (id: string): Promise<ApiResponse<Tour>> => {
-    try {
-      const res = await vendorAxiosClient.get<{ status: string; data: Tour } | ApiResponse<Tour>>(VENDOR_ENDPOINTS.TOURS.DETAIL(id));
-      const tour = (res.data as any)?.data || res.data;
-      return { success: true, data: tour };
-    } catch {
-      const all = await tourManageApi.getMyTours();
-      const found = all.data.find((t) => t.id === id) || all.data[0];
-      return { success: true, data: found };
+    const res = await vendorAxiosClient.get<{ status: string; data: Tour } | ApiResponse<Tour>>(
+      VENDOR_ENDPOINTS.TOURS.DETAIL(id)
+    );
+    const tour = (res.data as any)?.data || res.data;
+    if (!tour) {
+      throw new Error('Tur tapılmadı');
     }
+    return { success: true, data: tour };
   },
 
   createTour: async (payload: CreateTourPayload): Promise<ApiResponse<Tour>> => {
@@ -114,14 +114,6 @@ export const tourManageApi = {
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-  },
-
-  configSeats: async (id: string, busType: string): Promise<ApiResponse<SeatMatrix>> => {
-    const res = await vendorAxiosClient.post<ApiResponse<SeatMatrix>>(
-      VENDOR_ENDPOINTS.TOURS.CONFIG_SEATS(id),
-      { busType }
-    );
-    return res.data;
   },
 
   cloneTour: async (

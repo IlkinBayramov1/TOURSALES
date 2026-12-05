@@ -1,3 +1,5 @@
+const escapeRegExp = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 class I18nService {
   constructor() {
     this.dictionary = {
@@ -35,13 +37,16 @@ class I18nService {
   }
 
   translate(key, lang = 'az', params = {}) {
-    const l = lang.toLowerCase();
+    const l = String(lang || 'az').toLowerCase();
     const langDict = this.dictionary[l] || this.dictionary['az'];
-    let text = langDict[key] || this.dictionary['az'][key] || key;
+    let text = langDict[key] || this.dictionary['az'][key] || String(key);
 
-    Object.keys(params).forEach(p => {
-      text = text.replace(new RegExp(`\\{${p}\\}`, 'g'), params[p]);
-    });
+    if (params && typeof params === 'object') {
+      Object.keys(params).forEach((p) => {
+        const escapedKey = escapeRegExp(p);
+        text = text.replace(new RegExp(`\\{${escapedKey}\\}`, 'g'), () => String(params[p] ?? ''));
+      });
+    }
 
     return text;
   }

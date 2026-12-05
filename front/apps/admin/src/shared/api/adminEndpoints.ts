@@ -1,8 +1,12 @@
 export const ADMIN_ENDPOINTS = {
   AUTH: {
     LOGIN: '/auth/login',
+    VERIFY_2FA: '/auth/login/2fa',
     ME: '/auth/me',
     LOGOUT: '/auth/logout',
+  },
+  HEALTH: {
+    READY: '/health/ready',
   },
   DASHBOARD: {
     STATS: '/superadmin/dashboard',
@@ -14,8 +18,8 @@ export const ADMIN_ENDPOINTS = {
     UPDATE_COMMISSION: (id: string) => `/companies/${id}/commission`,
   },
   SUBSCRIPTIONS: {
-    PLANS: '/subscriptions',
-    PLAN_DETAIL: (id: string) => `/subscriptions/${id}`,
+    PLANS: '/subscriptions/plans',
+    PLAN_DETAIL: (id: string) => `/subscriptions/plans/${id}`,
   },
   FINANCE: {
     SUMMARY: '/finance/stats',
@@ -28,11 +32,23 @@ export const ADMIN_ENDPOINTS = {
     LIST: '/superadmin/audit-logs',
   },
   CMS: {
-    BLOGS: '/cms/blogs',
-    BLOG_DETAIL: (id: string) => `/cms/blogs/${id}`,
-    FAQS: '/cms/faqs',
-    FAQ_DETAIL: (id: string) => `/cms/faqs/${id}`,
-    BANNERS: '/cms/banners',
-    BANNER_DETAIL: (id: string) => `/cms/banners/${id}`,
+    BLOGS: '/cms/blog',
+    BLOG_DETAIL: (id: string) => `/cms/blog/${id}`,
+    FAQS: '/cms/faq',
+    FAQ_DETAIL: (id: string) => `/cms/faq/${id}`,
+    ADS: '/ads',
+    AD_STATUS: (id: string) => `/ads/${id}/status`,
+    AD_DETAIL: (id: string) => `/ads/${id}`,
+  },
+  USERS: {
+    LIST: '/users',
+    ANONYMIZE: (id: string) => `/users/${id}/anonymize`,
+  },
+  TOURS: {
+    LIST: '/tours',
+    UPDATE_STATUS: (id: string) => `/tours/${id}/status`,
+  },
+  BOOKINGS: {
+    LIST: '/bookings',
   },
 };

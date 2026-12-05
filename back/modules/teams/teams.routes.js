@@ -1,11 +1,14 @@
 import express from 'express';
 import { teamsController } from './teams.controller.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
+import { roleMiddleware } from '../../middlewares/role.middleware.js';
 import { requireAgencyRole } from '../../middlewares/agency-role.middleware.js';
+import { ROLES } from '../../config/constants.js';
 
 const router = express.Router();
 
 router.use(authMiddleware());
+router.use(roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN));
 
 // Heyət siyahısı və İcazələr matrisi
 router.get('/members', teamsController.getTeamMembers);

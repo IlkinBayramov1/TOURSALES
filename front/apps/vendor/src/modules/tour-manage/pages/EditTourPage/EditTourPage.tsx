@@ -6,6 +6,7 @@ import { Spinner } from '@toursales/ui';
 import { TourFormWizard } from '../../components/TourFormWizard/TourFormWizard';
 import { tourManageApi, CreateTourPayload } from '../../api/tourManageApi';
 import { Tour } from '@toursales/types';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './EditTourPage.css';
 
 export const EditTourPage: React.FC = () => {
@@ -14,6 +15,7 @@ export const EditTourPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const toast = useVendorToast();
 
   useEffect(() => {
     const fetchTour = async () => {
@@ -22,26 +24,25 @@ export const EditTourPage: React.FC = () => {
         setLoading(true);
         const res = await tourManageApi.getTourById(id);
         setTour(res.data);
-      } catch (err) {
-        console.error('Tur tapılmadı:', err);
+      } catch (err: any) {
+        toast.error(err?.response?.data?.msg || err?.message || 'Tur məlumatları tapılmadı.');
       } finally {
         setLoading(false);
       }
     };
 
     fetchTour();
-  }, [id]);
+  }, [id, toast]);
 
   const handleUpdate = async (payload: CreateTourPayload) => {
     if (!id) return;
     try {
       setSubmitting(true);
       await tourManageApi.updateTour(id, payload);
-      alert('Tur məlumatları uğurla yeniləndi!');
+      toast.success('Tur məlumatları uğurla yeniləndi!');
       navigate('/tours');
     } catch (err: any) {
-      console.error('Yeniləmə xətası:', err);
-      alert(err.response?.data?.message || 'Tur yenilənərkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Tur yenilənərkən xəta baş verdi.');
     } finally {
       setSubmitting(false);
     }
@@ -72,26 +73,36 @@ export const EditTourPage: React.FC = () => {
         ) : (
           <div className="vendor-wizard-container">
             <TourFormWizard
+              isEditMode
               initialData={{
                 title: tour?.title,
                 description: tour?.description,
                 type: tour?.type,
                 region: tour?.region,
-                destinationCountry: tour?.destinationCountry || tour?.hotelName,
+                destinationCountry: tour?.destinationCountry,
                 basePrice: tour?.basePrice || (tour as any)?.price,
                 startDate: tour?.startDate,
                 endDate: tour?.endDate || (tour as any)?.endDate,
                 meetingPoint: tour?.meetingPoint,
+                meetingLat: tour?.meetingLat,
+                meetingLng: tour?.meetingLng,
                 images: tour?.images,
                 capacity: tour?.capacity,
                 busType: tour?.busType as any,
                 hotelName: tour?.hotelName,
                 hotelCategory: tour?.hotelCategory,
+                mealPlan: (tour as any)?.mealPlan,
                 flightIncluded: tour?.flightIncluded ?? tour?.hasFlight,
                 passportVisaRequired: tour?.passportVisaRequired ?? tour?.hasVisaSupport,
                 inclusions: tour?.inclusions,
                 exclusions: tour?.exclusions,
                 itinerary: tour?.itinerary,
+                isKarabakh: tour?.isKarabakh,
+                allowInstallments: tour?.allowInstallments,
+                maxInstallmentMonths: tour?.maxInstallmentMonths,
+                allowDeposit: tour?.allowDeposit,
+                depositPercentage: tour?.depositPercentage,
+                depositDueDaysBefore: tour?.depositDueDaysBefore,
               }}
               onSubmit={handleUpdate}
               isLoading={submitting}

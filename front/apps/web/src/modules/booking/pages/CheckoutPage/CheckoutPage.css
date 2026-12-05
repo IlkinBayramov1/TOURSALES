@@ -360,6 +360,55 @@
   font-size: 0.8rem;
 }
 
+/* International Travel Notice Card */
+.web-foreign-travel-notice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, rgba(59, 130, 246, 0.04) 100%);
+  border: 1px solid rgba(2, 132, 199, 0.25);
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.06);
+}
+
+.foreign-notice-icon-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #0284c7;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.3);
+}
+
+.foreign-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.foreign-notice-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0369a1;
+}
+
+.foreign-notice-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.foreign-notice-desc strong {
+  color: #0f172a;
+}
+
 @media (max-width: 640px) {
   .scheme-toggle-pills {
     grid-template-columns: 1fr;

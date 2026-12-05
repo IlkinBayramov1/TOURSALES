@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Button } from '@toursales/ui';
+import { Building2 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useVendorAuth } from '../../../../shared/context/VendorAuthContext';
 import './RegisterPage.css';
@@ -14,7 +15,7 @@ export const RegisterPage: React.FC = () => {
     phone: '',
     password: '',
     companyName: '',
-    voen: ''
+    voen: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,14 +26,21 @@ export const RegisterPage: React.FC = () => {
       setLoading(true);
       setError(null);
       await register({
-        name: formData.name,
-        email: formData.email,
-        phone: formData.phone,
-        password: formData.password
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
+        password: formData.password,
+        companyName: formData.companyName.trim(),
+        companyVoen: formData.voen.trim(),
       });
-      navigate('/');
+      navigate('/', { replace: true });
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Qeydiyyat zamanı xəta baş verdi');
+      setError(
+        err?.response?.data?.msg ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Qeydiyyat zamanı xəta baş verdi'
+      );
     } finally {
       setLoading(false);
     }
@@ -43,10 +51,16 @@ export const RegisterPage: React.FC = () => {
       <div className="vendor-register-card">
         <div className="vendor-auth-header">
           <div className="vendor-auth-brand">
-            <span>🏢</span> TOURSALES Vendor
+            <span className="vendor-auth-brand-icon">
+              <Building2 size={22} strokeWidth={1.75} />
+            </span>
+            <span>TOURSALES</span>
+            <span className="vendor-auth-brand-badge">PARTNER</span>
           </div>
           <h1 className="vendor-auth-title">Agentlik Qeydiyyatı</h1>
-          <p className="vendor-auth-subtitle">Platformaya qoşulun və biletlərinizi minlərlə müştəriyə satın</p>
+          <p className="vendor-auth-subtitle">
+            Platformaya qoşulun və turlarınızı minlərlə müştəriyə təqdim edin
+          </p>
         </div>
 
         {error && <div className="vendor-auth-error">{error}</div>}
@@ -54,8 +68,9 @@ export const RegisterPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="vendor-auth-form">
           <div className="vendor-grid-2">
             <div className="vendor-auth-field">
-              <label>Agentlik / Şirkət Adı</label>
+              <label htmlFor="reg-company-name">Agentlik / Şirkət Adı</label>
               <input
+                id="reg-company-name"
                 type="text"
                 placeholder="Məs: Caspian Travel MMC"
                 value={formData.companyName}
@@ -64,8 +79,9 @@ export const RegisterPage: React.FC = () => {
               />
             </div>
             <div className="vendor-auth-field">
-              <label>VÖEN</label>
+              <label htmlFor="reg-voen">VÖEN</label>
               <input
+                id="reg-voen"
                 type="text"
                 placeholder="10 rəqəmli VÖEN"
                 value={formData.voen}
@@ -77,8 +93,9 @@ export const RegisterPage: React.FC = () => {
 
           <div className="vendor-grid-2">
             <div className="vendor-auth-field">
-              <label>Məsul Şəxs (Ad və Soyad)</label>
+              <label htmlFor="reg-name">Məsul Şəxs (Ad və Soyad)</label>
               <input
+                id="reg-name"
                 type="text"
                 placeholder="Adınız və Soyadınız"
                 value={formData.name}
@@ -87,8 +104,9 @@ export const RegisterPage: React.FC = () => {
               />
             </div>
             <div className="vendor-auth-field">
-              <label>Əlaqə Telefonu</label>
+              <label htmlFor="reg-phone">Əlaqə Telefonu</label>
               <input
+                id="reg-phone"
                 type="tel"
                 placeholder="+994 50 123 45 67"
                 value={formData.phone}
@@ -100,8 +118,9 @@ export const RegisterPage: React.FC = () => {
 
           <div className="vendor-grid-2">
             <div className="vendor-auth-field">
-              <label>E-poçt Ünvanı</label>
+              <label htmlFor="reg-email">E-poçt Ünvanı</label>
               <input
+                id="reg-email"
                 type="email"
                 placeholder="info@caspiantravel.az"
                 value={formData.email}
@@ -110,10 +129,12 @@ export const RegisterPage: React.FC = () => {
               />
             </div>
             <div className="vendor-auth-field">
-              <label>Şifrə</label>
+              <label htmlFor="reg-password">Şifrə</label>
               <input
+                id="reg-password"
                 type="password"
                 placeholder="Minimum 8 simvol"
+                minLength={8}
                 value={formData.password}
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                 required
@@ -121,7 +142,13 @@ export const RegisterPage: React.FC = () => {
             </div>
           </div>
 
-          <Button variant="primary" size="lg" type="submit" isLoading={loading} style={{ width: '100%', marginTop: '0.5rem' }}>
+          <Button
+            variant="primary"
+            size="lg"
+            type="submit"
+            isLoading={loading}
+            className="vendor-auth-submit-btn"
+          >
             Qeydiyyatdan Keç
           </Button>
         </form>

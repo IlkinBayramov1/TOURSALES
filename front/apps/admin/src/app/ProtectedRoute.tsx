@@ -13,7 +13,7 @@ export const ProtectedRoute: React.FC = () => {
         alignItems: 'center',
         justifyContent: 'center',
         minHeight: '100vh',
-        backgroundColor: 'var(--color-bg-primary)'
+        backgroundColor: 'var(--bg-app)'
       }}>
         <Spinner size="lg" />
       </div>

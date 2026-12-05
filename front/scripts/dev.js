@@ -54,18 +54,19 @@ if (isWin) {
       }),
     ]);
 
+    // Əvvəlcə Vendor (5174) və Admin (5175) dinləməyə başlasın, sonra Web (5173)
     await Promise.all([
-      webServer.listen(),
       vendorServer.listen(),
       adminServer.listen(),
     ]);
+    await webServer.listen();
 
     const durationMs = Date.now() - startTime;
 
     console.log('\n\x1b[36m%s\x1b[0m \x1b[90m(%sms)\x1b[0m', '➜ TOURSALES — Portallar Aktivdir', durationMs);
-    console.log('  ➜ \x1b[1m\x1b[34mWeb Portal:\x1b[0m     http://127.0.0.1:5173/');
-    console.log('  ➜ \x1b[1m\x1b[33mVendor Portalı:\x1b[0m  http://127.0.0.1:5173/vendor/');
-    console.log('  ➜ \x1b[1m\x1b[35mAdmin Portalı:\x1b[0m   http://127.0.0.1:5173/admin/\n');
+    console.log('  ➜ \x1b[1m\x1b[34mWeb Portal:\x1b[0m     http://localhost:5173/');
+    console.log('  ➜ \x1b[1m\x1b[33mVendor Portalı:\x1b[0m  http://localhost:5173/vendor/');
+    console.log('  ➜ \x1b[1m\x1b[35mAdmin Portalı:\x1b[0m   http://localhost:5173/admin/\n');
 
     // Graceful Shutdown
     const shutdown = async () => {

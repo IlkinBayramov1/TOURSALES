@@ -21,10 +21,10 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ allowedRoles, children }) 
 
   const getRoleLabel = (role: AgencyRole) => {
     switch (role) {
-      case 'OWNER': return '👑 Şirkət Rəhbəri';
-      case 'MANAGER': return '🛡️ Menecer';
-      case 'ACCOUNTANT': return '📊 Mühasib';
-      case 'GUIDE': return '📱 Bələdçi';
+      case 'OWNER': return 'Şirkət Rəhbəri';
+      case 'MANAGER': return 'Menecer';
+      case 'ACCOUNTANT': return 'Mühasib';
+      case 'GUIDE': return 'Bələdçi';
       default: return role;
     }
   };

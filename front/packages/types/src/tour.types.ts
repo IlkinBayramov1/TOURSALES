@@ -37,6 +37,8 @@ export interface BusSeat {
   lockedBy?: string;
   lockExpiresAt?: string;
   priceModifier?: number;
+  isVendorHold?: boolean;
+  holdReason?: string;
 }
 
 export interface SeatMatrix {
@@ -73,6 +75,8 @@ export interface Tour {
   destinationCountry?: string;
   basePrice: number;
   price?: number;
+  dynamicPrice?: number;
+  soldSeats?: number;
   isVIP?: boolean;
   currency: string;
   startDate: string;
@@ -111,6 +115,9 @@ export interface Tour {
     isVerified: boolean;
   } | null;
   isKarabakh?: boolean;
+  durationDays?: number;
+  isWeekend?: boolean;
+  regions?: string[];
   hasVisaSupport?: boolean;
   hasFlight?: boolean;
   flightIncluded?: boolean;
@@ -238,15 +245,29 @@ export interface GuideTourItem {
 export interface TourFilterParams {
   type?: TourType;
   category?: string;
+  transportType?: string;
+  transportTypes?: string;
   companyId?: string;
   region?: string;
+  regions?: string;
   minPrice?: number;
   maxPrice?: number;
   startDate?: string;
   endDate?: string;
+  duration?: string;
+  durations?: string;
   rating?: number;
+  minRating?: number;
   search?: string;
-  sortBy?: 'price_asc' | 'price_desc' | 'rating' | 'newest';
+  flightOnly?: boolean;
+  hotelOnly?: boolean;
+  hasFlight?: boolean;
+  hotelCategory?: string;
+  hotelCategories?: string;
+  allowDeposit?: boolean;
+  allowInstallments?: boolean;
+  visaFree?: boolean;
+  sortBy?: 'price_asc' | 'price_desc' | 'rating' | 'newest' | 'popular' | 'soonest' | 'date_asc';
   page?: number;
   limit?: number;
 }

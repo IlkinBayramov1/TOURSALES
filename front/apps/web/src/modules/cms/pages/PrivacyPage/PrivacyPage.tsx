@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShieldCheck, Calendar } from 'lucide-react';
 import { Spinner, Card } from '@toursales/ui';
 import { cmsApi, LegalPageContent } from '../../api/cmsApi';
+import { sanitizeCmsHtml } from '../../utils/sanitizeHtml';
 import './PrivacyPage.css';
 
 export const PrivacyPage: React.FC = () => {
@@ -14,8 +15,8 @@ export const PrivacyPage: React.FC = () => {
         setLoading(true);
         const res = await cmsApi.getLegalPage('privacy');
         setData(res.data);
-      } catch (err) {
-        console.error('Məxfilik siyasəti yüklənərkən xəta:', err);
+      } catch {
+        setData(null);
       } finally {
         setLoading(false);
       }
@@ -24,18 +25,26 @@ export const PrivacyPage: React.FC = () => {
     fetchPrivacy();
   }, []);
 
+  const updatedLabel = data?.updatedAt
+    ? new Date(data.updatedAt).toLocaleDateString('az-AZ', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '1 Yanvar 2026';
+
   return (
     <div className="web-legal-page">
       <div className="web-legal-container">
         <div className="web-legal-header">
-          <div className="web-legal-badge">
-            <ShieldCheck size={16} />
+          <div className="web-privacy-badge">
+            <ShieldCheck size={16} strokeWidth={1.75} />
             <span>MƏXFİLİK VƏ TƏHLÜKƏSİZLİK</span>
           </div>
           <h1>{data?.title || 'Məxfilik Siyasəti'}</h1>
           <div className="web-legal-update-date">
-            <Calendar size={14} />
-            <span>Son yenilənmə: 1 Yanvar 2026</span>
+            <Calendar size={14} strokeWidth={1.75} />
+            <span>Son yenilənmə: {updatedLabel}</span>
           </div>
         </div>
 
@@ -48,7 +57,7 @@ export const PrivacyPage: React.FC = () => {
           <Card variant="default" className="web-legal-content-card">
             <div
               className="web-legal-body"
-              dangerouslySetInnerHTML={{ __html: data?.content || '' }}
+              dangerouslySetInnerHTML={{ __html: sanitizeCmsHtml(data?.content) }}
             />
           </Card>
         )}

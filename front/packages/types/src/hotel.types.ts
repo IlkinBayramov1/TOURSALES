@@ -199,19 +199,26 @@ export interface HotelListResponse {
 }
 
 export interface CreateHotelBookingPayload {
+  hotelId?: string;
   roomTypeId: string;
   checkInDate: string;
   checkOutDate: string;
   roomsCount?: number;
   guestsCount?: number;
-  guestName: string;
-  guestPhone: string;
+  primaryGuestName?: string;
+  primaryGuestPhone?: string;
+  primaryGuestEmail?: string;
+  guestNotes?: string;
+  paymentMethod?: string;
+  linkedTourBookingId?: string;
+  /* Legacy aliases retained for migration compatibility */
+  guestName?: string;
+  guestPhone?: string;
   guestEmail?: string;
   specialRequests?: string;
   paymentType?: 'DEPOSIT_30' | 'FULL_PAYMENT';
   paymentProvider?: string;
   installmentMonths?: number;
-  linkedTourBookingId?: string;
 }
 
 export interface HotelSearchParams {

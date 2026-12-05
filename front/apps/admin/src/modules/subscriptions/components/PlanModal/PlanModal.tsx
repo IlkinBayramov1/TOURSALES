@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@toursales/ui';
-import { SubscriptionPlan } from '@toursales/types';
-import { subscriptionsAdminApi } from '../../subscriptionsAdminApi';
+import { AdminPlanItem, subscriptionsAdminApi } from '../../subscriptionsAdminApi';
+import { useAdminToast } from '../../../../shared/context/AdminToastContext';
+import { getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './PlanModal.css';
 
 interface PlanModalProps {
-  plan: SubscriptionPlan | null;
+  plan: AdminPlanItem | null;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
@@ -17,40 +18,75 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const [name, setName] = useState(plan?.name || '');
-  const [monthlyPrice, setMonthlyPrice] = useState(plan?.monthlyPrice?.toString() || '0');
-  const [commissionRate, setCommissionRate] = useState(plan?.commissionRate?.toString() || '5');
-  const [maxTours, setMaxTours] = useState(plan?.maxTours?.toString() || '20');
-  const [features, setFeatures] = useState(plan?.features?.join('\n') || '');
+  const toast = useAdminToast();
+  const [name, setName] = useState('');
+  const [monthlyPrice, setMonthlyPrice] = useState('0');
+  const [domesticCommission, setDomesticCommission] = useState('5');
+  const [foreignCommission, setForeignCommission] = useState('7');
+  const [features, setFeatures] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setName(plan?.name || '');
+      setMonthlyPrice(String(plan?.monthlyPrice ?? 0));
+      setDomesticCommission(String(plan?.domesticCommission ?? plan?.commissionRate ?? 5));
+      setForeignCommission(String(plan?.foreignCommission ?? plan?.domesticCommission ?? 7));
+      setFeatures((plan?.features || []).join('\n'));
+      setError(null);
+    }
+  }, [plan, isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPrice = Number(monthlyPrice);
+    const parsedDomestic = Number(domesticCommission);
+    const parsedForeign = Number(foreignCommission);
+
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setError('Aylıq qiymət düzgün daxil edilməyib.');
+      return;
+    }
+    if (!Number.isFinite(parsedDomestic) || parsedDomestic < 0 || parsedDomestic > 100) {
+      setError('Daxili tur komissiyası 0-100 arasında olmalıdır.');
+      return;
+    }
+    if (!Number.isFinite(parsedForeign) || parsedForeign < 0 || parsedForeign > 100) {
+      setError('Xarici tur komissiyası 0-100 arasında olmalıdır.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       const payload = {
-        name,
-        monthlyPrice: parseFloat(monthlyPrice) || 0,
-        currency: 'AZN',
-        commissionRate: parseFloat(commissionRate) || 5,
-        maxTours: parseInt(maxTours, 10) || 10,
-        features: features.split('\n').map((f) => f.trim()).filter(Boolean),
+        name: name.trim(),
+        monthlyPrice: parsedPrice,
+        domesticCommission: parsedDomestic,
+        foreignCommission: parsedForeign,
+        features: features
+          .split('\n')
+          .map((f) => f.trim())
+          .filter(Boolean),
       };
 
       if (plan) {
         await subscriptionsAdminApi.updatePlan(plan.id, payload);
+        toast.success('Abunəlik planı yeniləndi.');
       } else {
         await subscriptionsAdminApi.createPlan(payload);
+        toast.success('Yeni abunəlik planı yaradıldı.');
       }
 
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Plan saxlanılarkən xəta baş verdi');
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Plan saxlanılarkən xəta baş verdi');
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -61,11 +97,11 @@ export const PlanModal: React.FC<PlanModalProps> = ({
       <div className="plan-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="plan-modal-header">
           <h3>{plan ? 'Abunəlik Planını Redaktə Et' : 'Yeni Abunəlik Planı Yarat'}</h3>
-          <button type="button" className="plan-close-btn" onClick={onClose}>×</button>
+          <button type="button" className="plan-close-btn" onClick={onClose} aria-label="Bağla">×</button>
         </div>
 
         {error && (
-          <div style={{ color: 'var(--color-error)', fontSize: '0.875rem', marginBottom: '1rem' }}>
+          <div style={{ color: 'var(--error-600)', fontSize: '0.875rem', marginBottom: '1rem' }}>
             {error}
           </div>
         )}
@@ -82,40 +118,43 @@ export const PlanModal: React.FC<PlanModalProps> = ({
             />
           </div>
 
+          <div className="plan-form-group">
+            <label>Aylıq Qiymət (AZN)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={monthlyPrice}
+              onChange={(e) => setMonthlyPrice(e.target.value)}
+              required
+            />
+          </div>
+
           <div className="plan-grid-2">
             <div className="plan-form-group">
-              <label>Aylıq Qiymət (AZN)</label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={monthlyPrice}
-                onChange={(e) => setMonthlyPrice(e.target.value)}
-                required
-              />
-            </div>
-            <div className="plan-form-group">
-              <label>Platforma Komissiyası (%)</label>
+              <label>Daxili Tur Komissiyası (%)</label>
               <input
                 type="number"
                 min="0"
                 max="100"
                 step="0.1"
-                value={commissionRate}
-                onChange={(e) => setCommissionRate(e.target.value)}
+                value={domesticCommission}
+                onChange={(e) => setDomesticCommission(e.target.value)}
                 required
               />
             </div>
-          </div>
-
-          <div className="plan-form-group">
-            <label>Maksimum Aktiv Tur Limiti (-1 limitsiz)</label>
-            <input
-              type="number"
-              value={maxTours}
-              onChange={(e) => setMaxTours(e.target.value)}
-              required
-            />
+            <div className="plan-form-group">
+              <label>Xarici Tur Komissiyası (%)</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                value={foreignCommission}
+                onChange={(e) => setForeignCommission(e.target.value)}
+                required
+              />
+            </div>
           </div>
 
           <div className="plan-form-group">
@@ -130,7 +169,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
           </div>
 
           <div className="plan-modal-actions">
-            <Button variant="secondary" onClick={onClose} disabled={loading}>
+            <Button variant="secondary" type="button" onClick={onClose} disabled={loading}>
               Ləğv et
             </Button>
             <Button variant="primary" type="submit" isLoading={loading}>

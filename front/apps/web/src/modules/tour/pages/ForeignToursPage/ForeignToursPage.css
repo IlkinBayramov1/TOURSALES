@@ -1,24 +1,26 @@
-.web-foreign-page {
-  padding: 2rem 0 5rem;
+/* ==========================================================================
+   FOREIGN TOURS CATALOG PAGE (CORPORATE LIGHT - MATCHING HOTEL CATALOG)
+   ========================================================================== */
+
+.web-foreign-catalog-page {
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 32px 32px 100px 32px;
+  color: #0f172a;
 }
 
-.web-foreign-catalog-section {
-  margin-bottom: 3.5rem;
+.web-foreign-layout-grid {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 36px;
+  align-items: flex-start;
 }
 
-.web-foreign-section-header {
+.web-foreign-results-area {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.web-foreign-section-title {
-  font-size: 1.65rem;
-  font-weight: 800;
-  margin: 0;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .web-foreign-loading {
@@ -26,15 +28,38 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 4rem;
-  gap: 1rem;
-  color: var(--text-muted);
+  padding: 80px 0;
+  gap: 14px;
+  color: #64748b;
+  font-size: 0.95rem;
 }
 
 .web-foreign-error {
-  background: var(--error-bg);
-  color: var(--error-400);
-  padding: 1.5rem;
-  border-radius: var(--radius-md);
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 24px;
+  border-radius: 12px;
   text-align: center;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.web-foreign-pagination-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+
+@media (max-width: 1024px) {
+  .web-foreign-layout-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  .web-foreign-catalog-page {
+    padding: 16px 16px 60px 16px;
+  }
 }

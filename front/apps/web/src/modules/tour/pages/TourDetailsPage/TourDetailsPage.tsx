@@ -1,5 +1,5 @@
 import React from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ChevronRight, Image as ImageIcon, ArrowLeft } from 'lucide-react';
 import { useTourDetail } from '../../hooks/useTourDetail';
 import { useTourDetailsState, TourTab } from './hooks/useTourDetailsState';
@@ -18,6 +18,7 @@ import './TourDetailsPage.css';
 
 export const TourDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { tour, loading, error, refetch } = useTourDetail(id);
   const {
     activeTab,
@@ -44,11 +45,13 @@ export const TourDetailsPage: React.FC = () => {
         <p style={{ color: 'var(--text-secondary)', margin: '1rem 0 2rem' }}>
           {error || 'Axtardığınız tur mövcud deyil və ya ləğv edilmişdir.'}
         </p>
-        <Link to="/tours">
-          <Button variant="primary" leftIcon={<ArrowLeft size={16} />}>
-            Bütün Turlara Qayıt
-          </Button>
-        </Link>
+        <Button
+          variant="primary"
+          leftIcon={<ArrowLeft size={16} />}
+          onClick={() => navigate('/tours')}
+        >
+          Bütün Turlara Qayıt
+        </Button>
       </div>
     );
   }

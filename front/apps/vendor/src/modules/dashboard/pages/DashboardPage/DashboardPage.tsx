@@ -32,6 +32,8 @@ import { RecentBookingsTable } from '../../components/RecentBookingsTable/Recent
 import { QuickManifestModal } from '../../components/QuickManifestModal/QuickManifestModal';
 import { QuickCheckInModal } from '../../components/QuickCheckInModal/QuickCheckInModal';
 import { vendorDashboardApi, VendorStats } from '../../api/vendorDashboardApi';
+import { useVendorAuth } from '../../../../shared/context/VendorAuthContext';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './DashboardPage.css';
 
 const PERIOD_MAP: Record<string, string> = {
@@ -43,9 +45,15 @@ const PERIOD_MAP: Record<string, string> = {
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const { activeAgencyRole } = useVendorAuth();
+  const toast = useVendorToast();
+  const canCreateTour = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const canViewFinance = activeAgencyRole === 'OWNER' || activeAgencyRole === 'ACCOUNTANT';
+
   const [stats, setStats] = useState<VendorStats | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [dateRange, setDateRange] = useState('Bu Ay');
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
@@ -59,14 +67,15 @@ export const DashboardPage: React.FC = () => {
     try {
       if (!isSilent) setLoading(true);
       else setRefreshing(true);
+      setFetchError(null);
 
       const res = await vendorDashboardApi.getStats(period);
       if (res.data) {
         setStats(res.data);
         setLastUpdated(new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       }
-    } catch (err) {
-      console.error('Statistika yüklənərkən xəta:', err);
+    } catch (err: any) {
+      setFetchError(err?.response?.data?.msg || err?.message || 'Statistika məlumatları yüklənə bilmədi.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -98,9 +107,9 @@ export const DashboardPage: React.FC = () => {
       setIsExporting(true);
       const period = PERIOD_MAP[dateRange] || 'month';
       await vendorDashboardApi.exportReport(period);
-    } catch (err) {
-      console.error('Hesabat ixrac xətası:', err);
-      alert('Hesabat ixrac edilərkən xəta baş verdi');
+      toast.success('Hesabat uğurla ixrac edildi.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || 'Hesabat ixrac edilərkən xəta baş verdi');
     } finally {
       setIsExporting(false);
     }
@@ -240,21 +249,50 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
+      {fetchError && (
+        <div className="vendor-alerts-banner-container">
+          <div className="vendor-alert-card alert-danger">
+            <div className="vendor-alert-left">
+              <div className="vendor-alert-icon-box">
+                <AlertCircle size={18} strokeWidth={1.75} />
+              </div>
+              <div className="vendor-alert-content">
+                <div className="vendor-alert-title-row">
+                  <span className="vendor-alert-title">Məlumatların Yüklənməsi Xətası</span>
+                </div>
+                <p className="vendor-alert-desc">{fetchError}</p>
+              </div>
+            </div>
+            <div className="vendor-alert-right">
+              <button
+                type="button"
+                className="vendor-alert-action-btn"
+                onClick={handleRefresh}
+              >
+                <span>Yenidən cəhd et</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quick Action Shortcuts Bar */}
       <div className="vendor-quick-actions-bar">
-        <button 
-          type="button" 
-          className="vendor-quick-action-card" 
-          onClick={() => navigate('/tours/create')}
-        >
-          <div className="quick-action-icon qa-purple">
-            <PlusCircle size={20} />
-          </div>
-          <div className="quick-action-text">
-            <strong>Yeni Tur Yarat</strong>
-            <span>Daxili və ya xarici tur əlavə et</span>
-          </div>
-        </button>
+        {canCreateTour && (
+          <button 
+            type="button" 
+            className="vendor-quick-action-card" 
+            onClick={() => navigate('/tours/create')}
+          >
+            <div className="quick-action-icon qa-purple">
+              <PlusCircle size={16} strokeWidth={1.75} />
+            </div>
+            <div className="quick-action-text">
+              <strong>Yeni Tur Yarat</strong>
+              <span>Daxili və ya xarici tur əlavə et</span>
+            </div>
+          </button>
+        )}
 
         <button 
           type="button" 
@@ -262,7 +300,7 @@ export const DashboardPage: React.FC = () => {
           onClick={() => setIsCheckInOpen(true)}
         >
           <div className="quick-action-icon qa-blue">
-            <QrCode size={20} />
+            <QrCode size={16} strokeWidth={1.75} />
           </div>
           <div className="quick-action-text">
             <strong>Bilet Yoxlanışı (Minik)</strong>
@@ -270,19 +308,21 @@ export const DashboardPage: React.FC = () => {
           </div>
         </button>
 
-        <button 
-          type="button" 
-          className="vendor-quick-action-card" 
-          onClick={() => navigate('/finance')}
-        >
-          <div className="quick-action-icon qa-green">
-            <Wallet size={20} />
-          </div>
-          <div className="quick-action-text">
-            <strong>Balans və Çıxarış</strong>
-            <span>{stats?.isFinancialMasked ? 'Məxfi (Rəhbərlik)' : `Mövcud: ${availableBalance.toLocaleString()} ₼`}</span>
-          </div>
-        </button>
+        {canViewFinance && (
+          <button 
+            type="button" 
+            className="vendor-quick-action-card" 
+            onClick={() => navigate('/finance')}
+          >
+            <div className="quick-action-icon qa-green">
+              <Wallet size={16} strokeWidth={1.75} />
+            </div>
+            <div className="quick-action-text">
+              <strong>Balans və Çıxarış</strong>
+              <span>{stats?.isFinancialMasked ? 'Məxfi (Rəhbərlik)' : `Mövcud: ${availableBalance.toLocaleString()} ₼`}</span>
+            </div>
+          </button>
+        )}
 
         <button 
           type="button" 
@@ -290,7 +330,7 @@ export const DashboardPage: React.FC = () => {
           onClick={() => setIsManifestOpen(true)}
         >
           <div className="quick-action-icon qa-orange">
-            <Users size={20} />
+            <Users size={16} strokeWidth={1.75} />
           </div>
           <div className="quick-action-text">
             <strong>Sərnişin Manifesti</strong>
@@ -313,7 +353,7 @@ export const DashboardPage: React.FC = () => {
               <div className="vendor-kpi-header">
                 <span className="vendor-kpi-label">Ümumi Gəlir</span>
                 <div className="vendor-kpi-iconbox box-blue">
-                  <DollarSign size={20} />
+                  <DollarSign size={15} strokeWidth={1.75} />
                 </div>
               </div>
               <div className="vendor-kpi-body">
@@ -360,7 +400,7 @@ export const DashboardPage: React.FC = () => {
               <div className="vendor-kpi-header">
                 <span className="vendor-kpi-label">Satılmış Biletlər</span>
                 <div className="vendor-kpi-iconbox box-green">
-                  <Ticket size={20} />
+                  <Ticket size={15} strokeWidth={1.75} />
                 </div>
               </div>
               <div className="vendor-kpi-body">
@@ -385,7 +425,7 @@ export const DashboardPage: React.FC = () => {
               <div className="vendor-kpi-header">
                 <span className="vendor-kpi-label">Aktiv Turlar</span>
                 <div className="vendor-kpi-iconbox box-purple">
-                  <Map size={20} />
+                  <Map size={15} strokeWidth={1.75} />
                 </div>
               </div>
               <div className="vendor-kpi-body">
@@ -407,7 +447,7 @@ export const DashboardPage: React.FC = () => {
               <div className="vendor-kpi-header">
                 <span className="vendor-kpi-label">Mövcud Balans</span>
                 <div className="vendor-kpi-iconbox box-orange">
-                  <TrendingUp size={20} />
+                  <TrendingUp size={15} strokeWidth={1.75} />
                 </div>
               </div>
               <div className="vendor-kpi-body">

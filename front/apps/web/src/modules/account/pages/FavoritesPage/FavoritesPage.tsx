@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, Compass, Search, Trash2, Info, LogIn, Filter, SlidersHorizontal } from 'lucide-react';
+import { Heart, Compass, Search, Trash2, Info, LogIn, SlidersHorizontal } from 'lucide-react';
 import { Card, Button, Spinner } from '@toursales/ui';
-import { AccountSidebar } from '../../components/AccountSidebar/AccountSidebar';
+import { AccountLayout } from '../../components/AccountLayout/AccountLayout';
 import { TourCard } from '@/modules/tour/components/TourCard/TourCard';
 import { useFavorites } from '@/shared/context/FavoritesContext';
 import { useAuth } from '@/shared/hooks/useAuth';
@@ -55,14 +55,8 @@ export const FavoritesPage: React.FC = () => {
   };
 
   return (
-    <div className="web-account-layout-container">
-      <div className="web-account-grid">
-        <aside className="web-account-sidebar-col">
-          <AccountSidebar />
-        </aside>
-
-        <main className="web-account-main-col">
-          {/* Guest Advisory Banner */}
+    <AccountLayout>
+      {/* Guest Advisory Banner */}
           {!isAuthenticated && (
             <div className="web-favorites-guest-banner">
               <div className="web-guest-banner-icon">
@@ -138,14 +132,14 @@ export const FavoritesPage: React.FC = () => {
                   className={`web-fav-filter-chip ${selectedFilter === 'DOMESTIC' ? 'active' : ''}`}
                   onClick={() => setSelectedFilter('DOMESTIC')}
                 >
-                  🇦🇿 Daxili
+                  Daxili Turlar
                 </button>
                 <button
                   type="button"
                   className={`web-fav-filter-chip ${selectedFilter === 'FOREIGN' ? 'active' : ''}`}
                   onClick={() => setSelectedFilter('FOREIGN')}
                 >
-                  ✈️ Xarici
+                  Xarici Turlar
                 </button>
               </div>
             </div>
@@ -175,7 +169,7 @@ export const FavoritesPage: React.FC = () => {
             <div className="web-favorites-no-results">
               <SlidersHorizontal size={36} className="web-no-results-icon" />
               <h3>Axtarışa uyğun seçilmiş tur tapılmadı</h3>
-              <p>"{searchTerm}" üzrə heç bir nəticə çıxmadı. Filterləri sıfırlayın və ya axtarış sözünü dəyişin.</p>
+              <p>"{searchTerm}" üzrə heç bir nəticə çıxmadı. Filtrləri sıfırlayın və ya axtarış sözünü dəyişin.</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -184,7 +178,7 @@ export const FavoritesPage: React.FC = () => {
                   setSelectedFilter('ALL');
                 }}
               >
-                Filterləri Sıfırla
+                Filtrləri Sıfırla
               </Button>
             </div>
           ) : (
@@ -199,8 +193,6 @@ export const FavoritesPage: React.FC = () => {
               ))}
             </div>
           )}
-        </main>
-      </div>
-    </div>
+    </AccountLayout>
   );
 };

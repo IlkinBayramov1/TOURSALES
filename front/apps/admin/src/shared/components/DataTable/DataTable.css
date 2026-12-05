@@ -1,7 +1,7 @@
 .admin-data-table-card {
-  background-color: var(--color-bg-elevated);
+  background-color: var(--bg-surface);
   border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border-default);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
@@ -11,7 +11,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-default);
   gap: 1rem;
 }
 
@@ -24,15 +25,17 @@
   width: 100%;
   padding: 0.625rem 1rem;
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-bg-primary);
-  color: var(--color-text-primary);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
   font-size: 0.875rem;
 }
 
 .admin-table-search input:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--brand-primary);
+  background-color: var(--bg-surface);
+  box-shadow: 0 0 0 3px var(--border-focus);
 }
 
 .admin-table-header-actions {
@@ -52,21 +55,22 @@
 }
 
 .admin-data-table th {
-  padding: 1rem 1.5rem;
+  padding: 0.875rem 1.25rem;
   font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-text-secondary);
-  background-color: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-border);
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-subtle);
+  border-bottom: 1px solid var(--border-default);
+  white-space: nowrap;
 }
 
 .admin-data-table td {
-  padding: 1.125rem 1.5rem;
+  padding: 1rem 1.25rem;
   font-size: 0.875rem;
-  color: var(--color-text-primary);
-  border-bottom: 1px solid var(--color-border);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .admin-data-table tr:last-child td {
@@ -74,14 +78,14 @@
 }
 
 .admin-data-table tr:hover td {
-  background-color: rgba(37, 99, 235, 0.02);
+  background-color: var(--primary-50);
 }
 
 .admin-table-loading-cell,
 .admin-table-empty-cell {
   text-align: center;
   padding: 3rem 1.5rem;
-  color: var(--color-text-secondary);
+  color: var(--text-secondary);
 }
 
 .admin-table-pagination {
@@ -89,13 +93,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-top: 1px solid var(--color-border);
-  background-color: var(--color-bg-secondary);
+  border-top: 1px solid var(--border-default);
+  background-color: var(--bg-surface-subtle);
 }
 
 .admin-pagination-info {
   font-size: 0.8125rem;
-  color: var(--color-text-secondary);
+  color: var(--text-secondary);
 }
 
 .admin-pagination-controls {

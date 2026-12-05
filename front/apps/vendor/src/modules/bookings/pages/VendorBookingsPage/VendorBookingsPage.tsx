@@ -23,9 +23,11 @@ import { PassengerRosterTable } from '../../components/PassengerRosterTable/Pass
 import { BookingDetailModal } from '../../components/BookingDetailModal/BookingDetailModal';
 import { vendorBookingApi, RosterPassenger, BookingStats } from '../../api/vendorBookingApi';
 import { tourManageApi } from '../../../tour-manage/api/tourManageApi';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './VendorBookingsPage.css';
 
 export const VendorBookingsPage: React.FC = () => {
+  const toast = useVendorToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedTourIdFromUrl = searchParams.get('tourId');
 
@@ -165,8 +167,7 @@ export const VendorBookingsPage: React.FC = () => {
       await vendorBookingApi.bulkCheckIn(tourIdToProcess);
       await fetchData();
     } catch (err: any) {
-      console.error('Kütləvi minik xətası:', err);
-      alert(err.response?.data?.msg || err.response?.data?.message || 'Kütləvi minik icra edilə bilmədi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Kütləvi minik icra edilə bilmədi.');
     } finally {
       setLoading(false);
     }
@@ -179,8 +180,7 @@ export const VendorBookingsPage: React.FC = () => {
       setReminderSuccessId(booking.id);
       setTimeout(() => setReminderSuccessId(null), 3000);
     } catch (err: any) {
-      console.error('Qalıq bildirişi göndərilərkən xəta:', err);
-      alert(err.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
     } finally {
       setSendingReminderId(null);
     }
@@ -193,10 +193,10 @@ export const VendorBookingsPage: React.FC = () => {
       key: 'bookingNumber',
       header: 'Bilet №',
       render: (b: Booking) => (
-        <button
+          <button
           type="button"
           onClick={() => setModalBooking(b)}
-          className="font-mono font-bold text-primary-600 hover:underline cursor-pointer text-left bg-transparent border-0 p-0"
+          className="vbp-ticket-link"
           title="Təfərrüatlara bax"
         >
           {b.bookingNumber}
@@ -269,12 +269,12 @@ export const VendorBookingsPage: React.FC = () => {
           <div>
             <strong>{total} AZN</strong>
             {isPartiallyPaid && remaining > 0 && (
-              <div className="text-xs text-amber-600 font-semibold mt-0.5">
+              <div className="vbp-remaining-note">
                 Qalıq: {remaining} AZN
               </div>
             )}
             {b.paymentType === 'INSTALLMENT' && b.installmentMonths && (
-              <div className="text-xs text-blue-600 mt-0.5">
+              <div className="vbp-installment-note">
                 {b.installmentMonths} taksit
               </div>
             )}
@@ -339,7 +339,7 @@ export const VendorBookingsPage: React.FC = () => {
           (b.paymentType === 'DEPOSIT' && remaining > 0);
 
         return (
-          <div className="flex flex-col gap-1 items-start">
+          <div className="vbp-payment-stack">
             <Badge
               variant={
                 b.paymentStatus === 'PAID'
@@ -357,7 +357,7 @@ export const VendorBookingsPage: React.FC = () => {
                 : b.paymentStatus}
             </Badge>
             {b.depositDueDate && remaining > 0 && (
-              <span className="text-[11px] text-gray-500 font-mono">
+              <span className="vbp-due-date">
                 Son: {new Date(b.depositDueDate).toLocaleDateString('az-AZ')}
               </span>
             )}
@@ -382,7 +382,7 @@ export const VendorBookingsPage: React.FC = () => {
           (b.paymentType === 'DEPOSIT' && remaining > 0);
 
         return (
-          <div className="flex items-center gap-2">
+          <div className="vbp-actions-row">
             {isPartiallyPaid && remaining > 0 && (
               <Button
                 variant="outline"
@@ -618,7 +618,17 @@ export const VendorBookingsPage: React.FC = () => {
         booking={modalBooking}
         isOpen={!!modalBooking}
         onClose={() => setModalBooking(null)}
-        onStatusUpdated={() => fetchData()}
+        onStatusUpdated={async () => {
+          await fetchData();
+          if (modalBooking?.id) {
+            try {
+              const updated = await vendorBookingApi.getBookingById(modalBooking.id);
+              if (updated.data) setModalBooking(updated.data);
+            } catch {
+              // Ignore silent refresh error
+            }
+          }
+        }}
       />
     </div>
   );

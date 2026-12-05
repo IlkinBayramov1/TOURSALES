@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Check, AlertTriangle, Lock, Building2 } from 'lucide-react';
 import { Company, CompanySocialLinks } from '@toursales/types';
 import { Button } from '@toursales/ui';
 import './GeneralInfoTab.css';
@@ -165,7 +166,7 @@ export const GeneralInfoTab: React.FC<GeneralInfoTabProps> = ({
       {notification && (
         <div className={`tab-notification ${notification.type}`}>
           <div className="notification-icon">
-            {notification.type === 'success' ? '✓' : '⚠️'}
+            {notification.type === 'success' ? <Check size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
           </div>
           <span>{notification.text}</span>
         </div>
@@ -177,8 +178,20 @@ export const GeneralInfoTab: React.FC<GeneralInfoTabProps> = ({
           <div className="section-title-wrap">
             <div className="title-with-badge">
               <h3 className="section-title">Hüquqi və Brend İdentikliyi</h3>
-              <span className="dta-verified-chip" title="Dövlət Turizm Agentliyinin reyestrində qeydiyyatdan keçmişdir">
-                🛡️ DTA Lisenziyalı
+              <span
+                className="dta-verified-chip"
+                title="Dövlət Turizm Agentliyinin reyestrində qeydiyyatdan keçmişdir"
+                style={{
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '6px',
+                  padding: '3px 10px',
+                  fontSize: '12px',
+                  fontWeight: 600
+                }}
+              >
+                DTA Lisenziyalı
               </span>
             </div>
             <p className="section-desc">Turizm portalında və müştəri biletlərində görünəcək rəsmi ad və vergi rekvizitləri</p>
@@ -231,7 +244,7 @@ export const GeneralInfoTab: React.FC<GeneralInfoTabProps> = ({
                   value={formData.voen}
                   disabled
                 />
-                <span className="locked-icon">🔒</span>
+                <span className="locked-icon"><Lock size={14} strokeWidth={1.75} /></span>
               </div>
               <span className="field-hint">Dövlət Vergi Xidməti tərəfindən təsdiqlənib</span>
             </div>
@@ -247,7 +260,7 @@ export const GeneralInfoTab: React.FC<GeneralInfoTabProps> = ({
                   onChange={handleChange}
                   placeholder="DTA-TR-2026/8941"
                 />
-                <span className="locked-icon" title="Reyestr qeydiyyatı">🏛️</span>
+                <span className="locked-icon" title="Reyestr qeydiyyatı"><Building2 size={14} strokeWidth={1.75} /></span>
               </div>
               <span className="field-hint">Dövlət Turizm Agentliyinin rəsmi reyestr nömrəsi</span>
             </div>

@@ -8,7 +8,10 @@ export const roleMiddleware = (...requiredPermissions) => {
         return next(ApiError.unauthorized('User not authenticated'));
       }
 
-      const userRole = req.user.role || 'User';
+      const userRole = req.user.role;
+      if (!userRole) {
+        return next(ApiError.forbidden('You do not have permission to perform this action'));
+      }
 
       const isAllowed = requiredPermissions.some((perm) => hasPermission(userRole, perm));
       if (!isAllowed) {

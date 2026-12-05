@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Badge } from '@toursales/ui';
+import { Button, Badge, ConfirmModal } from '@toursales/ui';
 import { DataTable } from '@/shared/components';
 import { AgencyMember, TeamKpis, teamApi } from '../../teamApi';
 import { vendorFinanceApi, CurrentSubscriptionInfo } from '../../../finance/vendorFinanceApi';
@@ -25,10 +25,18 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useVendorAuth, AgencyRole } from '@/shared/context/VendorAuthContext';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './TeamPage.css';
 
 export const TeamPage: React.FC = () => {
-  const { simulationRole, setSimulationRole } = useVendorAuth();
+  const { realAgencyRole, simulationRole, setSimulationRole } = useVendorAuth();
+  const toast = useVendorToast();
+  const [pendingAction, setPendingAction] = useState<
+    | { type: 'remove'; id: string; name: string }
+    | { type: 'toggle'; member: AgencyMember }
+    | null
+  >(null);
+  const [actionLoading, setActionLoading] = useState(false);
   const [members, setMembers] = useState<AgencyMember[]>([]);
   const [kpis, setKpis] = useState<TeamKpis>({ total: 0, managers: 0, accountants: 0, guides: 0 });
   const [subInfo, setSubInfo] = useState<CurrentSubscriptionInfo | null>(null);
@@ -68,26 +76,32 @@ export const TeamPage: React.FC = () => {
     loadData();
   }, []);
 
-  const handleRemove = async (id: string, name: string) => {
-    if (!window.confirm(`"${name}" adlı əməkdaşı komandadan silmək istədiyinizə əminsiniz?`)) return;
-    try {
-      await teamApi.removeMember(id);
-      loadData();
-    } catch (err: any) {
-      alert(err?.response?.data?.msg || 'Əməkdaş silinərkən xəta baş verdi.');
-    }
+  const handleRemove = (id: string, name: string) => {
+    setPendingAction({ type: 'remove', id, name });
   };
 
-  const handleToggleStatus = async (member: AgencyMember) => {
+  const handleToggleStatus = (member: AgencyMember) => {
     if (member.role === 'OWNER') return;
-    const actionText = member.status === 'Active' ? 'dondurmaq' : 'aktivləşdirmək';
-    if (!window.confirm(`"${member.name}" adlı əməkdaşın giriş hüququnu ${actionText} istədiyinizə əminsiniz?`)) return;
+    setPendingAction({ type: 'toggle', member });
+  };
 
+  const confirmPendingAction = async () => {
+    if (!pendingAction) return;
     try {
-      await teamApi.toggleStatus(member.id);
+      setActionLoading(true);
+      if (pendingAction.type === 'remove') {
+        await teamApi.removeMember(pendingAction.id);
+        toast.success('Əməkdaş komandadan silindi.');
+      } else {
+        await teamApi.toggleStatus(pendingAction.member.id);
+        toast.success('Əməkdaşın statusu yeniləndi.');
+      }
+      setPendingAction(null);
       loadData();
     } catch (err: any) {
-      alert(err?.response?.data?.msg || err?.message || 'Status dəyişdirilərkən xəta baş verdi.');
+      toast.error(err?.response?.data?.msg || err?.message || 'Əməliyyat zamanı xəta baş verdi.');
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -103,10 +117,10 @@ export const TeamPage: React.FC = () => {
 
   const getRoleLabel = (role: string) => {
     switch (role?.toUpperCase()) {
-      case 'OWNER': return '👑 Şirkət Rəhbəri';
-      case 'MANAGER': return '🛡️ Menecer';
-      case 'ACCOUNTANT': return '📊 Mühasib';
-      case 'GUIDE': return '📱 Bələdçi';
+      case 'OWNER': return 'Şirkət Rəhbəri';
+      case 'MANAGER': return 'Menecer';
+      case 'ACCOUNTANT': return 'Mühasib';
+      case 'GUIDE': return 'Bələdçi';
       default: return role;
     }
   };
@@ -132,21 +146,23 @@ export const TeamPage: React.FC = () => {
         </div>
 
         <div className="team-header-actions">
-          {/* Role Simulation Switcher */}
-          <div className="team-simulation-box" title="Portalı seçilmiş rolun gözü ilə test edin">
-            <Eye size={15} />
-            <span>Görünüş:</span>
-            <select
-              value={simulationRole || 'OWNER'}
-              onChange={(e) => setSimulationRole(e.target.value === 'OWNER' ? null : (e.target.value as AgencyRole))}
-              className="team-simulation-select"
-            >
-              <option value="OWNER">👑 Rəhbər (Tam Menyu)</option>
-              <option value="MANAGER">🛡️ Menecer Rejimi</option>
-              <option value="ACCOUNTANT">📊 Mühasib Rejimi</option>
-              <option value="GUIDE">📱 Bələdçi Rejimi</option>
-            </select>
-          </div>
+          {/* Role Simulation Switcher — Strictly OWNER only */}
+          {realAgencyRole === 'OWNER' && (
+            <div className="team-simulation-box" title="Portalı seçilmiş rolun gözü ilə test edin">
+              <Eye size={15} />
+              <span>Görünüş:</span>
+              <select
+                value={simulationRole || 'OWNER'}
+                onChange={(e) => setSimulationRole(e.target.value === 'OWNER' ? null : (e.target.value as AgencyRole))}
+                className="team-simulation-select"
+              >
+                <option value="OWNER">Rəhbər (Tam Menyu)</option>
+                <option value="MANAGER">Menecer Rejimi</option>
+                <option value="ACCOUNTANT">Mühasib Rejimi</option>
+                <option value="GUIDE">Bələdçi Rejimi</option>
+              </select>
+            </div>
+          )}
 
           <Button variant="primary" onClick={() => setIsInviteOpen(true)}>
             <UserPlus size={16} />
@@ -257,7 +273,7 @@ export const TeamPage: React.FC = () => {
                           </div>
                           {m.role === 'GUIDE' && (
                             <div className="guide-tour-badge">
-                              <span>🧭 {m.assignedToursCount ?? 0} aktiv tura təhkimdir</span>
+                              <span>{m.assignedToursCount ?? 0} aktiv tura təhkimdir</span>
                             </div>
                           )}
                         </div>
@@ -392,6 +408,24 @@ export const TeamPage: React.FC = () => {
         member={resettingMember}
         onClose={() => setResettingMember(null)}
         onSuccess={loadData}
+      />
+
+      <ConfirmModal
+        isOpen={!!pendingAction}
+        title={pendingAction?.type === 'remove' ? 'Əməkdaşı Sil' : 'Giriş Hüququnu Dəyiş'}
+        message={
+          pendingAction?.type === 'remove'
+            ? `"${pendingAction.name}" adlı əməkdaşı komandadan silmək istədiyinizə əminsiniz?`
+            : pendingAction?.type === 'toggle'
+            ? `"${pendingAction.member.name}" adlı əməkdaşın giriş hüququnu ${pendingAction.member.status === 'Active' ? 'dondurmaq' : 'aktivləşdirmək'} istədiyinizə əminsiniz?`
+            : ''
+        }
+        confirmText={pendingAction?.type === 'remove' ? 'Sil' : 'Təsdiq et'}
+        cancelText="Ləğv et"
+        variant={pendingAction?.type === 'remove' ? 'danger' : 'warning'}
+        isLoading={actionLoading}
+        onConfirm={confirmPendingAction}
+        onCancel={() => setPendingAction(null)}
       />
     </div>
   );

@@ -1,49 +1,87 @@
 import { adminAxiosClient } from '../../shared/api/adminAxiosClient';
 import { ADMIN_ENDPOINTS } from '../../shared/api/adminEndpoints';
 
+export interface MonthlyRevenuePoint {
+  month: string;
+  totalRevenue: number;
+  commissionRevenue: number;
+  subscriptionRevenue: number;
+}
+
+export interface TopOperatorItem {
+  id: string;
+  name: string;
+  status: string;
+  commissionRate?: number;
+  toursCount?: number;
+  email?: string;
+}
+
 export interface AdminStats {
-  totalTurnover: number;
+  totalPlatformEarnings: number;
   totalCommissions: number;
+  totalSubscriptionsEarned: number;
   activeCompanies: number;
+  totalCompanies: number;
   pendingVerifications: number;
   totalTours: number;
-  totalBookings: number;
+  totalCustomers: number;
   pendingPayoutsCount: number;
   pendingPayoutsAmount: number;
+  monthlySeries: MonthlyRevenuePoint[];
+  topOperators: TopOperatorItem[];
   currency: string;
 }
 
 export const adminDashboardApi = {
   getStats: async (): Promise<AdminStats> => {
-    try {
-      const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.DASHBOARD.STATS);
-      const raw = res.data?.data || res.data;
-      if (raw && (raw.companyStats || raw.financeSummary)) {
-        return {
-          totalTurnover: (raw.financeSummary?.totalPlatformEarnings || 0) * 10 || 284500.0,
-          totalCommissions: raw.financeSummary?.totalCommissionsEarned || 14225.0,
-          activeCompanies: raw.companyStats?.Active || 42,
-          pendingVerifications: raw.pendingRequests?.pendingCompaniesCount || 5,
-          totalTours: raw.totalActiveTours || 186,
-          totalBookings: raw.totalCustomers || 2450,
-          pendingPayoutsCount: raw.pendingRequests?.pendingPayoutsCount || 7,
-          pendingPayoutsAmount: raw.financeSummary?.totalPendingPayoutAmount || 6420.0,
-          currency: 'AZN',
-        };
-      }
-      return raw;
-    } catch {
-      return {
-        totalTurnover: 284500.00,
-        totalCommissions: 14225.00,
-        activeCompanies: 42,
-        pendingVerifications: 5,
-        totalTours: 186,
-        totalBookings: 2450,
-        pendingPayoutsCount: 7,
-        pendingPayoutsAmount: 6420.00,
-        currency: 'AZN',
-      };
-    }
+    const [dashRes, compRes] = await Promise.all([
+      adminAxiosClient.get(ADMIN_ENDPOINTS.DASHBOARD.STATS),
+      adminAxiosClient.get(ADMIN_ENDPOINTS.COMPANIES.LIST, { params: { limit: 5 } }).catch(() => null),
+    ]);
+
+    const raw = dashRes.data?.data || dashRes.data || {};
+    const compRaw = compRes?.data?.data || compRes?.data || [];
+    const companiesList: any[] = Array.isArray(compRaw)
+      ? compRaw
+      : Array.isArray(compRaw?.companies)
+      ? compRaw.companies
+      : [];
+
+    const monthlySeries: MonthlyRevenuePoint[] = Array.isArray(raw.monthlyRevenue)
+      ? raw.monthlyRevenue.map((m: any) => ({
+          month: String(m.month || ''),
+          totalRevenue: Number(m.totalRevenue ?? 0),
+          commissionRevenue: Number(m.commissionRevenue ?? 0),
+          subscriptionRevenue: Number(m.subscriptionRevenue ?? 0),
+        }))
+      : [];
+
+    const topOperators: TopOperatorItem[] = Array.isArray(raw.topOperators)
+      ? raw.topOperators
+      : companiesList.slice(0, 5).map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          status: c.status || 'Pending',
+          commissionRate: Number(c.commissionRate ?? 10),
+          toursCount: Number(c._count?.tours ?? c.toursCount ?? 0),
+          email: c.email,
+        }));
+
+    return {
+      totalPlatformEarnings: Number(raw.financeSummary?.totalPlatformEarnings ?? 0),
+      totalCommissions: Number(raw.financeSummary?.totalCommissionsEarned ?? 0),
+      totalSubscriptionsEarned: Number(raw.financeSummary?.totalSubscriptionsEarned ?? 0),
+      activeCompanies: Number(raw.companyStats?.Active ?? 0),
+      totalCompanies: Number(raw.companyStats?.Total ?? 0),
+      pendingVerifications: Number(raw.pendingRequests?.pendingCompaniesCount ?? 0),
+      totalTours: Number(raw.totalActiveTours ?? 0),
+      totalCustomers: Number(raw.totalCustomers ?? 0),
+      pendingPayoutsCount: Number(raw.pendingRequests?.pendingPayoutsCount ?? 0),
+      pendingPayoutsAmount: Number(raw.financeSummary?.totalPendingPayoutAmount ?? 0),
+      monthlySeries,
+      topOperators,
+      currency: 'AZN',
+    };
   },
 };

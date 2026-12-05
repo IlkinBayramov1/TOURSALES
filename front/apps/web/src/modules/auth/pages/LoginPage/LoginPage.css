@@ -31,7 +31,7 @@
 }
 
 .login-link {
-  color: var(--primary-400);
+  color: var(--brand-primary, #1d4ed8);
   font-weight: 700;
   text-decoration: none;
 }

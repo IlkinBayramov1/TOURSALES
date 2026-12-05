@@ -35,7 +35,7 @@ class CampaignsService {
 
     const now = new Date();
     return campaigns.map((c) => {
-      let isExpired = c.endDate < now;
+      const isExpired = c.endDate < now;
       let effectiveStatus = c.status;
       if (isExpired && effectiveStatus === 'Active') {
         effectiveStatus = 'Expired';
@@ -47,11 +47,16 @@ class CampaignsService {
     });
   }
 
-  async getById(id) {
-    return prisma.campaign.findUnique({
+  async getById(id, companyId = null) {
+    const campaign = await prisma.campaign.findUnique({
       where: { id },
-      include: { company: true }
+      include: { company: { select: { id: true, name: true } } }
     });
+    if (!campaign) return null;
+    if (companyId && campaign.companyId && campaign.companyId !== companyId) {
+      throw ApiError.forbidden('Bu kampaniyaya baxmaq üçün icazəniz yoxdur.');
+    }
+    return campaign;
   }
 
   async create(data, companyId = null, user = null) {
@@ -171,10 +176,15 @@ class CampaignsService {
     return true;
   }
 
-  // Promokod yoxlanılması (validation)
-  async validatePromoCode(promoCode, userId) {
+  // Promokod yoxlanılması (validation) və dəqiq endirim hesablanması
+  async validatePromoCode(promoCode, userId = null, bookingAmount = null, tourId = null) {
+    const normalizedCode = String(promoCode || '').trim().toUpperCase();
+    if (!normalizedCode) {
+      throw ApiError.badRequest('Promokod daxil edilməlidir.');
+    }
+
     const campaign = await prisma.campaign.findUnique({
-      where: { promoCode: promoCode.toUpperCase() }
+      where: { promoCode: normalizedCode }
     });
 
     if (!campaign) throw ApiError.notFound('Promokod tapılmadı.');
@@ -190,7 +200,21 @@ class CampaignsService {
       throw ApiError.badRequest('Bu promokodun istifadə limiti dolub.');
     }
 
-    // Bu istifadəçinin artıq istifadə edib etmədiyini yoxlayırıq
+    // Şirkətə məxsus kampaniyanın uyğun tura tətbiqi yoxlanışı
+    if (tourId && campaign.companyId) {
+      const tour = await prisma.tour.findFirst({
+        where: { id: tourId, deletedAt: null },
+        select: { id: true, companyId: true }
+      });
+      if (!tour) {
+        throw ApiError.notFound('Tur tapılmadı.');
+      }
+      if (tour.companyId !== campaign.companyId) {
+        throw ApiError.badRequest('Bu promokod seçilmiş tur üçün keçərli deyil.');
+      }
+    }
+
+    // Bu istifadəçinin artıq istifadə edib-etmədiyini yoxlayırıq
     if (userId) {
       const usage = await prisma.campaignUsage.findFirst({
         where: { campaignId: campaign.id, userId }
@@ -200,7 +224,44 @@ class CampaignsService {
       }
     }
 
-    return campaign;
+    const discVal = Number(campaign.discountValue) || 0;
+    const hasBookingAmount = bookingAmount !== null && bookingAmount !== undefined && bookingAmount !== '';
+    const parsedAmount = hasBookingAmount ? Number(bookingAmount) : null;
+
+    if (hasBookingAmount && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) {
+      throw ApiError.badRequest('Sifariş məbləği düzgün formatda olmalıdır.');
+    }
+
+    // Minimum sifariş məbləği yoxlanışı (əgər kampaniyada təyin edilibsə)
+    const minOrderAmount = campaign.minOrderAmount !== undefined && campaign.minOrderAmount !== null
+      ? Number(campaign.minOrderAmount)
+      : null;
+
+    if (parsedAmount !== null && minOrderAmount !== null && parsedAmount < minOrderAmount) {
+      throw ApiError.badRequest(`Bu promokod minimum ${minOrderAmount} AZN məbləğində sifarişlər üçün keçərlidir.`);
+    }
+
+    let discountAmount = 0;
+    if (parsedAmount !== null && parsedAmount > 0) {
+      if (campaign.discountType === 'PERCENTAGE') {
+        discountAmount = Math.round(((parsedAmount * discVal) / 100) * 100) / 100;
+      } else {
+        discountAmount = Math.round(Math.min(parsedAmount, discVal) * 100) / 100;
+      }
+    } else if (campaign.discountType === 'FIXED') {
+      discountAmount = discVal;
+    }
+
+    const finalAmount = parsedAmount !== null
+      ? Math.max(0, Math.round((parsedAmount - discountAmount) * 100) / 100)
+      : null;
+
+    return {
+      ...campaign,
+      discountValue: discVal,
+      discountAmount,
+      finalAmount
+    };
   }
 
   // KPI Analitikası (Hər kampaniya üzrə ROI/İstifadə)
@@ -210,32 +271,36 @@ class CampaignsService {
       include: {
         usages: {
           include: {
-            user: true
+            user: {
+              select: { id: true, name: true, email: true }
+            }
           }
         }
       }
     });
 
-    return campaigns.map((c) => {
-      return {
-        campaignId: c.id,
-        promoCode: c.promoCode,
-        type: c.type,
-        discountValue: c.discountValue,
-        discountType: c.discountType,
-        usageLimit: c.usageLimit,
-        usedCount: c.usedCount,
-        usagesHistory: c.usages.map((u) => ({
-          userId: u.userId,
-          userName: u.user.name || 'Müştəri',
-          usedAt: u.usedAt
-        }))
-      };
-    });
+    return campaigns.map((c) => ({
+      campaignId: c.id,
+      promoCode: c.promoCode,
+      type: c.type,
+      discountValue: Number(c.discountValue),
+      discountType: c.discountType,
+      usageLimit: c.usageLimit,
+      usedCount: c.usedCount,
+      usagesHistory: c.usages.map((u) => ({
+        userId: u.userId,
+        userName: u.user?.name || 'Müştəri',
+        usedAt: u.usedAt
+      }))
+    }));
   }
 
-  // İctimai aktiv kampaniyalar (Web SpecialOffersPage üçün)
-  async getActiveCampaigns() {
+  // İctimai aktiv kampaniyalar (Web SpecialOffersPage və HomePage üçün)
+  async getActiveCampaigns(query = {}) {
+    const { category, targetCategory, q, search } = query;
+    const filterCategory = (category || targetCategory || 'ALL').toUpperCase();
+    const searchTerm = (q || search || '').trim().toLowerCase();
+
     const now = new Date();
     const campaigns = await prisma.campaign.findMany({
       where: {
@@ -251,27 +316,111 @@ class CampaignsService {
       orderBy: { createdAt: 'desc' }
     });
 
-    return campaigns
+    const activeList = campaigns
       .filter((c) => c.usageLimit === 0 || c.usedCount < c.usageLimit)
-      .map((c) => ({
-        id: c.id,
-        title:
-          c.description ||
-          `${c.promoCode} — ${c.discountType === 'PERCENTAGE' ? c.discountValue + '%' : c.discountValue + ' AZN'} Endirim!`,
-        subtitle: c.company
-          ? `${c.company.name} tərəfindən xüsusi təklif`
-          : 'Bütün platforma turlarında keçərlidir',
-        promoCode: c.promoCode,
-        discountType: c.discountType,
-        discountValue: Number(c.discountValue) || 0,
-        discountPercentage: c.discountType === 'PERCENTAGE' ? Number(c.discountValue) : 0,
-        startDate: c.startDate,
-        endDate: c.endDate,
-        companyId: c.companyId,
-        companyName: c.company?.name || 'TOURSALES',
-        companyLogo: c.company?.logoUrl || null,
-        imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800'
-      }));
+      .map((c) => {
+        const codeUpper = (c.promoCode || '').toUpperCase();
+        const descUpper = (c.description || '').toUpperCase();
+
+        // Kateqoriyanın ağıllı təyini
+        let inferredCategory = 'ALL';
+        if (
+          codeUpper.includes('QARABAG') ||
+          codeUpper.includes('QARABAĞ') ||
+          descUpper.includes('QARABAG') ||
+          descUpper.includes('QARABAĞ') ||
+          descUpper.includes('ŞUŞA') ||
+          descUpper.includes('LAÇIN') ||
+          descUpper.includes('BÖLGƏ') ||
+          descUpper.includes('DAXİLİ')
+        ) {
+          inferredCategory = 'DOMESTIC';
+        } else if (
+          codeUpper.includes('SUMMER') ||
+          codeUpper.includes('ANTALYA') ||
+          codeUpper.includes('DUBAY') ||
+          descUpper.includes('ANTALYA') ||
+          descUpper.includes('TBILISI') ||
+          descUpper.includes('DUBAY') ||
+          descUpper.includes('AVROPA') ||
+          descUpper.includes('XARİCİ')
+        ) {
+          inferredCategory = 'FOREIGN';
+        } else if (
+          codeUpper.includes('HOTEL') ||
+          codeUpper.includes('OTEL') ||
+          descUpper.includes('OTEL') ||
+          descUpper.includes('HOTEL') ||
+          descUpper.includes('KURORT') ||
+          descUpper.includes('RESORT') ||
+          descUpper.includes('SPA')
+        ) {
+          inferredCategory = 'HOTEL';
+        }
+
+        // Mövzuya uyğun yüksək keyfiyyətli fotofon
+        let photoUrl = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800';
+        if (inferredCategory === 'DOMESTIC') {
+          photoUrl = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+        } else if (inferredCategory === 'FOREIGN') {
+          photoUrl = 'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?w=800';
+        } else if (inferredCategory === 'HOTEL') {
+          photoUrl = 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800';
+        }
+
+        const discVal = Number(c.discountValue) || 0;
+        const discPercent = c.discountType === 'PERCENTAGE' ? discVal : 0;
+        const minOrder = c.discountType === 'FIXED' ? Math.max(50, discVal * 3) : 50;
+
+        const defaultTerms = [
+          c.discountType === 'PERCENTAGE'
+            ? `Sifariş məbləğinə ${discVal}% birbaşa endirim tətbiq olunur.`
+            : `Sifariş məbləğinə ${discVal} AZN nağd endirim tətbiq olunur.`,
+          'Promokod online sifariş zamanı ödəniş mərhələsində daxil edilməlidir.',
+          'Bir istifadəçi tərəfindən maksimum 1 dəfə istifadə edilə bilər.',
+          'Digər xüsusi kupon və ya aksiyalarla birləşdirilə bilməz.'
+        ];
+
+        return {
+          id: c.id,
+          title:
+            c.description ||
+            `${c.promoCode} — ${c.discountType === 'PERCENTAGE' ? discVal + '%' : discVal + ' AZN'} Endirim`,
+          subtitle: c.company
+            ? `${c.company.name} tərəfindən xüsusi təklif`
+            : 'Bütün platforma turlarında keçərlidir',
+          promoCode: c.promoCode,
+          discountType: c.discountType,
+          discountValue: discVal,
+          discountPercentage: discPercent,
+          targetCategory: inferredCategory,
+          minOrderAmount: minOrder,
+          terms: defaultTerms,
+          startDate: c.startDate,
+          endDate: c.endDate,
+          companyId: c.companyId,
+          companyName: c.company?.name || 'TOURSALES',
+          companyLogo: c.company?.logoUrl || null,
+          imageUrl: photoUrl
+        };
+      });
+
+    // Kateqoriya və axtarış filtrləri
+    return activeList.filter((item) => {
+      if (filterCategory !== 'ALL' && item.targetCategory !== filterCategory && item.targetCategory !== 'ALL') {
+        return false;
+      }
+      if (searchTerm) {
+        const matchCode = item.promoCode.toLowerCase().includes(searchTerm);
+        const matchTitle = item.title.toLowerCase().includes(searchTerm);
+        const matchSubtitle = item.subtitle.toLowerCase().includes(searchTerm);
+        const matchCompany = (item.companyName || '').toLowerCase().includes(searchTerm);
+        if (!matchCode && !matchTitle && !matchSubtitle && !matchCompany) {
+          return false;
+        }
+      }
+      return true;
+    });
   }
 }
 

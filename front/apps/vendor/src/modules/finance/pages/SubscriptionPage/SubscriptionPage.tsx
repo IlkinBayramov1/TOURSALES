@@ -10,9 +10,12 @@ import { InvoicePrintModal } from '../../components/InvoicePrintModal/InvoicePri
 import { SubscriptionFaq } from '../../components/SubscriptionFaq/SubscriptionFaq';
 import { CheckCircle2, ArrowLeft, Sparkles, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './SubscriptionPage.css';
 
 export const SubscriptionPage: React.FC = () => {
+  const { activeAgencyRole } = useVendorAuth();
+  const canManageSubscription = activeAgencyRole === 'OWNER';
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [currentSub, setCurrentSub] = useState<CurrentSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,10 +173,10 @@ export const SubscriptionPage: React.FC = () => {
                   <Button
                     variant={isCurrent ? 'secondary' : plan.isPopular ? 'primary' : 'outline'}
                     style={{ width: '100%' }}
-                    disabled={isCurrent}
+                    disabled={isCurrent || !canManageSubscription}
                     onClick={() => handleOpenUpgradeModal(plan)}
                   >
-                    {isCurrent ? 'Hazırkı Planınız' : 'Bu Plana Keç'}
+                    {isCurrent ? 'Hazırkı Planınız' : canManageSubscription ? 'Bu Plana Keç' : 'Yalnız Rəhbər Dəyişə Bilər'}
                   </Button>
                 </div>
               );
@@ -182,7 +185,9 @@ export const SubscriptionPage: React.FC = () => {
 
           {/* 4. Full Feature Comparison Matrix */}
           <PlanComparisonMatrix
+            plans={plans}
             currentPlanId={currentPlanId}
+            canManageSubscription={canManageSubscription}
             onSelectPlan={(planId) => {
               const target = plans.find((p) => p.id === planId);
               if (target) {

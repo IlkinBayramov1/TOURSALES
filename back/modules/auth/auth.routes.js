@@ -10,6 +10,7 @@ const router = express.Router();
 router.post('/register', authRateLimiter, validateRegister, authController.register);
 router.post('/login', authRateLimiter, validateLogin, authController.login);
 router.post('/login/2fa', authRateLimiter, authController.verify2FA);
+router.post('/verify-2fa', authRateLimiter, authController.verify2FA);
 router.post('/refresh-token', authRateLimiter, authController.refreshToken);
 
 // Qorumalı marşrutlar (autentifikasiya tələb edənlər)

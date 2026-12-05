@@ -67,7 +67,7 @@
 }
 
 .web-fav-total-badge {
-  background: #ff385c;
+  background: var(--brand-primary, #1d4ed8);
   color: #ffffff;
   font-size: 13px;
   font-weight: 800;

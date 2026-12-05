@@ -242,3 +242,50 @@
   box-shadow: 0 2px 8px rgba(37, 211, 102, 0.35) !important;
 }
 
+
+.vbp-ticket-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  color: #1d4ed8;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.vbp-ticket-link:hover {
+  text-decoration: underline;
+}
+
+.vbp-remaining-note {
+  font-size: 0.75rem;
+  color: #b45309;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+
+.vbp-installment-note {
+  font-size: 0.75rem;
+  color: #1d4ed8;
+  margin-top: 0.15rem;
+}
+
+.vbp-payment-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.vbp-due-date {
+  font-size: 0.6875rem;
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.vbp-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

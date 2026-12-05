@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal, Input, Button } from '@toursales/ui';
 import { ShieldCheck } from 'lucide-react';
+import { parseApiError } from '../../../../shared/api/errorHandler';
 import './Verify2FAModal.css';
 
 interface Verify2FAModalProps {
@@ -19,6 +20,19 @@ export const Verify2FAModal: React.FC<Verify2FAModalProps> = ({
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) {
+      setCode('');
+      setError('');
+    }
+  }, [isOpen]);
+
+  const handleClose = () => {
+    setCode('');
+    setError('');
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (code.length !== 6) {
@@ -26,16 +40,20 @@ export const Verify2FAModal: React.FC<Verify2FAModalProps> = ({
       return;
     }
     setError('');
-    await onVerify(code);
+    try {
+      await onVerify(code);
+    } catch (err) {
+      setError(parseApiError(err));
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <ShieldCheck className="text-gradient" size={24} />
+          <ShieldCheck size={22} strokeWidth={1.75} color="var(--brand-primary, #1d4ed8)" />
           <span>İki Mərhələli Doğrulama (2FA)</span>
         </div>
       }

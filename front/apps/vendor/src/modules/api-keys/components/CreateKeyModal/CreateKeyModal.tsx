@@ -228,7 +228,7 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
               <span className="secret-key-code">{createdSecret}</span>
               <Button size="sm" variant="secondary" onClick={handleCopy} style={{ flexShrink: 0 }}>
                 {copied ? <Check size={14} color="#059669" /> : <Copy size={14} />}
-                <span>{copied ? '✓ Kopyalandı' : 'Kopyala'}</span>
+                <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
               </Button>
             </div>
 
