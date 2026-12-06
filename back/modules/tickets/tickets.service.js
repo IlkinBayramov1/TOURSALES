@@ -66,6 +66,7 @@ class TicketsService {
     {
       companyId = null,
       bookingId = null,
+      tourId = null,
       category = 'GENERAL_SUPPORT',
       priority = 'MEDIUM',
       subject,
@@ -109,6 +110,16 @@ class TicketsService {
             recommendedRefund = computeRefundPolicy(hotelBooking.checkInDate, totalPaid).recommendedAmount;
           }
         }
+      }
+    }
+
+    if (tourId && !targetCompanyId) {
+      const tour = await prisma.tour.findUnique({
+        where: { id: tourId },
+        select: { companyId: true },
+      });
+      if (tour?.companyId) {
+        targetCompanyId = tour.companyId;
       }
     }
 
@@ -177,12 +188,14 @@ class TicketsService {
       where,
       include: {
         company: { select: { id: true, name: true } },
+        _count: { select: { messages: true } },
       },
       orderBy: { updatedAt: 'desc' },
     });
 
-    return tickets.map(({ internalNotes, ...t }) => ({
+    return tickets.map(({ internalNotes, _count, ...t }) => ({
       ...t,
+      messagesCount: _count?.messages || 0,
       escalatedToAdmin: t.status === 'ESCALATED_TO_ADMIN',
       requestedRefund: t.requestedRefund !== null && t.requestedRefund !== undefined ? Number(t.requestedRefund) : null,
       approvedRefund: t.approvedRefund !== null && t.approvedRefund !== undefined ? Number(t.approvedRefund) : null,

@@ -92,7 +92,7 @@ class VendorService {
           currency: true,
           maxParticipants: true,
           bookings: {
-            where: { status: 'CONFIRMED', deletedAt: null },
+            where: { status: { in: ['CONFIRMED', 'COMPLETED'] }, deletedAt: null },
             select: { seats: true, totalAmount: true, paidAmount: true }
           }
         }
@@ -133,7 +133,7 @@ class VendorService {
       prisma.booking.findMany({
         where: {
           companyId,
-          status: 'CONFIRMED',
+          status: { in: ['CONFIRMED', 'COMPLETED'] },
           deletedAt: null,
           createdAt: { gte: yearStart, lte: yearEnd }
         },
@@ -171,8 +171,8 @@ class VendorService {
     }
 
     // 1. Revenue Calculations
-    const confirmedCurrent = currentBookings.filter(b => b.status === 'CONFIRMED');
-    const confirmedPrev = prevBookings.filter(b => b.status === 'CONFIRMED');
+    const confirmedCurrent = currentBookings.filter(b => b.status === 'CONFIRMED' || b.status === 'COMPLETED');
+    const confirmedPrev = prevBookings.filter(b => b.status === 'CONFIRMED' || b.status === 'COMPLETED');
 
     let totalRevenue = confirmedCurrent.reduce((sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0), 0);
     let prevRevenue = confirmedPrev.reduce((sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0), 0);
@@ -221,8 +221,13 @@ class VendorService {
 
     // 4. Pending Deposits & Balances
     const pendingDeposits = currentBookings
-      .filter(b => b.paymentStatus === 'PARTIALLY_PAID' || b.paymentStatus === 'PENDING')
-      .reduce((sum, b) => sum + Number(b.remainingAmount || b.totalAmount || 0), 0) || Number(company.pendingBalance || 0);
+      .filter(
+        b =>
+          ['CONFIRMED', 'PARTIALLY_PAID'].includes(b.status) &&
+          b.paymentStatus === 'PARTIALLY_PAID' &&
+          Number(b.remainingAmount || 0) > 0
+      )
+      .reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0);
 
     // 5. Sales Distribution (Daxili vs Xarici Turlar)
     let domesticTickets = confirmedCurrent

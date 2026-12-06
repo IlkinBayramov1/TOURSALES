@@ -387,9 +387,11 @@ export const DashboardPage: React.FC = () => {
                       : 'keçən aya nisbətən'}
                   </span>
                 </div>
-                {!stats?.isFinancialMasked && stats?.allTimeRevenue !== undefined && stats.allTimeRevenue !== null && (
+                {!stats?.isFinancialMasked && (
                   <div className="vendor-kpi-subpill pill-indigo">
-                    Tarixi dövriyyə: {Number(stats.allTimeRevenue).toLocaleString()} ₼
+                    {stats?.allTimeRevenue !== undefined && stats.allTimeRevenue !== null
+                      ? `Komissiya öncəsi satış • Tarixi dövriyyə: ${Number(stats.allTimeRevenue).toLocaleString()} ₼`
+                      : 'Komissiya öncəsi satış'}
                   </div>
                 )}
               </div>
@@ -404,12 +406,12 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
               <div className="vendor-kpi-body">
-                <h2 className="vendor-kpi-value">{totalBookings.toLocaleString()}</h2>
+                <h2 className="vendor-kpi-value">{(stats?.totalSeatsSold ?? 0).toLocaleString()}</h2>
                 <div className={`vendor-kpi-trend ${(stats?.bookingsGrowth ?? 0) >= 0 ? 'trend-up' : 'trend-down'}`}>
                   {(stats?.bookingsGrowth ?? 0) >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}
                   <span>{(stats?.bookingsGrowth ?? 0) > 0 ? `+${stats?.bookingsGrowth}` : `${stats?.bookingsGrowth ?? 0}`}%</span>
                   <span className="trend-text">
-                    ({stats?.totalSeatsSold ?? 0} sərnişin yeri)
+                    ({totalBookings.toLocaleString()} sifariş)
                   </span>
                 </div>
                 {!stats?.isFinancialMasked && stats?.avgTicketPrice !== undefined && stats.avgTicketPrice !== null && (
@@ -468,6 +470,11 @@ export const DashboardPage: React.FC = () => {
                     {stats?.isFinancialMasked ? 'Maliyyə şöbəsi üçün' : `Gözləyən behlər: ${pendingDeposits.toLocaleString()} ₼`}
                   </span>
                 </div>
+                {!stats?.isFinancialMasked && (
+                  <div className="vendor-kpi-subpill">
+                    Komissiya sonrası xalis balans
+                  </div>
+                )}
               </div>
             </div>
           </div>

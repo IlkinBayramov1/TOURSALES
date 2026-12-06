@@ -146,6 +146,60 @@
   margin-top: 0.15rem;
 }
 
+.vdm-payment-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.vdm-payment-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.8125rem;
+}
+
+.vdm-transactions-section {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.vdm-transactions-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 0.5rem;
+}
+
+.vdm-transactions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.vdm-transaction-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+
+.vdm-tx-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
 .vdm-balance-alert-box {
   display: flex;
   align-items: center;

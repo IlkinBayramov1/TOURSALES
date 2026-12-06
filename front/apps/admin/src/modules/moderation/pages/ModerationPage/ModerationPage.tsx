@@ -177,9 +177,9 @@ export const ModerationPage: React.FC = () => {
         <DataTable
           data={filteredBookings}
           isLoading={loading}
-          searchPlaceholder="Rezervasiya kodu, müştəri və ya tur adı ilə axtarın..."
+          searchPlaceholder="Rezervasiya kodu, müştəri, oturacaq və ya tur adı ilə axtarın..."
           searchField={(b: AdminBookingItem) =>
-            `${b.bookingCode || b.bookingNumber || b.id} ${b.user?.name || ''} ${b.user?.email || ''} ${b.tour?.title || ''}`
+            `${b.bookingCode || b.bookingNumber || b.id} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.contactEmail || ''} ${b.contactNumber || ''} ${b.user?.name || ''} ${b.user?.email || ''} ${b.tour?.title || ''} ${b.busSeatNumber || ''}`
           }
           emptyMessage="Seçilmiş filtr üzrə rezervasiya tapılmadı."
           columns={[
@@ -193,12 +193,22 @@ export const ModerationPage: React.FC = () => {
             },
             {
               header: 'Müştəri',
-              accessor: (b: AdminBookingItem) => (
-                <div>
-                  <div style={{ fontWeight: 600 }}>{b.user?.name || 'Müştəri'}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{b.user?.email || '-'}</div>
-                </div>
-              ),
+              accessor: (b: AdminBookingItem) => {
+                const fullName =
+                  [b.passengerName, b.passengerSurname].filter(Boolean).join(' ').trim() ||
+                  b.user?.name ||
+                  'Müştəri';
+                const contact = b.contactEmail || b.user?.email || b.contactNumber || '-';
+                return (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{fullName}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{contact}</div>
+                    {b.contactEmail && b.contactNumber && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{b.contactNumber}</div>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               header: 'Tur',
@@ -206,13 +216,79 @@ export const ModerationPage: React.FC = () => {
             },
             {
               header: 'Sərnişin',
-              accessor: (b: AdminBookingItem) => b.guestsCount ?? b.passengerCount ?? 1,
+              accessor: (b: AdminBookingItem) => b.seats ?? b.guestsCount ?? b.passengerCount ?? 1,
+            },
+            {
+              header: 'Oturacaqlar',
+              accessor: (b: AdminBookingItem) => {
+                const seatsList = b.busSeatNumber
+                  ? String(b.busSeatNumber)
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  : [];
+                if (seatsList.length === 0) {
+                  return <span style={{ color: 'var(--text-secondary)' }}>—</span>;
+                }
+                return (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                    {seatsList.map((seat) => (
+                      <Badge key={seat} variant="neutral">
+                        #{seat.replace(/^#/, '')}
+                      </Badge>
+                    ))}
+                  </div>
+                );
+              },
             },
             {
               header: 'Məbləğ',
               accessor: (b: AdminBookingItem) => (
                 <strong>{formatCurrency(b.totalPrice, b.currency || 'AZN')}</strong>
               ),
+            },
+            {
+              header: 'Ödəniş',
+              accessor: (b: AdminBookingItem) => {
+                const ps = String(b.paymentStatus || 'PENDING').toUpperCase();
+                const psVariant =
+                  ps === 'PAID' || ps === 'COMPLETED'
+                    ? 'success'
+                    : ps === 'PARTIAL' || ps === 'PARTIALLY_PAID'
+                    ? 'warning'
+                    : ps === 'FAILED' || ps === 'REFUNDED'
+                    ? 'error'
+                    : 'neutral';
+                const psLabel =
+                  ps === 'PAID' || ps === 'COMPLETED'
+                    ? 'Ödənilib'
+                    : ps === 'PARTIAL' || ps === 'PARTIALLY_PAID'
+                    ? 'Qismən Ödənilib'
+                    : ps === 'FAILED'
+                    ? 'Uğursuz'
+                    : ps === 'REFUNDED'
+                    ? 'Geri Qaytarılıb'
+                    : 'Gözləmədə';
+                const pt = String(b.paymentType || 'FULL').toUpperCase();
+                const ptLabel = pt === 'DEPOSIT' ? 'Depozit' : pt === 'FULL' ? 'Tam' : pt;
+                const currency = b.currency || 'AZN';
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', flexWrap: 'wrap' }}>
+                      <Badge variant={psVariant}>{psLabel}</Badge>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        ({ptLabel})
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      Ödənilib: <strong style={{ color: 'var(--text-primary)' }}>{formatCurrency(b.paidAmount, currency)}</strong>
+                      {b.remainingAmount > 0 && (
+                        <> · Qalıq: <strong style={{ color: 'var(--warning-600, #d97706)' }}>{formatCurrency(b.remainingAmount, currency)}</strong></>
+                      )}
+                    </div>
+                  </div>
+                );
+              },
             },
             {
               header: 'Tarix',

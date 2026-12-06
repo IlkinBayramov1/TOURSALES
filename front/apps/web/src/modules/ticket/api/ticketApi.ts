@@ -52,4 +52,12 @@ export const ticketApi = {
     );
     return res.data?.data;
   },
+
+  updateStatus: async (id: string, status: string): Promise<SupportTicket> => {
+    const res = await axiosClient.patch<{ success: boolean; data: SupportTicket }>(
+      API_ENDPOINTS.TICKETS.STATUS(id),
+      { status }
+    );
+    return res.data?.data;
+  },
 };

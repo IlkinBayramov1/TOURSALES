@@ -6,51 +6,54 @@ import { SimulationBanner } from '../shared/components/SimulationBanner/Simulati
 import { QrScannerModal } from '../modules/bookings/components/QrScannerModal/QrScannerModal';
 import { useVendorAuth } from '../shared/context/VendorAuthContext';
 import { useVendorToast } from '../shared/context/VendorToastContext';
+import { VendorNotificationProvider } from '../shared/context/VendorNotificationContext';
 import { vendorSocketService } from '../shared/services/vendorSocketService';
 import './VendorLayout.css';
 
 export const VendorLayout: React.FC = () => {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const { token } = useVendorAuth();
+  const { user, token } = useVendorAuth();
   const toast = useVendorToast();
 
   useEffect(() => {
-    if (token) {
-      vendorSocketService.connect(token);
+    if (token && user?.id) {
+      vendorSocketService.connect(user.id);
     }
-  }, [token]);
+  }, [token, user?.id]);
 
   return (
-    <div className="vendor-layout">
-      <VendorSidebar
-        isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
-      />
-
-      <div className="vendor-layout-main">
-        <SimulationBanner />
-        <VendorHeader
-          onOpenScanner={() => setIsScannerOpen(true)}
-          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+    <VendorNotificationProvider>
+      <div className="vendor-layout">
+        <VendorSidebar
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
-        <main className="vendor-layout-content">
-          <Outlet />
-        </main>
-      </div>
+        <div className="vendor-layout-main">
+          <SimulationBanner />
+          <VendorHeader
+            onOpenScanner={() => setIsScannerOpen(true)}
+            onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+          />
 
-      <QrScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onSuccess={(booking) => {
-          const seats = booking.seatNumbers?.length ? ` (Oturacaq #${booking.seatNumbers.join(', ')})` : '';
-          toast.success(
-            `Sərnişin qeydiyyatdan keçdi: ${booking.passengerNames?.join(', ') || booking.bookingNumber}${seats}`
-          );
-          setIsScannerOpen(false);
-        }}
-      />
-    </div>
+          <main className="vendor-layout-content">
+            <Outlet />
+          </main>
+        </div>
+
+        <QrScannerModal
+          isOpen={isScannerOpen}
+          onClose={() => setIsScannerOpen(false)}
+          onSuccess={(booking) => {
+            const seats = booking.seatNumbers?.length ? ` (Oturacaq #${booking.seatNumbers.join(', ')})` : '';
+            toast.success(
+              `Sərnişin qeydiyyatdan keçdi: ${booking.passengerNames?.join(', ') || booking.bookingNumber}${seats}`
+            );
+            setIsScannerOpen(false);
+          }}
+        />
+      </div>
+    </VendorNotificationProvider>
   );
 };

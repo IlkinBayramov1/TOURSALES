@@ -258,6 +258,13 @@
   text-decoration: underline;
 }
 
+.vbp-paid-note {
+  font-size: 0.75rem;
+  color: #16a34a;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+
 .vbp-remaining-note {
   font-size: 0.75rem;
   color: #b45309;

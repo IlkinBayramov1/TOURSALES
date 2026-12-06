@@ -13,3 +13,4 @@ export * from './components/Toast/Toast';
 export * from './components/Spinner/Spinner';
 export * from './components/Pagination/Pagination';
 export * from './components/StarRating/StarRating';
+export * from './utils/media';

@@ -39,6 +39,7 @@ export const ProfilePage: React.FC = () => {
     otpauthUrl?: string;
   } | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
   const [isProcessing2FA, setIsProcessing2FA] = useState(false);
 
   useEffect(() => {
@@ -101,8 +102,8 @@ export const ProfilePage: React.FC = () => {
       const data = res.data || (res as any);
       setTwoFactorSetupData({
         secret: data.secret,
-        qrCodeUrl: data.qrCodeUrl,
-        otpauthUrl: data.otpauthUrl,
+        qrCodeUrl: data.qrCode || data.qrCodeUrl,
+        otpauthUrl: data.otpauth || data.otpauthUrl,
       });
     } catch (err: unknown) {
       addToast({
@@ -136,11 +137,15 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleDisable2FA = async () => {
+    if (!disablePassword.trim()) {
+      addToast({ type: 'error', message: 'Zəhmət olmasa cari şifrənizi daxil edin.' });
+      return;
+    }
     try {
       setIsProcessing2FA(true);
-      await accountApi.disable2FA(twoFactorCode.trim() || undefined);
+      await accountApi.disable2FA(disablePassword);
       setTwoFactorEnabled(false);
-      setTwoFactorCode('');
+      setDisablePassword('');
       addToast({ type: 'success', message: 'İki faktorlu təsdiqləmə (2FA) deaktiv edildi.' });
       if (refreshUser) await refreshUser();
     } catch (err: unknown) {
@@ -371,10 +376,12 @@ export const ProfilePage: React.FC = () => {
           {twoFactorEnabled && (
             <div className="web-2fa-disable-box">
               <Input
-                label="Deaktiv etmək üçün 6 rəqəmli kod (tələb olunarsa)"
-                value={twoFactorCode}
-                onChange={(e) => setTwoFactorCode(e.target.value)}
-                placeholder="000000"
+                label="Hesab Şifrəniz"
+                type="password"
+                value={disablePassword}
+                onChange={(e) => setDisablePassword(e.target.value)}
+                placeholder="Cari şifrənizi daxil edin"
+                required
               />
               <Button
                 type="button"

@@ -7,6 +7,28 @@ export interface AdminPayoutItem extends PayoutRequest {
   createdAt?: string;
 }
 
+export interface AdminTransactionItem {
+  id: string;
+  companyId: string;
+  company?: { name?: string };
+  bookingId?: string | null;
+  booking?: {
+    id: string;
+    passengerName?: string | null;
+    passengerSurname?: string | null;
+  } | null;
+  type: string;
+  amount: number;
+  commission: number;
+  netAmount: number;
+  status: string;
+  description?: string | null;
+  provider?: string | null;
+  paymentMethod?: string | null;
+  currency?: string;
+  createdAt: string;
+}
+
 export const financeAuditApi = {
   getSummary: async (): Promise<PlatformFinancialSummary> => {
     const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.FINANCE.SUMMARY);
@@ -42,6 +64,25 @@ export const financeAuditApi = {
       debit: Number(l.debit ?? 0),
       credit: Number(l.credit ?? 0),
       currency: l.currency || 'AZN',
+    }));
+  },
+
+  getTransactions: async (): Promise<AdminTransactionItem[]> => {
+    const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.FINANCE.TRANSACTIONS);
+    const raw = res.data?.data ?? res.data;
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.items)
+      ? raw.items
+      : Array.isArray(raw?.transactions)
+      ? raw.transactions
+      : [];
+    return list.map((t: any) => ({
+      ...t,
+      amount: Number(t.amount ?? 0),
+      commission: Number(t.commission ?? 0),
+      netAmount: Number(t.netAmount ?? 0),
+      currency: t.currency || 'AZN',
     }));
   },
 

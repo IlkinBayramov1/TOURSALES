@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { AlertTriangle, X, Star, Award, FileText, Compass, Camera } from 'lucide-react';
+import { resolveMediaUrl } from '@toursales/ui';
 import { Company, CompanyProfileStats } from '@toursales/types';
 import './ProfileHeroBanner.css';
 
@@ -35,11 +36,13 @@ export const ProfileHeroBanner: React.FC<ProfileHeroBannerProps> = ({
     setPreviewCover(null);
   }, [company.coverUrl]);
 
-  const customCover = previewCover || company.coverUrl || null;
+  const customCover = previewCover || (company.coverUrl ? resolveMediaUrl(company.coverUrl) : null);
   const defaultLogo =
     previewLogo ||
-    company.logoUrl ||
-    'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=300&auto=format&fit=crop&q=80';
+    resolveMediaUrl(
+      company.logoUrl,
+      'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=300&auto=format&fit=crop&q=80'
+    );
 
   const validateFile = (file: File): string | null => {
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];

@@ -16,6 +16,16 @@ export const vendorSupportApi = {
     return res.data?.data || [];
   },
 
+  startOrGetConversation: async (payload: {
+    contextType: string;
+    contextCustomTourRequestId?: string;
+    contextCustomTourBidId?: string;
+    userId?: string;
+  }): Promise<Conversation> => {
+    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.CHAT.CONVERSATIONS, payload);
+    return res.data?.data || res.data;
+  },
+
   getMessages: async (conversationId: string): Promise<ChatMessage[]> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.CHAT.MESSAGES(conversationId));
     return res.data?.data || [];
@@ -43,10 +53,15 @@ export const vendorSupportApi = {
   }> => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await vendorAxiosClient.post('/common/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+    const res = await vendorAxiosClient.post('/common/upload?scope=chat', formData, {
+      headers: { 'Content-Type': undefined },
     });
     return res.data?.data;
+  },
+
+  deleteConversation: async (conversationId: string): Promise<{ success: boolean }> => {
+    const res = await vendorAxiosClient.delete(`${VENDOR_ENDPOINTS.CHAT.CONVERSATIONS}/${conversationId}`);
+    return res.data;
   },
 
   markAsRead: async (conversationId: string): Promise<{ success: boolean }> => {

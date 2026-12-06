@@ -57,7 +57,7 @@ const getInitialStoredCache = (): Tour[] => {
 
 export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, user } = useAuth();
-  const { success, info } = useToast();
+  const { success, info, error: toastError } = useToast();
 
   const [favoriteIds, setFavoriteIds] = useState<string[]>(getInitialStoredIds);
   const [favorites, setFavorites] = useState<Tour[]>(getInitialStoredCache);
@@ -171,6 +171,8 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const tourId = typeof tourOrId === 'string' ? tourOrId : tourOrId.id;
       const tourObj = typeof tourOrId === 'string' ? null : tourOrId;
       const currentlyFavorite = favoriteIds.includes(tourId);
+      const prevIds = favoriteIds;
+      const prevTours = favorites;
 
       if (currentlyFavorite) {
         // Remove favorite
@@ -181,14 +183,18 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setFavorites(nextTours);
         persistLocal(nextIds, nextTours);
 
-        info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
-
         if (isAuthenticated && user) {
           try {
             await accountApi.toggleFavorite(tourId);
-          } catch (e) {
-            console.warn('Backend favorite remove sync failed', e);
+            info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
+          } catch {
+            setFavoriteIds(prevIds);
+            setFavorites(prevTours);
+            persistLocal(prevIds, prevTours);
+            toastError('Seçilmişlər yenilənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.', 'Xəta');
           }
+        } else {
+          info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
         }
       } else {
         // Add favorite
@@ -198,8 +204,8 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!tourToAdd) {
           try {
             tourToAdd = await tourApi.getTourById(tourId);
-          } catch (e) {
-            console.warn('Could not fetch tour details for favorite', e);
+          } catch {
+            // Ignore fetch error; fallback to ID-only optimistic state
           }
         }
 
@@ -210,23 +216,29 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setFavorites(nextTours);
         persistLocal(nextIds, nextTours);
 
-        success('Tur seçilmişlərə əlavə olundu!', 'Seçilmişlər');
-
         if (isAuthenticated && user) {
           try {
             await accountApi.toggleFavorite(tourId);
-          } catch (e) {
-            console.warn('Backend favorite add sync failed', e);
+            success('Tur seçilmişlərə əlavə olundu!', 'Seçilmişlər');
+          } catch {
+            setFavoriteIds(prevIds);
+            setFavorites(prevTours);
+            persistLocal(prevIds, prevTours);
+            toastError('Seçilmişlər yenilənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.', 'Xəta');
           }
+        } else {
+          success('Tur seçilmişlərə əlavə olundu!', 'Seçilmişlər');
         }
       }
     },
-    [favoriteIds, favorites, isAuthenticated, user, persistLocal, success, info]
+    [favoriteIds, favorites, isAuthenticated, user, persistLocal, success, info, toastError]
   );
 
   const removeFavorite = useCallback(
     async (tourId: string) => {
       if (!favoriteIds.includes(tourId)) return;
+      const prevIds = favoriteIds;
+      const prevTours = favorites;
       const nextIds = favoriteIds.filter((id) => id !== tourId);
       const nextTours = favorites.filter((t) => t.id !== tourId);
 
@@ -234,17 +246,21 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setFavorites(nextTours);
       persistLocal(nextIds, nextTours);
 
-      info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
-
       if (isAuthenticated && user) {
         try {
           await accountApi.toggleFavorite(tourId);
-        } catch (e) {
-          console.warn('Backend remove favorite failed', e);
+          info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
+        } catch {
+          setFavoriteIds(prevIds);
+          setFavorites(prevTours);
+          persistLocal(prevIds, prevTours);
+          toastError('Seçilmişlər yenilənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.', 'Xəta');
         }
+      } else {
+        info('Tur seçilmişlərdən çıxarıldı.', 'Seçilmişlər');
       }
     },
-    [favoriteIds, favorites, isAuthenticated, user, persistLocal, info]
+    [favoriteIds, favorites, isAuthenticated, user, persistLocal, info, toastError]
   );
 
   const clearFavorites = useCallback(async () => {

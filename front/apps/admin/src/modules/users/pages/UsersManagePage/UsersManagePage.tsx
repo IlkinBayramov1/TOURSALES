@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, Button, ConfirmModal } from '@toursales/ui';
-import { AlertCircle, RefreshCw, UserX } from 'lucide-react';
+import { AlertCircle, Eye, RefreshCw, UserX } from 'lucide-react';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { AdminUserItem, usersApi } from '../../usersApi';
 import { useAdminToast } from '../../../../shared/context/AdminToastContext';
@@ -120,7 +121,12 @@ export const UsersManagePage: React.FC = () => {
             header: 'İstifadəçi',
             accessor: (u: AdminUserItem) => (
               <div>
-                <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{u.name || 'Adsız'}</div>
+                <Link
+                  to={`/users/${u.id}`}
+                  style={{ fontWeight: 700, color: 'var(--primary-600)' }}
+                >
+                  {u.name || 'Adsız'}
+                </Link>
                 <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>{u.email}</div>
               </div>
             ),
@@ -168,19 +174,26 @@ export const UsersManagePage: React.FC = () => {
             accessor: (u: AdminUserItem) => {
               const isAnon = Boolean(u.deletedAt) || String(u.status || '').toLowerCase() === 'anonymized';
               const isAdmin = u.role === 'SuperAdmin';
-              if (isAnon || isAdmin) {
-                return <span style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>-</span>;
-              }
               return (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setAnonymizeTarget(u)}
-                  style={{ color: 'var(--error-600)' }}
-                >
-                  <UserX size={14} strokeWidth={1.75} />
-                  <span>Anonimləşdir</span>
-                </Button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Link to={`/users/${u.id}`}>
+                    <Button variant="secondary" size="sm">
+                      <Eye size={14} strokeWidth={1.75} />
+                      <span>Bax</span>
+                    </Button>
+                  </Link>
+                  {!isAnon && !isAdmin && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAnonymizeTarget(u)}
+                      style={{ color: 'var(--error-600)' }}
+                    >
+                      <UserX size={14} strokeWidth={1.75} />
+                      <span>Anonimləşdir</span>
+                    </Button>
+                  )}
+                </div>
               );
             },
           },

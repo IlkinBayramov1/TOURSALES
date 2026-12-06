@@ -17,10 +17,12 @@ import {
   UserCheck,
   AlertTriangle,
   FileSpreadsheet,
-  CheckCheck
+  CheckCheck,
+  Lock
 } from 'lucide-react';
 import { ConfirmModal } from '@toursales/ui';
 import { guideApi } from '../../guideApi';
+import { vendorFinanceApi } from '../../../finance/vendorFinanceApi';
 import { GuideManifestResponse, GuidePassenger, GuideSeatItem } from '@toursales/types';
 import { CameraQrScannerModal } from '../../components/CameraQrScannerModal/CameraQrScannerModal';
 import { OfflineSyncBanner } from '../../components/OfflineSyncBanner/OfflineSyncBanner';
@@ -58,6 +60,7 @@ export const GuideManifestPage: React.FC = () => {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [isBulkCheckingIn, setIsBulkCheckingIn] = useState(false);
+  const [canExportManifest, setCanExportManifest] = useState(true);
   const [, setSelectedSeatPassenger] = useState<GuidePassenger | null>(null);
 
   const fetchManifest = async () => {
@@ -76,6 +79,14 @@ export const GuideManifestPage: React.FC = () => {
 
   useEffect(() => {
     fetchManifest();
+    vendorFinanceApi
+      .getCurrentSubscription()
+      .then((sub) => {
+        if (sub?.entitlements) {
+          setCanExportManifest(sub.entitlements.canExportManifest);
+        }
+      })
+      .catch(() => {});
   }, [tourId]);
 
   // Toggle single passenger check-in (queues offline when disconnected)
@@ -221,7 +232,12 @@ export const GuideManifestPage: React.FC = () => {
       const filename = `${manifest.tour.title.replace(/[^a-zA-Z0-9_\-]/g, '_')}_manifest`;
       await guideApi.exportGuideManifestExcel(tourId, filename);
     } catch (err: any) {
-      toast.error('Excel sənədi endirilərkən xəta: ' + (err?.response?.data?.msg || err?.response?.data?.message || err.message || ''));
+      const backendMsg = err?.response?.data?.msg || err?.response?.data?.message || err?.message;
+      if (err?.response?.status === 403 && backendMsg) {
+        toast.error(backendMsg);
+      } else {
+        toast.error('Excel sənədi endirilərkən xəta: ' + (backendMsg || ''));
+      }
     } finally {
       setIsExportingExcel(false);
     }
@@ -329,10 +345,35 @@ export const GuideManifestPage: React.FC = () => {
             className="manifest-action-btn excel-btn"
             onClick={handleExportExcel}
             disabled={isExportingExcel}
-            title="Sərnişin siyahısını Excel formatında endir"
+            title={
+              canExportManifest
+                ? 'Sərnişin siyahısını Excel formatında endir'
+                : 'Excel Manifest ixracı Pro+ abunəlik planları üçün aktivdir'
+            }
           >
-            {isExportingExcel ? <RefreshCw size={14} className="spin" /> : <FileSpreadsheet size={15} />}
+            {isExportingExcel ? (
+              <RefreshCw size={14} className="spin" />
+            ) : canExportManifest ? (
+              <FileSpreadsheet size={15} />
+            ) : (
+              <Lock size={14} />
+            )}
             <span>Excel Manifest</span>
+            {!canExportManifest && (
+              <span
+                style={{
+                  marginLeft: 4,
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  padding: '1px 5px',
+                  borderRadius: 9999,
+                  background: '#fef3c7',
+                  color: '#b45309',
+                }}
+              >
+                Pro+
+              </span>
+            )}
           </button>
 
           <button

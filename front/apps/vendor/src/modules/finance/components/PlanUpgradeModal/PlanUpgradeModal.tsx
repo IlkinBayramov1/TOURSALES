@@ -1,25 +1,22 @@
 import React, { useState } from 'react';
 import { Button } from '@toursales/ui';
-import { SubscriptionPlan } from '@toursales/types';
-import { CurrentSubscriptionInfo, vendorFinanceApi } from '../../vendorFinanceApi';
-import { 
-  Sparkles, 
-  Check, 
-  ArrowRight, 
-  Wallet, 
-  AlertCircle, 
-  CreditCard, 
-  Building2, 
-  ShieldCheck,
+import { CurrentSubscriptionInfo, VendorSubscriptionPlan, vendorFinanceApi } from '../../vendorFinanceApi';
+import {
+  Sparkles,
+  Check,
+  ArrowRight,
+  Wallet,
+  AlertCircle,
+  Building2,
   AlertTriangle,
-  Info
+  Info,
 } from 'lucide-react';
 import './PlanUpgradeModal.css';
 
 interface PlanUpgradeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  targetPlan: SubscriptionPlan | null;
+  targetPlan: VendorSubscriptionPlan | null;
   currentSubscription: CurrentSubscriptionInfo | null;
   billingCycle: 'MONTHLY' | 'YEARLY';
   onSuccess: (message: string) => void;
@@ -49,11 +46,23 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   const availableBalance = currentSubscription?.availableBalance || 0;
   const canAffordWithBalance = availableBalance >= chargeAmount;
 
-  // Downgrade Guard Check
-  const activeTours = currentSubscription?.activeToursCount || 0;
-  const targetMaxTours = targetPlan.name?.includes('Starter') ? 5 : targetPlan.name?.includes('Pro') ? 50 : -1;
-  const isDowngradeBlocked = targetMaxTours !== -1 && activeTours > targetMaxTours;
-  const excessToursCount = isDowngradeBlocked ? activeTours - targetMaxTours : 0;
+  // Downgrade Guard Check (tours, members, apiKeys)
+  const activeTours = currentSubscription?.activeToursCount ?? 0;
+  const targetMaxTours = targetPlan.maxTours ?? (targetPlan.name?.includes('Starter') ? 5 : targetPlan.name?.includes('Pro') ? 50 : -1);
+  const toursExceeded = targetMaxTours !== -1 && activeTours > targetMaxTours;
+  const excessToursCount = toursExceeded ? activeTours - targetMaxTours : 0;
+
+  const activeMembers = currentSubscription?.activeMembersCount ?? 0;
+  const targetMaxMembers = targetPlan.maxMembers ?? (targetPlan.name?.includes('Starter') ? 1 : targetPlan.name?.includes('Pro') ? 5 : -1);
+  const membersExceeded = targetMaxMembers !== -1 && activeMembers > targetMaxMembers;
+  const excessMembersCount = membersExceeded ? activeMembers - targetMaxMembers : 0;
+
+  const activeApiKeys = currentSubscription?.activeApiKeysCount ?? 0;
+  const targetMaxApiKeys = targetPlan.maxApiKeys ?? (targetPlan.name?.includes('Starter') ? 0 : targetPlan.name?.includes('Pro') ? 2 : -1);
+  const apiKeysExceeded = targetMaxApiKeys !== -1 && activeApiKeys > targetMaxApiKeys;
+  const excessApiKeysCount = apiKeysExceeded ? activeApiKeys - targetMaxApiKeys : 0;
+
+  const isDowngradeBlocked = toursExceeded || membersExceeded || apiKeysExceeded;
 
   const handleConfirm = async () => {
     try {
@@ -113,11 +122,22 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
           <div className="upgrade-downgrade-warning">
             <AlertTriangle size={18} className="text-warning-600" />
             <div>
-              <strong>Tur Limiti Xəbərdarlığı!</strong>
-              <p>
-                Sizin hal-hazırda <strong>{activeTours} aktiv turunuz</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxTours} aktiv tura</strong> icazə verir. 
-                Keçid etmək üçün əvvəlcə ən azı <strong>{excessToursCount} turu</strong> deaktiv etməlisiniz.
-              </p>
+              <strong>Plan Limiti Xəbərdarlığı!</strong>
+              {toursExceeded && (
+                <p>
+                  Hal-hazırda <strong>{activeTours} aktiv turunuz</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxTours} aktiv tura</strong> icazə verir. Ən azı <strong>{excessToursCount} turu</strong> deaktiv etməlisiniz.
+                </p>
+              )}
+              {membersExceeded && (
+                <p>
+                  Hal-hazırda <strong>{activeMembers} komanda üzvünüz</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxMembers} üzvə</strong> icazə verir. Ən azı <strong>{excessMembersCount} üzvü</strong> çıxarmalısınız.
+                </p>
+              )}
+              {apiKeysExceeded && (
+                <p>
+                  Hal-hazırda <strong>{activeApiKeys} aktiv API açarınız</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxApiKeys} API açara</strong> icazə verir. Ən azı <strong>{excessApiKeysCount} API açarı</strong> silməlisiniz.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -127,7 +147,9 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
           <div className="upgrade-plan-box current">
             <span className="upgrade-box-label">Hazırkı Plan</span>
             <div className="upgrade-box-title">{currentSubscription?.planName || 'Başlanğıc'}</div>
-            <div className="upgrade-box-comm">Komissiya: {currentSubscription?.commissionRate || 8}%</div>
+            <div className="upgrade-box-comm">
+              Daxili: {currentSubscription?.domesticCommission ?? currentSubscription?.commissionRate ?? 8}% / Xarici: {currentSubscription?.foreignCommission ?? currentSubscription?.commissionRate ?? 8}%
+            </div>
           </div>
 
           <div className="upgrade-arrow-divider">
@@ -138,7 +160,7 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
             <span className="upgrade-box-label">Yeni Seçilən Plan</span>
             <div className="upgrade-box-title">{targetPlan.name}</div>
             <div className="upgrade-box-comm text-success font-bold">
-              Komissiya: {targetPlan.commissionRate ?? 5}%
+              Daxili: {targetPlan.domesticCommission ?? targetPlan.commissionRate ?? 5}% / Xarici: {targetPlan.foreignCommission ?? targetPlan.commissionRate ?? 7}%
             </div>
           </div>
         </div>
@@ -224,6 +246,24 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
                   <p>
                     Təsdiq etdikdən sonra şirkətiniz adına <strong>{chargeAmount} AZN</strong> məbləğində rəsmi ödəniş fakturası tərtib ediləcək. Faktura ödənişi təsdiqləndikdən sonra abunəliyiniz aktivləşir.
                   </p>
+                  <div className="transfer-details-box">
+                    <div>
+                      <span>Bank:</span>
+                      <strong>Kapital Bank ASC</strong>
+                    </div>
+                    <div>
+                      <span>IBAN:</span>
+                      <strong>AZ45AIIB38050019440021541102</strong>
+                    </div>
+                    <div>
+                      <span>VÖEN:</span>
+                      <strong>1405928311</strong>
+                    </div>
+                    <div>
+                      <span>Təyinat:</span>
+                      <strong>Abunəlik ({targetPlan.name}) — {currentSubscription?.companyName || 'Şirkət'}</strong>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

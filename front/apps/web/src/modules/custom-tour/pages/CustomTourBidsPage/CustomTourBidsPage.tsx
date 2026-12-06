@@ -18,7 +18,9 @@ import {
   Check,
 } from 'lucide-react';
 import { customTourApi } from '../../api/customTourApi';
+import { chatApi } from '@/modules/chat/api/chatApi';
 import { CustomTourRequest, CustomTourBid, CustomTourBooking } from '@toursales/types';
+import { resolveMediaUrl } from '@toursales/ui';
 import { webSocketService } from '@/shared/services/webSocketService';
 import { useToast } from '@/shared/context/ToastContext';
 import { useCurrency } from '@/shared/context/CurrencyContext';
@@ -71,6 +73,12 @@ const getStatusLabel = (status?: string): string => {
       return 'Təklif Seçildi (Ödəniş Gözlənilir)';
     case 'PAID_CONFIRMED':
       return 'Sifariş Təsdiqləndi (Ödənildi)';
+    case 'COMPLETED':
+      return 'Tamamlandı';
+    case 'CANCELLED':
+      return 'Ləğv Edildi';
+    case 'EXPIRED':
+      return 'Müddəti Bitib';
     default:
       return status || '';
   }
@@ -101,9 +109,13 @@ export const CustomTourBidsPage: React.FC = () => {
 
   const [selectedItineraryBid, setSelectedItineraryBid] = useState<CustomTourBid | null>(null);
   const [checkoutBid, setCheckoutBid] = useState<CustomTourBid | null>(null);
-  const [paymentType, setPaymentType] = useState<'FULL' | 'DEPOSIT_30' | 'INSTALLMENT'>('DEPOSIT_30');
-  const [installmentMonths, setInstallmentMonths] = useState(3);
+  const [paymentType, setPaymentType] = useState<'FULL' | 'DEPOSIT_30'>('DEPOSIT_30');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
   const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [chatOpeningBidId, setChatOpeningBidId] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<CustomTourBooking | null>(null);
 
   const fetchRequest = useCallback(async () => {
@@ -155,20 +167,83 @@ export const CustomTourBidsPage: React.FC = () => {
     };
   }, [id, fetchRequest, addToast, formatPrice]);
 
-  const handleOpenChat = (companyId?: string) => {
-    if (!companyId) return;
-    window.dispatchEvent(
-      new CustomEvent('open-chat', {
-        detail: {
-          companyId,
-          contextType: 'TOUR',
-        },
-      })
-    );
+  const handleOpenChat = async (bid: CustomTourBid) => {
+    if (!request || !bid.companyId || chatOpeningBidId === bid.id) return;
+    setChatOpeningBidId(bid.id);
+    try {
+      const conv = await chatApi.startOrGetConversation({
+        companyId: bid.companyId,
+        contextType: 'CUSTOM_TOUR',
+        contextCustomTourRequestId: request.id,
+        contextCustomTourBidId: bid.id,
+      });
+      window.dispatchEvent(
+        new CustomEvent('open-chat', {
+          detail: {
+            conversationId: conv?.id,
+            companyId: bid.companyId,
+            contextType: 'CUSTOM_TOUR',
+            contextCustomTourRequestId: request.id,
+            contextCustomTourBidId: bid.id,
+          },
+        })
+      );
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        message: parseApiError(err, 'Çat açılarkən xəta baş verdi.'),
+      });
+    } finally {
+      setChatOpeningBidId(null);
+    }
+  };
+
+  const handleCancelRequest = async () => {
+    if (!request || cancelling) return;
+    setCancelling(true);
+    try {
+      await customTourApi.cancelRequest(request.id);
+      addToast({ type: 'success', message: 'Fərdi tur sorğunuz ləğv edildi.' });
+      await fetchRequest();
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        message: parseApiError(err, 'Sorğu ləğv edilərkən xəta baş verdi.'),
+      });
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const formatCardNumberInput = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 16);
+    return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+  };
+
+  const formatCardExpiryInput = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 4);
+    if (digits.length >= 3) {
+      return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    }
+    return digits;
   };
 
   const handleAcceptAndPay = async () => {
     if (!request || !checkoutBid || paying) return;
+
+    const cardDigits = cardNumber.replace(/\s+/g, '');
+    if (!/^\d{16}$/.test(cardDigits)) {
+      addToast({ type: 'error', message: 'Zəhmət olmasa 16 rəqəmli kart nömrəsini daxil edin.' });
+      return;
+    }
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry)) {
+      addToast({ type: 'error', message: 'Kartın bitmə tarixini MM/YY formatında daxil edin.' });
+      return;
+    }
+    if (!/^\d{3,4}$/.test(cardCvv.trim())) {
+      addToast({ type: 'error', message: 'CVV kodunu düzgün daxil edin (3-4 rəqəm).' });
+      return;
+    }
 
     setPaying(true);
     try {
@@ -178,11 +253,15 @@ export const CustomTourBidsPage: React.FC = () => {
 
       const booking = await customTourApi.checkoutBooking(request.id, checkoutBid.id, {
         paymentType,
-        installmentMonths: paymentType === 'INSTALLMENT' ? installmentMonths : undefined,
+        cardLast4: cardDigits.slice(-4),
+        paymentReference: `CARD-${Date.now()}`,
       });
 
       setConfirmedBooking(booking);
       setCheckoutBid(null);
+      setCardNumber('');
+      setCardExpiry('');
+      setCardCvv('');
       addToast({ type: 'success', message: 'Fərdi tur rezervasiyanız uğurla təsdiqləndi!' });
       await fetchRequest();
     } catch (err: unknown) {
@@ -215,7 +294,9 @@ export const CustomTourBidsPage: React.FC = () => {
     );
   }
 
-  const isConfirmed = request.status === 'PAID_CONFIRMED';
+  const isConfirmed = request.status === 'PAID_CONFIRMED' || request.status === 'COMPLETED';
+  const isClosed = ['PAID_CONFIRMED', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(request.status);
+  const canCancel = request.status === 'OPEN_FOR_BIDS' || request.status === 'BIDS_REVIEW';
   const bids = request.bids || [];
   const voucherCode =
     confirmedBooking?.voucherCode || request.booking?.voucherCode || 'VOUCHER-CONFIRMED';
@@ -237,12 +318,29 @@ export const CustomTourBidsPage: React.FC = () => {
             </div>
           </div>
 
-          {!isConfirmed && (
-            <div className="custom-countdown-badge">
-              <Clock size={16} strokeWidth={1.75} />
-              <span>{getExpiryCountdownLabel((request as any).expiresAt)}</span>
-            </div>
-          )}
+          <div className="custom-bids-top-actions">
+            {!isClosed && (
+              <div className="custom-countdown-badge">
+                <Clock size={16} strokeWidth={1.75} />
+                <span>{getExpiryCountdownLabel(request.expiresAt)}</span>
+              </div>
+            )}
+            {canCancel && (
+              <button
+                type="button"
+                className="custom-bids-cancel-btn"
+                onClick={handleCancelRequest}
+                disabled={cancelling}
+              >
+                {cancelling ? (
+                  <Loader2 size={15} strokeWidth={1.75} className="animate-spin" />
+                ) : (
+                  <X size={15} strokeWidth={1.75} />
+                )}
+                <span>Sorğunu Ləğv Et</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="custom-specs-grid">
@@ -351,7 +449,17 @@ export const CustomTourBidsPage: React.FC = () => {
                   <div>
                     <div className="custom-bid-company-row">
                       <div className="custom-bid-company-avatar">
-                        {bid.company?.name ? bid.company.name.charAt(0).toUpperCase() : 'A'}
+                        {bid.company?.logoUrl ? (
+                          <img
+                            src={resolveMediaUrl(bid.company.logoUrl)}
+                            alt={bid.company?.name || 'Tərəfdaş Agentlik'}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '12px' }}
+                          />
+                        ) : bid.company?.name ? (
+                          bid.company.name.charAt(0).toUpperCase()
+                        ) : (
+                          <ShieldCheck size={20} strokeWidth={1.75} />
+                        )}
                       </div>
                       <div className="custom-bid-company-meta">
                         <div className="custom-bid-company-name">
@@ -419,13 +527,19 @@ export const CustomTourBidsPage: React.FC = () => {
                     <button
                       type="button"
                       className="custom-bid-btn-chat"
-                      title="Agentliklə Çatda Danış"
-                      onClick={() => handleOpenChat(bid.companyId)}
+                      title="Agentliklə Yazış"
+                      disabled={chatOpeningBidId === bid.id}
+                      onClick={() => handleOpenChat(bid)}
                     >
-                      <MessageCircle size={16} strokeWidth={1.75} />
+                      {chatOpeningBidId === bid.id ? (
+                        <Loader2 size={16} strokeWidth={1.75} className="animate-spin" />
+                      ) : (
+                        <MessageCircle size={16} strokeWidth={1.75} />
+                      )}
+                      <span>Agentliklə Yazış</span>
                     </button>
 
-                    {!isConfirmed && (
+                    {!isClosed && (
                       <button
                         type="button"
                         className="custom-bid-btn-accept"
@@ -554,43 +668,73 @@ export const CustomTourBidsPage: React.FC = () => {
                   onChange={() => setPaymentType('FULL')}
                 />
                 <div className="custom-checkout-mode-body">
-                  <div className="custom-checkout-mode-title">100% Tam Nağdsız Ödəniş</div>
+                  <div className="custom-checkout-mode-title">100% Tam Ödəniş</div>
                   <div className="custom-checkout-mode-desc">
                     Bütün məbləğ dərhal ödənilir ({formatPrice(checkoutBid.offeredPrice)})
                   </div>
                 </div>
               </label>
-
-              <label className={`custom-checkout-mode-label ${paymentType === 'INSTALLMENT' ? 'active' : ''}`}>
-                <input
-                  type="radio"
-                  name="paymentType"
-                  checked={paymentType === 'INSTALLMENT'}
-                  onChange={() => setPaymentType('INSTALLMENT')}
-                />
-                <div className="custom-checkout-mode-body">
-                  <div className="custom-checkout-mode-title">Birkart / Tamkart Taksitlə</div>
-                  <div className="custom-checkout-mode-desc">
-                    12 ayadək faizsiz bərabər hissələrə böl
-                  </div>
-                </div>
-              </label>
             </div>
 
-            {paymentType === 'INSTALLMENT' && (
-              <div className="custom-checkout-months-row">
-                {[3, 6, 12].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setInstallmentMonths(m)}
-                    className={`custom-checkout-month-btn ${installmentMonths === m ? 'active' : ''}`}
-                  >
-                    {m} Ay ({formatPrice(Math.round(checkoutBid.offeredPrice / m))}/ay)
-                  </button>
-                ))}
+            <div className="custom-checkout-card-form">
+              <div className="custom-checkout-card-header">
+                <CreditCard size={16} strokeWidth={1.75} />
+                <span>Bank Kartı Məlumatları</span>
               </div>
-            )}
+
+              <div className="custom-checkout-card-field">
+                <label className="custom-checkout-field-label" htmlFor="custom-card-number">
+                  Kart Nömrəsi
+                </label>
+                <input
+                  id="custom-card-number"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="cc-number"
+                  placeholder="0000 0000 0000 0000"
+                  maxLength={19}
+                  value={cardNumber}
+                  onChange={(e) => setCardNumber(formatCardNumberInput(e.target.value))}
+                  className="custom-checkout-field-input"
+                />
+              </div>
+
+              <div className="custom-checkout-card-row">
+                <div className="custom-checkout-card-field">
+                  <label className="custom-checkout-field-label" htmlFor="custom-card-expiry">
+                    MM/YY
+                  </label>
+                  <input
+                    id="custom-card-expiry"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="cc-exp"
+                    placeholder="MM/YY"
+                    maxLength={5}
+                    value={cardExpiry}
+                    onChange={(e) => setCardExpiry(formatCardExpiryInput(e.target.value))}
+                    className="custom-checkout-field-input"
+                  />
+                </div>
+
+                <div className="custom-checkout-card-field">
+                  <label className="custom-checkout-field-label" htmlFor="custom-card-cvv">
+                    CVV
+                  </label>
+                  <input
+                    id="custom-card-cvv"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="cc-csc"
+                    placeholder="123"
+                    maxLength={4}
+                    value={cardCvv}
+                    onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    className="custom-checkout-field-input"
+                  />
+                </div>
+              </div>
+            </div>
 
             <div className="custom-modal-footer-end">
               <button

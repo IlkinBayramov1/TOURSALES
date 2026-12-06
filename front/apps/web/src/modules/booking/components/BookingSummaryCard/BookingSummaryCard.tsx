@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tour, PriceCalculationResult } from '@toursales/types';
-import { Card, Badge } from '@toursales/ui';
+import { Card, Badge, extractImageList } from '@toursales/ui';
 import { MapPin, Calendar, Users } from 'lucide-react';
 import { formatDate } from '@/shared/utils/formatters';
 import { DynamicPriceBreakdown } from '../DynamicPriceBreakdown/DynamicPriceBreakdown';
@@ -24,9 +24,8 @@ export const BookingSummaryCard: React.FC<BookingSummaryCardProps> = ({
     ? (passengersCount || priceBreakdown?.seatsCount || 1)
     : selectedSeats.length;
 
-  const image = tour.images && tour.images.length > 0
-    ? tour.images[0]
-    : 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
+  const FALLBACK = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80';
+  const image = extractImageList(tour.images, [FALLBACK])[0];
 
   return (
     <Card variant="glass" className="web-booking-summary-card">

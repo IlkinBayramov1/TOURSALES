@@ -20,6 +20,7 @@ import {
   Eye,
   CheckCircle2
 } from 'lucide-react';
+import { resolveMediaUrl, extractImageList } from '@toursales/ui';
 import { vendorHotelApi } from '../../api/vendorHotelApi';
 import { Hotel, HotelBooking } from '@toursales/types';
 import './VendorHotelListPage.css';
@@ -242,10 +243,11 @@ export const VendorHotelListPage: React.FC = () => {
       ) : (
         <div className="vendor-hotel-grid">
           {filteredHotels.map((hotel) => {
-            const mainImg =
-              hotel.images && hotel.images.length > 0
-                ? hotel.images[0]
-                : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80';
+            const fallbackHotelImg =
+              'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80';
+            const hotelImages = extractImageList(hotel.images);
+            const featured = (hotel as Hotel & { featuredImage?: string | null }).featuredImage;
+            const mainImg = hotelImages[0] || resolveMediaUrl(featured, fallbackHotelImg);
 
             const roomCount = hotel.rooms ? hotel.rooms.length : (hotel.roomTypesCount || 0);
             const categoryLabelMap: Record<string, string> = {

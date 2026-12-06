@@ -184,7 +184,8 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   <span className="vdm-meta-key">Nəqliyyat / Sürücü:</span>
                   <strong>
                     {booking.tour?.busPlateNumber || (booking as any).busPlateNumber || '—'}
-                    {booking.tour?.driverPhone && ` (${booking.tour.driverPhone})`}
+                    {(booking.tour?.driverPhone || (booking as any).driverPhone) &&
+                      ` (${booking.tour?.driverPhone || (booking as any).driverPhone})`}
                   </strong>
                 </div>
 
@@ -216,6 +217,76 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   <span className="vdm-fin-val">{remaining} AZN</span>
                 </div>
               </div>
+
+              <div className="vdm-payment-meta-row">
+                <div className="vdm-payment-meta-item">
+                  <span className="vdm-meta-key">Ödəniş Növü:</span>
+                  <strong>
+                    {booking.paymentType === 'DEPOSIT'
+                      ? 'Depozit (30%)'
+                      : booking.paymentType === 'INSTALLMENT'
+                      ? `Taksit${booking.installmentMonths ? ` (${booking.installmentMonths} ay)` : ''}`
+                      : booking.paymentType === 'BALANCE'
+                      ? 'Qalıq Ödənişi'
+                      : '100% Tam Ödəniş'}
+                  </strong>
+                </div>
+                {booking.depositPaidAt && (
+                  <div className="vdm-payment-meta-item">
+                    <span className="vdm-meta-key">Depozit Ödənilib:</span>
+                    <strong>{new Date(booking.depositPaidAt).toLocaleString('az-AZ')}</strong>
+                  </div>
+                )}
+                {booking.balancePaidAt && (
+                  <div className="vdm-payment-meta-item">
+                    <span className="vdm-meta-key">Qalıq Ödənilib:</span>
+                    <strong>{new Date(booking.balancePaidAt).toLocaleString('az-AZ')}</strong>
+                  </div>
+                )}
+              </div>
+
+              {Array.isArray((booking as any).transactions) && (booking as any).transactions.length > 0 && (
+                <div className="vdm-transactions-section">
+                  <div className="vdm-transactions-title">Ödəniş Tarixçəsi</div>
+                  <div className="vdm-transactions-list">
+                    {(booking as any).transactions.map((tx: any, idx: number) => (
+                      <div key={tx.id || idx} className="vdm-transaction-item">
+                        <div>
+                          <strong>
+                            {tx.amount} {tx.currency || booking.currency || 'AZN'}
+                          </strong>
+                          <span className="vdm-tx-sub">
+                            {tx.paymentType || tx.type || tx.paymentMethod || 'Ödəniş'}
+                            {tx.createdAt && ` · ${new Date(tx.createdAt).toLocaleString('az-AZ')}`}
+                          </span>
+                        </div>
+                        <Badge
+                          variant={
+                            tx.status === 'PAID'
+                              ? 'success'
+                              : tx.status === 'FAILED'
+                              ? 'error'
+                              : 'warning'
+                          }
+                          pill
+                        >
+                          {tx.status === 'PAID'
+                            ? 'Ödənilib'
+                            : tx.status === 'PARTIALLY_PAID'
+                            ? 'Qismən Ödənilib'
+                            : tx.status === 'PENDING'
+                            ? 'Gözləmədə'
+                            : tx.status === 'FAILED'
+                            ? 'Uğursuz'
+                            : tx.status === 'REFUNDED'
+                            ? 'Geri qaytarılıb'
+                            : tx.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {isPartiallyPaid && remaining > 0 && (
                 <div className="vdm-balance-alert-box">

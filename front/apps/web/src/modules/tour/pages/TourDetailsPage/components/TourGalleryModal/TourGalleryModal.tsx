@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
-import { Modal } from '@toursales/ui';
+import { Modal, extractImageList } from '@toursales/ui';
 import './TourGalleryModal.css';
 
 interface TourGalleryModalProps {
@@ -18,9 +18,8 @@ export const TourGalleryModal: React.FC<TourGalleryModalProps> = ({
   activeIndex,
   onSelectIndex,
 }) => {
-  const safeImages = images && images.length > 0
-    ? images
-    : ['https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80'];
+  const FALLBACK = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80';
+  const safeImages = extractImageList(images, [FALLBACK]);
 
   const handlePrev = () => {
     onSelectIndex((activeIndex - 1 + safeImages.length) % safeImages.length);

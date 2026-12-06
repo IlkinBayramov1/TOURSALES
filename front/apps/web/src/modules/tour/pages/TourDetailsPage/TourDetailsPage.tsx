@@ -13,7 +13,7 @@ import { TourReviewsSection } from './components/TourReviewsSection/TourReviewsS
 import { TourStickyBookingBar } from './components/TourStickyBookingBar/TourStickyBookingBar';
 import { TourAgencyCard } from './components/TourAgencyCard/TourAgencyCard';
 import { TourHotelCrossSell } from '../../../hotel/components/TourHotelCrossSell/TourHotelCrossSell';
-import { Spinner, Button } from '@toursales/ui';
+import { Spinner, Button, extractImageList } from '@toursales/ui';
 import './TourDetailsPage.css';
 
 export const TourDetailsPage: React.FC = () => {
@@ -56,12 +56,13 @@ export const TourDetailsPage: React.FC = () => {
     );
   }
 
-  const images = tour.images && tour.images.length > 0 ? tour.images : [
+  const FALLBACK_IMAGES = [
     'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80',
     'https://images.unsplash.com/photo-1519046904884-53103b34b206?auto=format&fit=crop&w=800&q=80',
     'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=800&q=80',
     'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80',
   ];
+  const images = extractImageList(tour.images, FALLBACK_IMAGES);
 
   return (
     <div className="web-tour-details-page">

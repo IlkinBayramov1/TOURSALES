@@ -47,4 +47,37 @@ export const chatApi = {
     );
     return res.data;
   },
+
+  uploadFile: async (file: File): Promise<{
+    url: string;
+    fullUrl?: string;
+    filename?: string;
+    originalName?: string;
+    size: number;
+    mimetype: string;
+  }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await axiosClient.post<{
+      success: boolean;
+      data: {
+        url: string;
+        fullUrl?: string;
+        filename?: string;
+        originalName?: string;
+        size: number;
+        mimetype: string;
+      };
+    }>('/api/v1/common/upload?scope=chat', formData, {
+      headers: { 'Content-Type': undefined },
+    });
+    return res.data?.data;
+  },
+
+  deleteConversation: async (conversationId: string): Promise<{ success: boolean }> => {
+    const res = await axiosClient.delete<{ success: boolean }>(
+      `/api/v1/chat/conversations/${conversationId}`
+    );
+    return res.data;
+  },
 };

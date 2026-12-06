@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect /* , useCallback */ } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
   Search, MapPin, Calendar, Users, Star, ShieldCheck, Gift,
   ArrowRight, ChevronRight, ChevronLeft, Percent, PlaneTakeoff, 
-  Bus, Flame, Crown, Sparkles, Coffee, Umbrella, HelpCircle, 
-  Copy, Check, CheckCircle2, Building2, Tag, CreditCard
+  Bus, Flame, Crown, Sparkles, Coffee, Umbrella, Headphones, Award,
+  Copy, Check, CheckCircle2, Building2, BadgePercent, CreditCard, TicketCheck
 } from 'lucide-react';
 import { Tour, Ad, CompanyPublic, CampaignPromo, Hotel } from '@toursales/types';
+import { resolveMediaUrl, extractImageList } from '@toursales/ui';
 import { tourApi } from '../../modules/tour/api/tourApi';
 import { TourCard } from '../../modules/tour/components/TourCard/TourCard';
 import { adsApi } from '../../modules/ads/api/adsApi';
@@ -97,7 +98,7 @@ export const HomePage: React.FC = () => {
       try {
         setLoading(true);
 
-        // Fetch vendor ads, tours, hotels, trending destinations, companies and active campaigns in parallel
+        // Fetch vendor ads, tours, trending destinations, companies, active campaigns and hotels in parallel
         const [adsRes, toursRes, companiesRes, campaignsRes, destRes, hotelsRes] = await Promise.allSettled([
           adsApi.getPublicAds('HERO', 5),
           tourApi.getTours({ limit: 20 }),
@@ -112,9 +113,9 @@ export const HomePage: React.FC = () => {
         // Process Hero Ads
         if (adsRes.status === 'fulfilled' && adsRes.value && adsRes.value.length > 0) {
           const dynamicAdSlides = adsRes.value.map((ad: Ad) => {
-            let img = ad.imageUrl;
+            let img = resolveMediaUrl(ad.imageUrl);
             if (!img && ad.tour?.images) {
-              img = Array.isArray(ad.tour.images) ? ad.tour.images[0] : ad.tour.images;
+              img = extractImageList(ad.tour.images)[0] || '';
             }
 
             // Sanitize ad title and subtitle to prevent test gibberish or duplicated titles
@@ -147,7 +148,7 @@ export const HomePage: React.FC = () => {
               title: displayTitle,
               titleHighlight: companyTag,
               subtitle: displaySubtitle,
-              image: img || 'https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&q=80&w=2000',
+              image: resolveMediaUrl(img, 'https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&q=80&w=2000'),
               badge: ad.companyName ? `Sponsorlu • ${ad.companyName}` : 'Sponsorlu Təklif',
               link: ad.tourId ? `/tours/${ad.tourId}` : (ad.linkUrl || '/tours'),
               price: ad.tour?.price,
@@ -292,7 +293,7 @@ export const HomePage: React.FC = () => {
             <div 
               key={slide.id} 
               className={`web-slide ${index === currentSlide ? 'web-active-slide' : ''}`}
-              style={{ backgroundImage: `url(${slide.image})` }}
+              style={{ backgroundImage: `url(${resolveMediaUrl(slide.image)})` }}
               onClick={() => handleSlideClick(slide)}
               role="button"
               tabIndex={0}
@@ -449,9 +450,9 @@ export const HomePage: React.FC = () => {
                   placeholder={
                     searchTab === 'DOMESTIC' 
                       ? 'Quba, Şuşa, Şəki, Qəbələ...' 
-                      : searchTab === 'FOREIGN' 
-                      ? 'Türkiyə, Dubay, Gürcüstan, Misir...' 
-                      : 'Şahdağ, Qəbələ, Bakı, Şamaxı...'
+                      : searchTab === 'FOREIGN'
+                      ? 'Türkiyə, Dubay, Gürcüstan, Misir...'
+                      : 'Bakı, Şahdağ, Qəbələ, Quba...'
                   }
                   value={searchDestination}
                   onChange={(e) => setSearchDestination(e.target.value)}
@@ -502,7 +503,7 @@ export const HomePage: React.FC = () => {
               <div className="web-search-icon-field"><Calendar size={20} /></div>
               <div className="web-search-text-fields">
                 <label>
-                  {searchTab === 'HOTEL' ? 'Giriş Tarixi' : searchTab === 'FOREIGN' ? 'Uçuş Tarixi' : 'Çıxış Tarixi'}
+                  {searchTab === 'FOREIGN' ? 'Uçuş Tarixi' : 'Çıxış Tarixi'}
                 </label>
                 <input 
                   type="date" 
@@ -520,7 +521,7 @@ export const HomePage: React.FC = () => {
               <div className="web-search-icon-field"><Users size={20} /></div>
               <div className="web-search-text-fields">
                 <label>
-                  {searchTab === 'HOTEL' ? 'Qonaq Sayı' : 'Sərnişin Sayı'}
+                  Sərnişin Sayı
                 </label>
                 <select 
                   value={searchPax}
@@ -537,21 +538,61 @@ export const HomePage: React.FC = () => {
 
             <button className="web-btn-search-execute" onClick={handleSearch}>
               <Search size={18} />
-              <span>{searchTab === 'HOTEL' ? 'Otel Axtar' : 'Axtar'}</span>
+              <span>Axtar</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* 2. VIP TOURS CAROUSEL (Premium Gold Design) */}
+      {/* 1.5 TRUST & AFFORDABILITY STRIP */}
+      <section className="web-trust-strip" aria-label="Platforma Üstünlükləri">
+        <div className="web-trust-strip-item">
+          <div className="web-trust-strip-icon">
+            <ShieldCheck size={18} strokeWidth={1.75} />
+          </div>
+          <div className="web-trust-strip-text">
+            <strong>Dövlət Lisenziyalı Agentliklər</strong>
+            <span>Yalnız rəsmi qeydiyyatlı şirkətlər</span>
+          </div>
+        </div>
+        <div className="web-trust-strip-item">
+          <div className="web-trust-strip-icon">
+            <BadgePercent size={18} strokeWidth={1.75} />
+          </div>
+          <div className="web-trust-strip-text">
+            <strong>Ən Sərfəli Birbaşa Qiymət</strong>
+            <span>Əlavə komissiyasız şəffaf tariflər</span>
+          </div>
+        </div>
+        <div className="web-trust-strip-item">
+          <div className="web-trust-strip-icon">
+            <CreditCard size={18} strokeWidth={1.75} />
+          </div>
+          <div className="web-trust-strip-text">
+            <strong>30% İlkin Ödəniş &amp; 0% Taksit</strong>
+            <span>Büdcəni yormadan rahat bron</span>
+          </div>
+        </div>
+        <div className="web-trust-strip-item">
+          <div className="web-trust-strip-icon">
+            <TicketCheck size={18} strokeWidth={1.75} />
+          </div>
+          <div className="web-trust-strip-text">
+            <strong>Canlı Oturacaq &amp; QR Vauçer</strong>
+            <span>Dərhal təsdiqlənən rəsmi bilet</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. VIP TOURS CAROUSEL (Corporate Featured Packages) */}
       <section className="web-vip-carousel-section">
         <div className="web-section-header-flex">
           <div>
-            <div className="web-vip-section-tag"><Crown size={16} /> Eksklüziv Təkliflər</div>
+            <div className="web-vip-section-tag"><Crown size={14} strokeWidth={1.75} /> Seçilmiş Paketlər</div>
             <h2 className="web-section-main-title">VIP Səyahət Paketləri</h2>
             <p className="web-section-sub-title">5 ulduzlu otellər, VIP transferlər və tam fərdi yanaşma ilə təşkil olunmuş xüsusi turlar.</p>
           </div>
-          <Link to="/tours" className="web-btn-view-all-links-vip">Bütün VIP turlar <ArrowRight size={16} /></Link>
+          <Link to="/tours" className="web-btn-view-all-links-vip">Hamısına bax <ArrowRight size={16} /></Link>
         </div>
         <div className="web-tours-carousel">
           {loading 
@@ -570,7 +611,7 @@ export const HomePage: React.FC = () => {
         <div className="web-destinations-grid">
           {trendingDestinations.map((dest) => (
             <Link to={dest.link} key={dest.id} className="web-destination-card">
-              <img src={dest.image} alt={dest.name} className="web-dest-image" loading="lazy" />
+              <img src={resolveMediaUrl(dest.image)} alt={dest.name} className="web-dest-image" loading="lazy" />
               <div className="web-dest-overlay">
                 <h3 className="web-dest-name">{dest.name}</h3>
                 <span className="web-dest-count">{dest.count}</span>
@@ -610,7 +651,7 @@ export const HomePage: React.FC = () => {
           </div>
           <div className="web-tours-carousel">
             {featuredHotels.map(hotel => {
-              const hotelImage = hotel.featuredImage || (hotel.images && hotel.images[0]) || 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800';
+              const hotelImage = resolveMediaUrl(hotel.featuredImage) || extractImageList(hotel.images, ['https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800'])[0];
               const minPrice = hotel.minPrice || 120;
               return (
                 <div 
@@ -689,9 +730,9 @@ export const HomePage: React.FC = () => {
               >
                 <div className="web-company-avatar-box">
                   {company.logoUrl ? (
-                    <img src={company.logoUrl} alt={company.name} className="web-company-avatar-img" />
+                    <img src={resolveMediaUrl(company.logoUrl)} alt={company.name} className="web-company-avatar-img" />
                   ) : (
-                    <Building2 size={32} color="#3b82f6" />
+                    <Building2 size={30} color="#1d4ed8" strokeWidth={1.75} />
                   )}
                 </div>
 
@@ -706,11 +747,11 @@ export const HomePage: React.FC = () => {
 
                 <div className="web-company-meta-bar">
                   <div className="web-company-rating-box">
-                    <Star size={14} fill="#f59e0b" color="#f59e0b" />
-                    <span>{(company.rating || 5.0).toFixed(1)}</span>
+                    <Star size={14} fill="#b45309" color="#b45309" />
+                    <span>{Number(company.rating) > 0 ? Number(company.rating).toFixed(1) : 'Yeni'}</span>
                   </div>
                   <span className="web-company-tours-count">
-                    {company.activeTourCount || 0} Aktiv Tur
+                    {company.activeTourCount ? `${company.activeTourCount} Aktiv Tur` : 'Dövlət Lisenziyalı'}
                   </span>
                 </div>
               </Link>
@@ -899,17 +940,17 @@ export const HomePage: React.FC = () => {
 
         <div className="web-assurance-grid">
           <div className="web-assurance-item-card">
-            <div className="web-assurance-icon-frame"><CheckCircle2 size={24} strokeWidth={1.75} /></div>
+            <div className="web-assurance-icon-frame"><CheckCircle2 size={22} strokeWidth={1.75} /></div>
             <h4>Yoxlanılmış Lisenziya (Verified)</h4>
             <p>Sistemə yalnız rəsmi dövlət reyestrindən keçmiş, hüquqi şəxs statuslu lisenziyalı agentliklər daxil ola bilər.</p>
           </div>
           <div className="web-assurance-item-card">
-            <div className="web-assurance-icon-frame-blue"><Sparkles size={24} /></div>
+            <div className="web-assurance-icon-frame"><Award size={22} strokeWidth={1.75} /></div>
             <h4>Avtomatlaşdırılmış Rəylər (NPS)</h4>
             <p>Turlar bitdikdən tam 2 saat sonra müştərilərə gedən rəy sorğuları keyfiyyətsiz şirkətləri sistemdən avtomatik uzaqlaşdırır.</p>
           </div>
           <div className="web-assurance-item-card">
-            <div className="web-assurance-icon-frame-purple"><HelpCircle size={24} /></div>
+            <div className="web-assurance-icon-frame"><Headphones size={22} strokeWidth={1.75} /></div>
             <h4>7/24 Hüquqi Dəstək</h4>
             <p>Həm agentlik panelinə, həm də müştəri checkout mərhələsinə inteqrasiya edilmiş fasiləsiz texniki dəstək mərkəzi.</p>
           </div>

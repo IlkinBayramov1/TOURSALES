@@ -21,8 +21,11 @@ import {
   ShieldCheck,
   History,
   Filter,
+  Lock,
 } from 'lucide-react';
 import { useVendorAuth } from '@/shared/context/VendorAuthContext';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
+import { vendorFinanceApi } from '../../../finance/vendorFinanceApi';
 import {
   ResponsiveContainer,
   BarChart,
@@ -55,7 +58,9 @@ type PeriodType = 'ALL' | 'THIS_MONTH' | '30D' | '7D' | 'TODAY';
 
 export const VendorAnalyticsDashboardPage: React.FC = () => {
   const { activeAgencyRole } = useVendorAuth();
+  const toast = useVendorToast();
   const canEditYield = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const [canUseYieldAnalytics, setCanUseYieldAnalytics] = useState(true);
   // Period filter
   const [period, setPeriod] = useState<PeriodType>('ALL');
 
@@ -85,6 +90,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
   // Yield Modal State
   const [selectedRouteForYield, setSelectedRouteForYield] = useState<RouteProfitability | null>(null);
   const [yieldFormSuccess, setYieldFormSuccess] = useState(false);
+  const [yieldFormError, setYieldFormError] = useState<string | null>(null);
   const [yieldSaving, setYieldSaving] = useState(false);
 
   // Yield Modal Form Values
@@ -129,6 +135,17 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
     fetchAllAnalytics(period);
   }, [period]);
 
+  useEffect(() => {
+    vendorFinanceApi
+      .getCurrentSubscription()
+      .then((sub) => {
+        if (sub?.entitlements) {
+          setCanUseYieldAnalytics(sub.entitlements.canUseYieldAnalytics);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handlePeriodChange = (newPeriod: PeriodType) => {
     setPeriod(newPeriod);
   };
@@ -144,6 +161,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
     setEarlyBirdDays(route.earlyBirdDays ?? 21);
     setEarlyBirdDiscount(route.earlyBirdDiscount ?? 10);
     setYieldFormSuccess(false);
+    setYieldFormError(null);
   };
 
   const handleSaveYieldRules = async (e: React.FormEvent) => {
@@ -152,6 +170,7 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
 
     try {
       setYieldSaving(true);
+      setYieldFormError(null);
       await vendorAnalyticsApi.updateTourYieldRules(selectedRouteForYield.id, {
         dynamicPricingActive,
         surgeThreshold,
@@ -167,8 +186,15 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
         setSelectedRouteForYield(null);
         fetchAllAnalytics(period);
       }, 1000);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to update yield rules:', err);
+      const msg =
+        err?.response?.data?.msg ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Dinamik qiymət qaydaları yadda saxlanılarkən xəta baş verdi.';
+      setYieldFormError(msg);
+      toast.error(msg);
     } finally {
       setYieldSaving(false);
     }
@@ -755,9 +781,29 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
                               <button
                                 className="vendor-btn-configure-yield"
                                 onClick={() => openYieldModal(r)}
+                                title={
+                                  canUseYieldAnalytics
+                                    ? 'Smart Yield qaydalarını tənzimlə'
+                                    : 'Smart Yield qaydaları Biznes+ abunəlik planları üçün aktivdir'
+                                }
                               >
-                                <Sliders size={13} />
+                                {canUseYieldAnalytics ? <Sliders size={13} /> : <Lock size={13} />}
                                 <span>Qaydaları Tənzimlə</span>
+                                {!canUseYieldAnalytics && (
+                                  <span
+                                    style={{
+                                      marginLeft: 4,
+                                      fontSize: '0.68rem',
+                                      fontWeight: 700,
+                                      padding: '1px 5px',
+                                      borderRadius: 9999,
+                                      background: '#fef3c7',
+                                      color: '#b45309',
+                                    }}
+                                  >
+                                    Biznes+
+                                  </span>
+                                )}
                               </button>
                             ) : (
                               <span className="vendor-yield-badge standard">Yalnız Baxış</span>
@@ -898,6 +944,25 @@ export const VendorAnalyticsDashboardPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveYieldRules} className="vendor-modal-form">
+              {yieldFormError && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '0.5rem',
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#b91c1c',
+                    fontSize: '0.875rem',
+                    marginBottom: '0.75rem',
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{yieldFormError}</span>
+                </div>
+              )}
               {yieldFormSuccess && (
                 <div className="vendor-modal-alert-success">
                   <CheckCircle2 size={16} />

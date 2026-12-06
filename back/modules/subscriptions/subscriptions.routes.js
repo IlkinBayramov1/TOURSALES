@@ -29,6 +29,7 @@ router.delete('/plans/:id', roleMiddleware(ROLES.SUPERADMIN), subscriptionsContr
 router.get('/subscribers', roleMiddleware(ROLES.SUPERADMIN), subscriptionsController.getSubscribers);
 router.get('/subscribers/export', roleMiddleware(ROLES.SUPERADMIN), subscriptionsController.exportSubscribers);
 router.post('/renewals/trigger', roleMiddleware(ROLES.SUPERADMIN), subscriptionsController.triggerAutoRenewals);
+router.post('/payments/:paymentId/confirm', roleMiddleware(ROLES.SUPERADMIN), subscriptionsController.confirmPendingPayment);
 
 // Admin Portal uyğunluq aliasları (/subscriptions/:id)
 router.put('/:id', roleMiddleware(ROLES.SUPERADMIN), subscriptionsController.updatePlan);

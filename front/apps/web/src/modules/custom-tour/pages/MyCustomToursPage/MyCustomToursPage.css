@@ -190,6 +190,38 @@
   color: var(--brand-primary);
 }
 
+.web-my-custom-tour-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.web-my-custom-tour-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast);
+}
+
+.web-my-custom-tour-cancel-btn:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.web-my-custom-tour-cancel-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .web-my-custom-tour-view-btn {
   display: inline-flex;
   align-items: center;
@@ -222,7 +254,8 @@
     width: 100%;
   }
 
-  .web-my-custom-tour-view-btn {
+  .web-my-custom-tour-view-btn,
+  .web-my-custom-tour-cancel-btn {
     width: 100%;
     justify-content: center;
   }

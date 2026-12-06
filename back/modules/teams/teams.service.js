@@ -4,6 +4,7 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { getPlanQuotas } from '../subscriptions/plan.helper.js';
 
 const generateSecureTempPassword = () => crypto.randomBytes(8).toString('base64url');
 
@@ -86,10 +87,7 @@ class TeamsService {
     });
 
     if (company) {
-      const planName = company.plan?.name || 'Başlanğıc (Starter)';
-      let maxMembers = 1;
-      if (planName.includes('Pro')) maxMembers = 5;
-      else if (planName.includes('Enterprise')) maxMembers = -1;
+      const { maxMembers } = getPlanQuotas(company.plan);
 
       if (maxMembers !== -1) {
         const activeMembersCount = await prisma.user.count({

@@ -214,7 +214,7 @@ export const AiTravelConciergeModal: React.FC<AiTravelConciergeModalProps> = ({
               <h4>Süni İntellekt Səyahət Planınızı Hazırlayır</h4>
               <p>
                 {loadingStep === 1 && 'Təbii dildə sorğunuz analiz edilir (sərnişinlər, büdcə, maraqlar)...'}
-                {loadingStep === 2 && 'Bazada olan lisenziyalı turlar və otellər üzrə qiymətlər uzlaşdırılır...'}
+                {loadingStep === 2 && 'Bazada olan lisenziyalı turlar üzrə qiymətlər uzlaşdırılır...'}
                 {loadingStep === 3 && 'Sizin üçün ən uyğun 3 fərdi paket formalaşdırılır...'}
               </p>
             </div>

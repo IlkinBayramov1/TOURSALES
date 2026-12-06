@@ -42,7 +42,7 @@ const SocketContext = createContext<SocketContextType>({
 });
 
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const { info } = useToast();
   const [isConnected, setIsConnected] = useState<boolean>(() => webSocketService.isConnected());
   const localListenersRef = useRef<Map<string, Set<SocketCallback>>>(new Map());
@@ -79,7 +79,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubDisconnect();
       window.removeEventListener('auth:logout', handleAuthLogout);
     };
-  }, [user?.id]);
+  }, [user?.id, token]);
 
   // Global listener for seat lock toast notifications (no duplicate listener dispatch)
   useEffect(() => {

@@ -19,6 +19,48 @@ class SuperAdminController {
       data: result
     });
   });
+
+  getCustomTours = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getCustomTours(req.query);
+    return res.json({
+      status: 'success',
+      msg: 'Fərdi tur sorğuları uğurla gətirildi',
+      data: result
+    });
+  });
+
+  getCustomTourById = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getCustomTourById(req.params.id);
+    return res.json({
+      status: 'success',
+      msg: 'Fərdi tur sorğusu detalları uğurla gətirildi',
+      data: result
+    });
+  });
+
+  updateCustomTourStatus = asyncHandler(async (req, res) => {
+    const { status, reason } = req.body || {};
+    const result = await superAdminService.updateCustomTourStatus(
+      req.params.id,
+      status,
+      reason,
+      req.user?.id
+    );
+    return res.json({
+      status: 'success',
+      msg: 'Fərdi tur sorğusunun statusu yeniləndi',
+      data: result
+    });
+  });
+
+  getConversations = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getConversations(req.query);
+    return res.json({
+      status: 'success',
+      msg: 'Söhbətlər uğurla gətirildi',
+      data: result
+    });
+  });
 }
 
 export const superAdminController = new SuperAdminController();

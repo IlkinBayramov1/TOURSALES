@@ -66,6 +66,41 @@
   gap: 0.375rem;
 }
 
+.package-pricing-discounted {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.package-price-discount-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.package-price-original {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #9ca3af;
+  text-decoration: line-through;
+}
+
+.package-discount-pill {
+  background: #ecfdf5;
+  color: #059669;
+  border: 1px solid #a7f3d0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.package-price-final-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
 .package-price {
   font-size: 2.25rem;
   font-weight: 800;

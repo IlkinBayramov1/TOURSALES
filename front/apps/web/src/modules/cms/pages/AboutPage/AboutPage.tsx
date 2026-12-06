@@ -24,7 +24,7 @@ export const AboutPage: React.FC = () => {
           Azərbaycanın Ən İnnovativ <span>Səyahət Ekosistemi</span>
         </h1>
         <p>
-          TOURSALES — minlərlə səyahətçini dövlət lisenziyalı turizm agentlikləri, otellər və təcrübəli bələdçilərlə bir araya gətirən müasir platformadır.
+          TOURSALES — minlərlə səyahətçini dövlət lisenziyalı turizm agentlikləri və təcrübəli bələdçilərlə bir araya gətirən müasir platformadır.
         </p>
 
         <div className="web-about-hero-actions">
@@ -32,9 +32,9 @@ export const AboutPage: React.FC = () => {
             <span>Turları Kəşf Et</span>
             <ArrowRight size={16} />
           </Link>
-          <Link to="/custom-tour" className="web-about-btn-secondary">
+          {/* <Link to="/custom-tour" className="web-about-btn-secondary">
             <span>Öz Fərdi Turunu Yarat</span>
-          </Link>
+          </Link> */}
         </div>
       </section>
 
@@ -80,12 +80,12 @@ export const AboutPage: React.FC = () => {
                 <strong>Canlı Oturacaq Kilidi:</strong> Avtobusda yeriniz real-vaxtda WebSocket texnologiyası ilə 10 dəqiqə sizin adınıza bloklanır.
               </div>
             </div>
-            <div className="web-about-feat-item">
+            {/* <div className="web-about-feat-item">
               <CheckCircle2 size={20} color="#22c55e" />
               <div>
                 <strong>B2B Tender Sistemi:</strong> Şirkətlər və ailələr fərdi tur istəklərini daxil edərək agentliklərin ən sərfəli təkliflərini yarışdırır.
               </div>
-            </div>
+            </div> */}
           </div>
         </div>
 

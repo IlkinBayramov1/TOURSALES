@@ -19,7 +19,7 @@ import {
   CreditCard,
   PlaneTakeoff
 } from 'lucide-react';
-import { Card, Badge, Button, Spinner, Modal } from '@toursales/ui';
+import { Card, Badge, Button, Spinner, Modal, extractImageList } from '@toursales/ui';
 import { Booking, HotelBooking } from '@toursales/types';
 import { AccountLayout } from '../../components/AccountLayout/AccountLayout';
 import { accountApi } from '../../api/accountApi';
@@ -413,23 +413,20 @@ export const BookingHistoryPage: React.FC = () => {
               {visibleTourBookings.map((booking) => {
                 const tour = booking.tour;
                 const bookingId = booking.id || booking.bookingNumber;
-                const isCancellable = (booking.status === 'CONFIRMED' || booking.status === 'PENDING' || booking.status === 'PARTIALLY_PAID');
+                const isFutureTour = Boolean(
+                  booking.tour?.startDate && new Date(booking.tour.startDate).getTime() > Date.now()
+                );
+                const isCancellable =
+                  isFutureTour &&
+                  (booking.status === 'CONFIRMED' || booking.status === 'PENDING' || booking.status === 'PARTIALLY_PAID');
                 const isCompletedOrConfirmed = booking.status === 'COMPLETED' || booking.status === 'CONFIRMED';
                 const totalAmount = Number(booking.totalAmount ?? booking.totalPrice ?? 0);
                 const paidAmount = Number(booking.paidAmount ?? 0);
                 const isPartiallyPaid = booking.paymentStatus === 'PARTIALLY_PAID' || booking.status === 'PARTIALLY_PAID';
                 const remainingBalance = Math.max(0, totalAmount - paidAmount);
                 
-                // Parse tour images safely
-                let tourImg = 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=300';
-                if (tour?.images) {
-                  try {
-                    const parsed = typeof tour.images === 'string' ? JSON.parse(tour.images) : tour.images;
-                    if (Array.isArray(parsed) && parsed.length > 0) tourImg = parsed[0];
-                  } catch (e) {
-                    if (typeof tour.images === 'string' && tour.images.startsWith('http')) tourImg = tour.images;
-                  }
-                }
+                const FALLBACK = 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=300';
+                const tourImg = extractImageList(booking.tour?.images, [FALLBACK])[0];
 
                 return (
                   <Card key={booking.id} variant="default" className="web-booking-card">

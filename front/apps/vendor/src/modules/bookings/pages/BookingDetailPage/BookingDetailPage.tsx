@@ -14,7 +14,8 @@ import {
   XCircle,
   Clock,
   ShieldCheck,
-  QrCode
+  QrCode,
+  Send
 } from 'lucide-react';
 import { Card, Badge, Button, Spinner, Modal } from '@toursales/ui';
 import { Booking } from '@toursales/types';
@@ -33,6 +34,8 @@ export const BookingDetailPage: React.FC = () => {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelMsg, setCancelMsg] = useState<string | null>(null);
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const [reminderSuccess, setReminderSuccess] = useState(false);
 
   const fetchDetail = async () => {
     if (!id) return;
@@ -82,6 +85,47 @@ export const BookingDetailPage: React.FC = () => {
     }
   };
 
+  const handleSendBalanceReminder = async () => {
+    if (!booking) return;
+    try {
+      setSendingReminder(true);
+      await vendorBookingApi.sendBalanceReminderWhatsApp(booking.id);
+      setReminderSuccess(true);
+      toast.success('Qalıq ödəniş bildirişi göndərildi.');
+      setTimeout(() => setReminderSuccess(false), 3500);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
+  const getPaymentStatusInfo = (status?: string) => {
+    switch (status) {
+      case 'PAID':
+        return { label: 'Ödənilib', className: 'text-success' };
+      case 'PARTIALLY_PAID':
+        return { label: 'Qismən Ödənilib', className: 'text-warning' };
+      case 'PENDING':
+        return { label: 'Gözləmədə', className: 'text-warning' };
+      case 'FAILED':
+        return { label: 'Uğursuz', className: 'text-danger' };
+      case 'REFUNDED':
+        return { label: 'Geri qaytarılıb', className: 'text-secondary' };
+      default:
+        return { label: status || '—', className: 'text-warning' };
+    }
+  };
+
+  const getPaymentTypeLabel = (b: Booking) => {
+    if (b.paymentType === 'DEPOSIT') return 'Depozit (30%)';
+    if (b.paymentType === 'INSTALLMENT') {
+      return `Taksit${b.installmentMonths ? ` (${b.installmentMonths} ay)` : ''}`;
+    }
+    if (b.paymentType === 'BALANCE') return 'Qalıq Ödənişi';
+    return '100% Tam Ödəniş';
+  };
+
   // Calculate refund policy preview
   const getRefundPreview = () => {
     if (!booking?.tourStartDate) return null;
@@ -102,6 +146,20 @@ export const BookingDetailPage: React.FC = () => {
   };
 
   const refundPreview = getRefundPreview();
+
+  const totalAmount = booking ? Number(booking.totalAmount || booking.totalPrice || 0) : 0;
+  const paidAmount = booking ? Number(booking.paidAmount || 0) : 0;
+  const remainingAmount = booking
+    ? Number(
+        booking.remainingAmount !== undefined && booking.remainingAmount !== null
+          ? booking.remainingAmount
+          : Math.max(0, totalAmount - paidAmount)
+      )
+    : 0;
+  const paymentStatusInfo = getPaymentStatusInfo(booking?.paymentStatus);
+  const transactions: any[] = Array.isArray((booking as any)?.transactions)
+    ? (booking as any).transactions
+    : [];
 
   return (
     <div className="vendor-booking-detail-page">
@@ -213,18 +271,50 @@ export const BookingDetailPage: React.FC = () => {
                   </div>
 
                   <div className="vendor-info-box">
+                    <span className="vendor-info-label">Ödəniş Növü:</span>
+                    <strong>{getPaymentTypeLabel(booking)}</strong>
+                  </div>
+
+                  <div className="vendor-info-box">
                     <span className="vendor-info-label">Ödəniş Statusu:</span>
-                    <strong className={booking.paymentStatus === 'PAID' ? 'text-success' : 'text-warning'}>
-                      {booking.paymentStatus === 'PAID' ? 'Tam Ödənilib' : booking.paymentStatus}
+                    <strong className={paymentStatusInfo.className}>
+                      {paymentStatusInfo.label}
                     </strong>
                   </div>
 
                   <div className="vendor-info-box">
                     <span className="vendor-info-label">Ümumi Məbləğ:</span>
                     <strong className="vendor-detail-total-price">
-                      {booking.totalAmount} {booking.currency || 'AZN'}
+                      {totalAmount} {booking.currency || 'AZN'}
                     </strong>
                   </div>
+
+                  <div className="vendor-info-box">
+                    <span className="vendor-info-label">Ödənilmiş Məbləğ:</span>
+                    <strong className="text-success">
+                      {paidAmount} {booking.currency || 'AZN'}
+                    </strong>
+                  </div>
+
+                  <div className="vendor-info-box">
+                    <span className="vendor-info-label">Qalıq Məbləğ:</span>
+                    <strong className={remainingAmount > 0 ? 'text-warning' : 'text-success'}>
+                      {remainingAmount} {booking.currency || 'AZN'}
+                    </strong>
+                  </div>
+
+                  {booking.depositDueDate && (
+                    <div className="vendor-info-box">
+                      <span className="vendor-info-label">Son Ödəniş Tarixi:</span>
+                      <strong>
+                        {new Date(booking.depositDueDate).toLocaleDateString('az-AZ', {
+                          day: '2-digit',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </strong>
+                    </div>
+                  )}
 
                   <div className="vendor-info-box">
                     <span className="vendor-info-label">Minik Vaxtı:</span>
@@ -235,6 +325,57 @@ export const BookingDetailPage: React.FC = () => {
                     </strong>
                   </div>
                 </div>
+
+                {remainingAmount > 0 && (
+                  <div className="vendor-detail-balance-reminder no-print">
+                    <div className="vendor-detail-balance-text">
+                      <AlertTriangle size={16} />
+                      <span>
+                        Müştərinin <strong>{remainingAmount} {booking.currency || 'AZN'}</strong> qalıq borcu var.
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSendBalanceReminder}
+                      isLoading={sendingReminder}
+                      className="vendor-whatsapp-reminder-btn"
+                    >
+                      <Send size={14} />
+                      <span>{reminderSuccess ? 'Göndərildi!' : 'WhatsApp Qalıq Bildirişi'}</span>
+                    </Button>
+                  </div>
+                )}
+
+                {transactions.length > 0 && (
+                  <div className="vendor-detail-transactions">
+                    <h4 className="vendor-detail-sub-title">
+                      <CreditCard size={15} />
+                      <span>Ödəniş Tarixçəsi ({transactions.length})</span>
+                    </h4>
+                    <div className="vendor-transactions-list">
+                      {transactions.map((tx: any, idx: number) => {
+                        const txStatus = getPaymentStatusInfo(tx.status);
+                        return (
+                          <div key={tx.id || idx} className="vendor-transaction-row">
+                            <div className="vendor-tx-left">
+                              <strong>
+                                {tx.amount} {tx.currency || booking.currency || 'AZN'}
+                              </strong>
+                              <span className="vendor-tx-meta">
+                                {tx.paymentType || tx.type || tx.paymentMethod || 'Ödəniş'}
+                                {tx.createdAt && ` · ${new Date(tx.createdAt).toLocaleString('az-AZ')}`}
+                              </span>
+                            </div>
+                            <span className={`vendor-tx-status ${txStatus.className}`}>
+                              {txStatus.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </Card>
 
               {/* Passengers list table */}
@@ -313,7 +454,15 @@ export const BookingDetailPage: React.FC = () => {
                   <div className="vendor-meta-row">
                     <span>Avtobus Yerləri:</span>
                     <strong>
-                      {booking.passengers?.map((p: any) => `№${p.seatNumber}`).join(', ') || '1'}
+                      {booking.passengers && booking.passengers.length > 0
+                        ? booking.passengers.map((p: any) => `№${p.seatNumber}`).join(', ')
+                        : booking.busSeatNumber
+                        ? booking.busSeatNumber
+                            .split(',')
+                            .map((s) => `№${s.trim().replace(/^№/, '')}`)
+                            .filter((s) => s !== '№')
+                            .join(', ')
+                        : '—'}
                     </strong>
                   </div>
                   <div className="vendor-meta-row">

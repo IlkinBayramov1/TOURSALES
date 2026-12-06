@@ -64,6 +64,7 @@ export const useSeatSelection = (tourId: string) => {
             return {
               ...s,
               status: 'LOCKED' as const,
+              isMine: isLockedByMe,
               lockedBy: data.lockedBy,
               lockExpiresAt: data.expiresAt,
               isVendorHold: Boolean(data.isVendorHold),

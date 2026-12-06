@@ -405,7 +405,7 @@ export const Navbar: React.FC = () => {
           )}
 
           {/* Section 1: Main Tour Categories */}
-          <div className="web-mobile-section-label">Turlar və Yerləşmə</div>
+          <div className="web-mobile-section-label">Turlar</div>
           <div className="web-mobile-links-grid">
             <NavLink to="/domestic" onClick={() => setMobileOpen(false)} className="web-mobile-nav-item">
               <Compass size={18} className="web-mobile-item-icon color-blue" />

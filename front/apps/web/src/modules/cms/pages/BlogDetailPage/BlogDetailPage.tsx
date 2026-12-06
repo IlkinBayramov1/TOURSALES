@@ -8,7 +8,7 @@ import {
   Share2,
   Check,
 } from 'lucide-react';
-import { Spinner, Badge, Button } from '@toursales/ui';
+import { Spinner, Badge, Button, resolveMediaUrl } from '@toursales/ui';
 import { cmsApi, BlogPost } from '../../api/cmsApi';
 import { sanitizeCmsHtml } from '../../utils/sanitizeHtml';
 import './BlogDetailPage.css';
@@ -79,9 +79,8 @@ export const BlogDetailPage: React.FC = () => {
 
   const postTags = Array.isArray(post.tags) ? post.tags : [];
   const safeContent = sanitizeCmsHtml(post.content);
-  const coverImage =
-    post.coverImage ||
-    'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  const FALLBACK_BLOG_COVER = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  const coverImage = resolveMediaUrl(post.coverImage, FALLBACK_BLOG_COVER);
 
   return (
     <article className="web-blog-detail-page">

@@ -237,15 +237,29 @@ export const VendorBookingsPage: React.FC = () => {
       header: 'Oturacaqlar',
       render: (b: Booking) => (
         <div className="vendor-seat-tags">
-          {b.passengers?.map((p: any, idx: number) => (
-            <span
-              key={idx}
-              className={`vendor-seat-pill ${p.isCheckedIn ? 'checked' : ''}`}
-              title={p.isCheckedIn ? 'Mindirildi' : 'Gözləyir'}
-            >
-              №{p.seatNumber}
-            </span>
-          ))}
+          {b.passengers && b.passengers.length > 0 ? (
+            b.passengers.map((p: any, idx: number) => (
+              <span
+                key={idx}
+                className={`vendor-seat-pill ${p.isCheckedIn ? 'checked' : ''}`}
+                title={p.isCheckedIn ? 'Mindirildi' : 'Gözləyir'}
+              >
+                №{p.seatNumber}
+              </span>
+            ))
+          ) : b.busSeatNumber ? (
+            b.busSeatNumber
+              .split(',')
+              .map((s) => s.trim().replace(/^№/, ''))
+              .filter(Boolean)
+              .map((seat, idx) => (
+                <span key={idx} className="vendor-seat-pill">
+                  №{seat}
+                </span>
+              ))
+          ) : (
+            <span className="text-secondary">—</span>
+          )}
         </div>
       ),
     },
@@ -260,15 +274,16 @@ export const VendorBookingsPage: React.FC = () => {
             ? b.remainingAmount
             : Math.max(0, total - paid)
         );
-        const isPartiallyPaid =
-          b.paymentStatus === 'PARTIALLY_PAID' ||
-          b.status === 'PARTIALLY_PAID' ||
-          (b.paymentType === 'DEPOSIT' && remaining > 0);
 
         return (
           <div>
             <strong>{total} AZN</strong>
-            {isPartiallyPaid && remaining > 0 && (
+            {(paid > 0 || (b.paidAmount !== undefined && b.paidAmount !== null)) && (
+              <div className="vbp-paid-note">
+                Ödənilib: {paid} AZN
+              </div>
+            )}
+            {remaining > 0 && (
               <div className="vbp-remaining-note">
                 Qalıq: {remaining} AZN
               </div>

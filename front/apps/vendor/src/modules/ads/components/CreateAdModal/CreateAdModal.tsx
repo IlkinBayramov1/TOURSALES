@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Button } from '@toursales/ui';
+import { Button, resolveMediaUrl, extractImageList } from '@toursales/ui';
 import {
   Compass,
   Image as ImageIcon,
@@ -20,6 +20,7 @@ import {
 import { AdPackage, Tour } from '@toursales/types';
 import { tourManageApi } from '../../../tour-manage/api/tourManageApi';
 import { vendorAdsApi } from '../../vendorAdsApi';
+import { vendorFinanceApi } from '../../../finance/vendorFinanceApi';
 import './CreateAdModal.css';
 
 interface CreateAdModalProps {
@@ -29,7 +30,20 @@ interface CreateAdModalProps {
   packages: AdPackage[];
   preselectedPackageId?: string | null;
   availableBalance?: number;
+  adDiscountPercent?: number;
+  planName?: string;
 }
+
+const getPlanDiscountLabel = (discountPercent: number, planName?: string): string => {
+  if (planName) {
+    const clean = planName.replace(/\s*plan[ıi]?/i, '').trim();
+    return `-${discountPercent}% ${clean}`;
+  }
+  if (discountPercent >= 20) return `-${discountPercent}% Korporativ`;
+  if (discountPercent >= 15) return `-${discountPercent}% Biznes`;
+  if (discountPercent >= 10) return `-${discountPercent}% Pro`;
+  return `-${discountPercent}%`;
+};
 
 type PaymentMethodType = 'BALANCE' | 'CARD' | 'INVOICE';
 
@@ -39,8 +53,14 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   onSuccess,
   packages,
   preselectedPackageId,
-  availableBalance = 0
+  availableBalance = 0,
+  adDiscountPercent: adDiscountPercentProp,
+  planName: planNameProp,
 }) => {
+  const [fetchedDiscount, setFetchedDiscount] = useState<number>(0);
+  const [fetchedPlanName, setFetchedPlanName] = useState<string>('');
+  const adDiscountPercent = adDiscountPercentProp ?? fetchedDiscount;
+  const planName = planNameProp ?? fetchedPlanName;
   const [targetType, setTargetType] = useState<'TOUR' | 'CUSTOM'>('TOUR');
   const [tours, setTours] = useState<Tour[]>([]);
   const [selectedTourId, setSelectedTourId] = useState<string>('');
@@ -67,13 +87,23 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
         }
       });
 
+      if (adDiscountPercentProp === undefined) {
+        vendorFinanceApi
+          .getCurrentSubscription()
+          .then((sub) => {
+            setFetchedDiscount(Number(sub?.entitlements?.adDiscountPercent || 0));
+            setFetchedPlanName(sub?.planName || '');
+          })
+          .catch(() => {});
+      }
+
       if (preselectedPackageId) {
         setSelectedPackageId(preselectedPackageId);
       } else if (packages.length > 0 && !selectedPackageId) {
         setSelectedPackageId(packages[0].id);
       }
     }
-  }, [isOpen, preselectedPackageId, packages]);
+  }, [isOpen, preselectedPackageId, packages, adDiscountPercentProp]);
 
   // When tour changes, update defaults
   useEffect(() => {
@@ -81,16 +111,7 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       const tour = tours.find((t) => t.id === selectedTourId);
       if (tour) {
         setTitle(tour.title);
-        if (Array.isArray(tour.images)) {
-          setImageUrl(tour.images[0] || '');
-        } else if (tour.images && typeof tour.images === 'string') {
-          try {
-            const parsed = JSON.parse(tour.images);
-            setImageUrl(Array.isArray(parsed) ? (parsed[0] || '') : '');
-          } catch {
-            setImageUrl('');
-          }
-        }
+        setImageUrl(extractImageList(tour.images)[0] || '');
         setLinkUrl(`/tours/${tour.id}`);
       }
     }
@@ -98,7 +119,11 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
 
   // Check balance and set initial payment method
   const currentPackage = packages.find((p) => p.id === selectedPackageId);
-  const packagePrice = Number(currentPackage?.price || 0);
+  const originalPackagePrice = Number(currentPackage?.price || 0);
+  const packagePrice =
+    adDiscountPercent > 0
+      ? Number((originalPackagePrice * (1 - adDiscountPercent / 100)).toFixed(2))
+      : originalPackagePrice;
   const hasEnoughBalance = availableBalance >= packagePrice;
 
   useEffect(() => {
@@ -111,9 +136,10 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   const selectedTour = tours.find((t) => t.id === selectedTourId);
   const displayTitle = title.trim() || selectedTour?.title || 'Seçilmiş VIP Ekskursiya Turu';
   const displayPrice = selectedTour ? (selectedTour.basePrice || (selectedTour as any).price || 85) : 120;
-  const displayImage =
-    imageUrl.trim() ||
-    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800';
+  const displayImage = resolveMediaUrl(
+    imageUrl.trim(),
+    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800'
+  );
 
   if (!isOpen) return null;
 
@@ -315,19 +341,58 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
 
               {/* Paket Seçimi */}
               <div className="form-group">
-                <label>VIP Reklam Paketi</label>
-                <div className="package-select-grid">
-                  {packages.map((pkg) => (
-                    <div
-                      key={pkg.id}
-                      className={`package-select-card ${selectedPackageId === pkg.id ? 'active' : ''}`}
-                      onClick={() => setSelectedPackageId(pkg.id)}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span>VIP Reklam Paketi</span>
+                  {adDiscountPercent > 0 && (
+                    <span
+                      style={{
+                        background: '#ecfdf5',
+                        color: '#059669',
+                        border: '1px solid #a7f3d0',
+                        padding: '0.1rem 0.5rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                      }}
                     >
-                      <div className="package-select-name">{pkg.name || `${pkg.durationDays} Günlük`}</div>
-                      <div className="package-select-price">{Number(pkg.price).toFixed(0)} AZN</div>
-                      <div className="package-select-duration">{pkg.durationDays} gün aktiv yayım</div>
-                    </div>
-                  ))}
+                      {getPlanDiscountLabel(adDiscountPercent, planName)}
+                    </span>
+                  )}
+                </label>
+                <div className="package-select-grid">
+                  {packages.map((pkg) => {
+                    const rawPrice = Number(pkg.price);
+                    const finalPrice =
+                      adDiscountPercent > 0
+                        ? Number((rawPrice * (1 - adDiscountPercent / 100)).toFixed(2))
+                        : rawPrice;
+                    return (
+                      <div
+                        key={pkg.id}
+                        className={`package-select-card ${selectedPackageId === pkg.id ? 'active' : ''}`}
+                        onClick={() => setSelectedPackageId(pkg.id)}
+                      >
+                        <div className="package-select-name">{pkg.name || `${pkg.durationDays} Günlük`}</div>
+                        <div className="package-select-price">
+                          {adDiscountPercent > 0 && (
+                            <span
+                              style={{
+                                textDecoration: 'line-through',
+                                color: '#9ca3af',
+                                fontSize: '0.8em',
+                                marginRight: '0.35rem',
+                                fontWeight: 500,
+                              }}
+                            >
+                              {rawPrice.toFixed(0)} AZN
+                            </span>
+                          )}
+                          <span>{Number.isInteger(finalPrice) ? finalPrice.toFixed(0) : finalPrice.toFixed(2)} AZN</span>
+                        </div>
+                        <div className="package-select-duration">{pkg.durationDays} gün aktiv yayım</div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -396,10 +461,31 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
 
               {/* Maliyyə Xülasəsi Qutusu */}
               <div className="balance-check-card">
-                <div className="balance-row">
-                  <span>Seçilmiş Paket Qiyməti:</span>
-                  <span className="price-tag-value">{packagePrice.toFixed(2)} AZN</span>
-                </div>
+                {adDiscountPercent > 0 ? (
+                  <>
+                    <div className="balance-row">
+                      <span>Standart Paket Qiyməti:</span>
+                      <span style={{ textDecoration: 'line-through', color: '#9ca3af' }}>
+                        {originalPackagePrice.toFixed(2)} AZN
+                      </span>
+                    </div>
+                    <div className="balance-row">
+                      <span>Plan Endirimi ({getPlanDiscountLabel(adDiscountPercent, planName)}):</span>
+                      <span style={{ color: '#059669', fontWeight: 600 }}>
+                        -{(originalPackagePrice - packagePrice).toFixed(2)} AZN
+                      </span>
+                    </div>
+                    <div className="balance-row">
+                      <span>Yekun Paket Qiyməti:</span>
+                      <span className="price-tag-value">{packagePrice.toFixed(2)} AZN</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="balance-row">
+                    <span>Seçilmiş Paket Qiyməti:</span>
+                    <span className="price-tag-value">{packagePrice.toFixed(2)} AZN</span>
+                  </div>
+                )}
                 {paymentMethod === 'BALANCE' && (
                   <>
                     <div className="balance-row">

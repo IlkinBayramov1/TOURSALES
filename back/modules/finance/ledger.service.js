@@ -139,51 +139,101 @@ class LedgerService {
   }
 
   // Reversal Posting for Refunds or Adjustments (Strictly Immutable Ledger)
-  async recordReversalEntry({ originalJournalId, bookingId, companyId, refundAmount, reason }, tx = prisma) {
+  async recordReversalEntry(
+    { originalJournalId = null, bookingId, companyId, refundAmount, refundNet, refundCommission, reason },
+    tx = prisma
+  ) {
     const usedEntryIds = new Set();
     const journalId = await generateDistinctId('JRN', 'ledgerEntry', usedEntryIds);
-    const refundDec = toDecimal4(Math.abs(Number(refundAmount)));
+
+    const totalRefund = Math.abs(Number(refundAmount || 0));
+    const hasSplit = refundNet !== undefined && refundNet !== null;
+    const netVal = hasSplit ? Math.abs(Number(refundNet)) : totalRefund;
+    const commVal = hasSplit
+      ? (refundCommission !== undefined && refundCommission !== null
+          ? Math.abs(Number(refundCommission))
+          : Math.max(0, totalRefund - netVal))
+      : 0;
+
+    const totalDec = toDecimal4(totalRefund);
+    const commDec = toDecimal4(commVal);
+    let netDec = toDecimal4(netVal);
+
+    const diff = totalDec.sub(commDec.add(netDec)).abs();
+    if (diff.gt(new Prisma.Decimal('0.0100'))) {
+      throw ApiError.badRequest('Ledger geri qaytarılma balans uyğunsuzluğu: Debet Kreditə bərabər deyil.');
+    }
+    if (!diff.isZero()) {
+      netDec = toDecimal4(totalDec.sub(commDec).toString());
+    }
+
     const zero = new Prisma.Decimal('0.0000');
 
     const companyAccounts = await this.getOrCreateCompanyAccounts(companyId, tx);
     const assetAccount = companyAccounts.find((a) => a.type === 'ASSET');
+    const revenueAccount = companyAccounts.find((a) => a.type === 'REVENUE');
     const liabilityAccount = companyAccounts.find((a) => a.type === 'LIABILITY');
+    const refId = originalJournalId || bookingId || null;
 
-    // 1. LIABILITY: Debit Vendor Payable Liability (reduce payable)
-    const entry1Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
-    await tx.ledgerEntry.create({
-      data: {
-        id: entry1Id,
-        journalId,
-        accountId: liabilityAccount.id,
-        bookingId,
-        entryType: 'DEBIT',
-        debit: refundDec,
-        credit: zero,
-        currency: 'AZN',
-        referenceType: 'REFUND_REVERSAL',
-        referenceId: originalJournalId,
-        description: reason || `Geri qaytarılma (Refund Reversal): ${refundDec.toFixed(2)} AZN`
-      }
-    });
+    // 1. LIABILITY: Debit Vendor Payable Liability (reduce payable by net)
+    if (netDec.gt(zero)) {
+      const entry1Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
+      await tx.ledgerEntry.create({
+        data: {
+          id: entry1Id,
+          journalId,
+          accountId: liabilityAccount.id,
+          bookingId,
+          entryType: 'DEBIT',
+          debit: netDec,
+          credit: zero,
+          currency: 'AZN',
+          referenceType: 'REFUND_REVERSAL',
+          referenceId: refId,
+          description: reason || `Geri qaytarılma (Vendor xalis): ${netDec.toFixed(2)} AZN`
+        }
+      });
+    }
 
-    // 2. ASSET: Credit Customer Receivable / Clearing (cash outflow)
-    const entry2Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
-    await tx.ledgerEntry.create({
-      data: {
-        id: entry2Id,
-        journalId,
-        accountId: assetAccount.id,
-        bookingId,
-        entryType: 'CREDIT',
-        debit: zero,
-        credit: refundDec,
-        currency: 'AZN',
-        referenceType: 'REFUND_EXECUTION',
-        referenceId: originalJournalId,
-        description: `Müştəriyə qaytarılan məbləğ: ${refundDec.toFixed(2)} AZN`
-      }
-    });
+    // 2. REVENUE: Debit Platform Commission Revenue (reverse commission if split provided)
+    if (commDec.gt(zero)) {
+      const entry2Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
+      await tx.ledgerEntry.create({
+        data: {
+          id: entry2Id,
+          journalId,
+          accountId: revenueAccount.id,
+          bookingId,
+          entryType: 'DEBIT',
+          debit: commDec,
+          credit: zero,
+          currency: 'AZN',
+          referenceType: 'COMMISSION_REVERSAL',
+          referenceId: refId,
+          description: reason || `Komissiya geri qaytarılması: ${commDec.toFixed(2)} AZN`
+        }
+      });
+    }
+
+    // 3. ASSET: Credit Customer Receivable / Clearing (cash outflow = total refund)
+    if (totalDec.gt(zero)) {
+      const entry3Id = await generateDistinctId('LE', 'ledgerEntry', usedEntryIds);
+      await tx.ledgerEntry.create({
+        data: {
+          id: entry3Id,
+          journalId,
+          accountId: assetAccount.id,
+          bookingId,
+          entryType: 'CREDIT',
+          debit: zero,
+          credit: totalDec,
+          currency: 'AZN',
+          referenceType: 'REFUND_EXECUTION',
+          referenceId: refId,
+          description: `Müştəriyə qaytarılan məbləğ: ${totalDec.toFixed(2)} AZN`
+        }
+      });
+    }
 
     return { journalId, status: 'REVERSED' };
   }

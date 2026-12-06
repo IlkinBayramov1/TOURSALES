@@ -1,6 +1,6 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { Globe, RotateCcw, PlusCircle } from 'lucide-react';
+// import { Link } from 'react-router-dom';
+import { Globe, RotateCcw /* , PlusCircle */ } from 'lucide-react';
 import './ForeignEmptyState.css';
 
 interface ForeignEmptyStateProps {
@@ -28,7 +28,7 @@ export const ForeignEmptyState: React.FC<ForeignEmptyStateProps> = ({
 
       <p className="web-foreign-empty-desc">
         {selectedCountry || searchQuery
-          ? `Seçdiyiniz ${selectedCountry ? `"${selectedCountry}" ölkəsi` : ''} ${searchQuery ? `və "${searchQuery}" axtarışı` : ''} üzrə hazırda aktiv tur paketi tapılmadı. Süzgəcləri sıfırlayaraq bütün istiqamətlərə baxa və ya istədiyiniz ölkə və büdcə üzrə fərdi səyahət sifarişi verə bilərsiniz.`
+          ? `Seçdiyiniz ${selectedCountry ? `"${selectedCountry}" ölkəsi` : ''} ${searchQuery ? `və "${searchQuery}" axtarışı` : ''} üzrə hazırda aktiv tur paketi tapılmadı. Süzgəcləri sıfırlayaraq bütün istiqamətlərə baxa bilərsiniz.`
           : 'Xarici turlar kataloqumuz yenilənir. Tezliklə yeni ölkələr və kurortlar üzrə paketlər əlavə ediləcək.'}
       </p>
 
@@ -42,10 +42,10 @@ export const ForeignEmptyState: React.FC<ForeignEmptyStateProps> = ({
           <span>Bütün Filtrləri Sıfırla</span>
         </button>
 
-        <Link to="/custom-tour" className="web-foreign-empty-custom-btn">
+        {/* <Link to="/custom-tour" className="web-foreign-empty-custom-btn">
           <PlusCircle size={15} />
           <span>Fərdi Xarici Tur Sifarişi Ver</span>
-        </Link>
+        </Link> */}
       </div>
     </div>
   );

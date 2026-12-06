@@ -56,11 +56,34 @@ export const RecentBookingsTable: React.FC<RecentBookingsTableProps> = ({
     {
       key: 'totalAmount',
       header: 'Məbləğ',
-      render: (b: any) => (
-        <strong className="vendor-amount-text">
-          {Number(b.totalAmount || b.totalPrice || 0).toLocaleString()} {b.currency || 'AZN'}
-        </strong>
-      ),
+      render: (b: any) => {
+        const total = Number(b.totalAmount || b.totalPrice || 0);
+        const paid = Number(b.paidAmount || 0);
+        const remaining = Number(
+          b.remainingAmount !== undefined && b.remainingAmount !== null
+            ? b.remainingAmount
+            : Math.max(0, total - paid)
+        );
+        const currency = b.currency || 'AZN';
+
+        return (
+          <div className="vendor-amount-stack">
+            <strong className="vendor-amount-text">
+              {total.toLocaleString()} {currency}
+            </strong>
+            {(paid > 0 || (b.paidAmount !== undefined && b.paidAmount !== null)) && (
+              <span className="vendor-amount-paid">
+                Ödənilib: {paid.toLocaleString()} {currency}
+              </span>
+            )}
+            {remaining > 0 && (
+              <span className="vendor-amount-remaining">
+                Qalıq: {remaining.toLocaleString()} {currency}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -75,6 +98,9 @@ export const RecentBookingsTable: React.FC<RecentBookingsTableProps> = ({
         } else if (b.status === 'PENDING') {
           variant = 'warning';
           label = 'Gözləmədə';
+        } else if (b.status === 'PARTIALLY_PAID') {
+          variant = 'warning';
+          label = '30% Depozit';
         } else if (b.status === 'CANCELLED') {
           variant = 'error';
           label = 'Ləğv edildi';
@@ -83,10 +109,36 @@ export const RecentBookingsTable: React.FC<RecentBookingsTableProps> = ({
           label = 'Tamamlandı';
         }
 
+        let payVariant: 'success' | 'neutral' | 'warning' | 'error' = 'neutral';
+        let payLabel = b.paymentStatus;
+        if (b.paymentStatus === 'PAID') {
+          payVariant = 'success';
+          payLabel = 'Ödənilib';
+        } else if (b.paymentStatus === 'PARTIALLY_PAID') {
+          payVariant = 'warning';
+          payLabel = 'Qismən Ödənilib';
+        } else if (b.paymentStatus === 'PENDING') {
+          payVariant = 'warning';
+          payLabel = 'Gözləmədə';
+        } else if (b.paymentStatus === 'FAILED') {
+          payVariant = 'error';
+          payLabel = 'Uğursuz';
+        } else if (b.paymentStatus === 'REFUNDED') {
+          payVariant = 'neutral';
+          payLabel = 'Geri qaytarılıb';
+        }
+
         return (
-          <Badge variant={variant} pill>
-            {label}
-          </Badge>
+          <div className="vendor-status-stack">
+            <Badge variant={variant} pill>
+              {label}
+            </Badge>
+            {b.paymentStatus && (
+              <Badge variant={payVariant} pill>
+                {payLabel}
+              </Badge>
+            )}
+          </div>
         );
       },
     },

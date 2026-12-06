@@ -36,6 +36,33 @@ const SECURE_MIME_TO_EXT = {
 
 const SECURE_ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf']);
 
+const CHAT_MIME_TO_EXT = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'application/pdf': '.pdf',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/plain': '.txt',
+};
+
+const CHAT_ALLOWED_EXTS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.txt',
+]);
+
 const createStrictFileFilter = (mimeMap, allowedExts, errorMsg) => {
   return (_req, file, cb) => {
     const mappedExt = mimeMap[file.mimetype];
@@ -82,6 +109,25 @@ const secureStorage = multer.diskStorage({
   },
 });
 
+// Çat qoşmaları üçün yaddaş yeri (Şəkillər və sənədlər)
+const chatStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, publicDir);
+  },
+  filename: (_req, file, cb) => {
+    const safeExt = CHAT_MIME_TO_EXT[file.mimetype];
+    if (!safeExt) {
+      return cb(
+        ApiError.badRequest(
+          'Yalnız JPEG, PNG, WEBP, GIF, PDF, DOC, DOCX, XLS, XLSX və TXT formatlı fayllara icazə verilir.'
+        )
+      );
+    }
+    const uniqueToken = crypto.randomBytes(12).toString('hex');
+    cb(null, `chat-${Date.now()}-${uniqueToken}${safeExt}`);
+  },
+});
+
 // Maksimum 5MB ölçülü ictimai şəkil faylları üçün
 export const publicUpload = multer({
   storage: publicStorage,
@@ -100,6 +146,17 @@ export const secureUpload = multer({
     SECURE_MIME_TO_EXT,
     SECURE_ALLOWED_EXTS,
     'Yalnız JPEG, PNG, WEBP və PDF formatlı fayllara icazə verilir.'
+  ),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+// Maksimum 10MB ölçülü çat şəkil və sənəd faylları üçün
+export const chatUpload = multer({
+  storage: chatStorage,
+  fileFilter: createStrictFileFilter(
+    CHAT_MIME_TO_EXT,
+    CHAT_ALLOWED_EXTS,
+    'Yalnız JPEG, PNG, WEBP, GIF, PDF, DOC, DOCX, XLS, XLSX və TXT formatlı fayllara icazə verilir.'
   ),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
@@ -148,6 +205,7 @@ export const cleanupUploadedFiles = async (files) => {
 export default {
   publicUpload,
   secureUpload,
+  chatUpload,
   cleanupUploadedFiles,
   publicDir,
   secureDir,

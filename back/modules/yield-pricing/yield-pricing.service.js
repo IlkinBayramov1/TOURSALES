@@ -1,6 +1,7 @@
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { resolveCompanyPlan, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 export const yieldPricingService = {
   // Evaluate dynamic price for a single tour (pure read-only evaluation on GET)
@@ -128,6 +129,18 @@ export const yieldPricingService = {
 
     if (currentUser?.role !== ROLES.SUPERADMIN && tour.companyId !== currentUser?.companyId) {
       throw ApiError.forbidden('Bu turun dinamik qiymət qaydalarını dəyişməyə icazəniz yoxdur.');
+    }
+
+    if (currentUser?.role !== ROLES.SUPERADMIN) {
+      const companyId = tour.companyId || currentUser?.companyId;
+      const company = companyId
+        ? await prisma.company.findUnique({ where: { id: companyId }, include: { plan: true } })
+        : null;
+      const plan = await resolveCompanyPlan(company);
+      const { canUseYieldAnalytics } = getPlanEntitlements(plan);
+      if (!canUseYieldAnalytics) {
+        throw ApiError.forbidden('Dinamik Yield Qiymətqoyma Peşəkar (Pro) və yuxarı planlarda aktivdir.');
+      }
     }
 
     const updated = await prisma.tour.update({

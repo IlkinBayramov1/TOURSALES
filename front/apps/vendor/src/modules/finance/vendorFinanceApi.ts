@@ -14,12 +14,32 @@ export interface VendorCompanyBalance extends CompanyBalance {
   bankCode?: string;
 }
 
+export interface PlanEntitlements {
+  tier: 'STARTER' | 'PRO' | 'BUSINESS' | 'ENTERPRISE';
+  adDiscountPercent: number;
+  canUseTenderBoard: boolean;
+  canUseYieldAnalytics: boolean;
+  canExportManifest: boolean;
+  canExportEQaime: boolean;
+  canUseTeamRBAC: boolean;
+}
+
+export interface VendorSubscriptionPlan extends SubscriptionPlan {
+  domesticCommission?: number;
+  foreignCommission?: number;
+  maxTours: number;
+  maxMembers?: number;
+  maxApiKeys?: number;
+  entitlements?: PlanEntitlements;
+}
+
 export interface CurrentSubscriptionInfo {
   companyId: string;
   companyName: string;
   planId: string | null;
   planName: string;
   monthlyPrice: number;
+  billingCycle?: 'MONTHLY' | 'YEARLY';
   domesticCommission: number;
   foreignCommission: number;
   commissionRate: number;
@@ -34,6 +54,7 @@ export interface CurrentSubscriptionInfo {
   autoRenewSubscription?: boolean;
   nextBillingDate?: string | null;
   availableBalance?: number;
+  entitlements?: PlanEntitlements;
 }
 
 export interface SubscriptionPaymentItem {
@@ -189,7 +210,7 @@ export const vendorFinanceApi = {
     return res.data?.data || res.data;
   },
 
-  getSubscriptions: async (): Promise<SubscriptionPlan[]> => {
+  getSubscriptions: async (): Promise<VendorSubscriptionPlan[]> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.SUBSCRIPTION.PLANS);
     const list = res.data?.data || res.data || [];
     return list.map((p: any) => ({
@@ -200,9 +221,12 @@ export const vendorFinanceApi = {
       commissionRate: Number(p.domesticCommission || 5),
       domesticCommission: Number(p.domesticCommission || 5),
       foreignCommission: Number(p.foreignCommission || 7),
-      maxTours: p.name?.includes('Starter') ? 5 : p.name?.includes('Pro') ? 50 : -1,
+      maxTours: p.maxTours ?? (p.name?.includes('Starter') ? 5 : p.name?.includes('Pro') ? 50 : -1),
+      maxMembers: p.maxMembers ?? (p.name?.includes('Starter') ? 1 : p.name?.includes('Pro') ? 5 : -1),
+      maxApiKeys: p.maxApiKeys ?? (p.name?.includes('Starter') ? 0 : p.name?.includes('Pro') ? 2 : -1),
       isPopular: p.name?.includes('Pro') || p.name?.includes('Peşəkar'),
       features: typeof p.features === 'string' ? JSON.parse(p.features) : (p.features || []),
+      entitlements: p.entitlements,
     }));
   },
 

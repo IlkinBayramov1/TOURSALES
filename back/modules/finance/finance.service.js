@@ -1,10 +1,21 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
 import { ledgerService } from './ledger.service.js';
+import { resolveCompanyPlan, getCommissionRateForTour } from '../subscriptions/plan.helper.js';
 
-const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
+const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
+
+const generateDistinctLedgerId = async (prefix, modelName, usedIds = new Set()) => {
+  let id = await generateUniqueId(prefix, modelName);
+  while (usedIds.has(id)) {
+    id = await generateUniqueId(prefix, modelName);
+  }
+  usedIds.add(id);
+  return id;
+};
 
 class FinanceService {
   async getBalances(companyId) {
@@ -165,6 +176,34 @@ class FinanceService {
         }
       });
 
+      try {
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(companyId, tx);
+        const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+        if (liabilityAccount) {
+          const usedIds = new Set();
+          const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+          const entryId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const zero = new Prisma.Decimal('0.0000');
+          await tx.ledgerEntry.create({
+            data: {
+              id: entryId,
+              journalId,
+              accountId: liabilityAccount.id,
+              payoutId,
+              entryType: 'DEBIT',
+              debit: zero,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'PAYOUT_REQUEST',
+              referenceId: payoutId,
+              description: `Çıxarış sorğusu açıldı: ${requestedAmount.toFixed(2)} AZN (${cleanIban})`
+            }
+          });
+        }
+      } catch (ledgerErr) {
+        console.warn('[Ledger] Payout request qeydi yazıla bilmədi:', ledgerErr?.message || ledgerErr);
+      }
+
       return payout;
     });
   }
@@ -216,6 +255,34 @@ class FinanceService {
           where: { id: relatedTx.id },
           data: { status: 'Cancelled' }
         });
+      }
+
+      try {
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(companyId, tx);
+        const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+        if (liabilityAccount) {
+          const usedIds = new Set();
+          const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+          const entryId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const zero = new Prisma.Decimal('0.0000');
+          await tx.ledgerEntry.create({
+            data: {
+              id: entryId,
+              journalId,
+              accountId: liabilityAccount.id,
+              payoutId,
+              entryType: 'CREDIT',
+              debit: zero,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'PAYOUT_CANCELLED',
+              referenceId: payoutId,
+              description: `Çıxarış sorğusu ləğv edildi: ${refundAmount.toFixed(2)} AZN`
+            }
+          });
+        }
+      } catch (ledgerErr) {
+        console.warn('[Ledger] Payout cancel qeydi yazıla bilmədi:', ledgerErr?.message || ledgerErr);
       }
 
       return {
@@ -286,6 +353,70 @@ class FinanceService {
             availableBalance: { increment: Number(payout.amount || 0) }
           }
         });
+      }
+
+      try {
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(payout.companyId, tx);
+        const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+        const assetAccount = accounts.find((a) => a.type === 'ASSET');
+        const payoutAmtDec = new Prisma.Decimal(Number(payout.amount || 0).toFixed(4));
+        const zero = new Prisma.Decimal('0.0000');
+        const usedIds = new Set();
+        const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+
+        if (mappedStatus === 'Completed' && liabilityAccount && assetAccount && payoutAmtDec.gt(zero)) {
+          const debitId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const creditId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          await tx.ledgerEntry.create({
+            data: {
+              id: debitId,
+              journalId,
+              accountId: liabilityAccount.id,
+              payoutId,
+              entryType: 'DEBIT',
+              debit: payoutAmtDec,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'PAYOUT_EXECUTION',
+              referenceId: payoutId,
+              description: `Vendor ödənişi icra edildi (Liability azaldı): ${payoutAmtDec.toFixed(2)} AZN`
+            }
+          });
+          await tx.ledgerEntry.create({
+            data: {
+              id: creditId,
+              journalId,
+              accountId: assetAccount.id,
+              payoutId,
+              entryType: 'CREDIT',
+              debit: zero,
+              credit: payoutAmtDec,
+              currency: 'AZN',
+              referenceType: 'PAYOUT_EXECUTION',
+              referenceId: payoutId,
+              description: `Vendor bank hesabına köçürmə (Asset azaldı): ${payoutAmtDec.toFixed(2)} AZN`
+            }
+          });
+        } else if (mappedStatus === 'Failed' && liabilityAccount) {
+          const entryId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          await tx.ledgerEntry.create({
+            data: {
+              id: entryId,
+              journalId,
+              accountId: liabilityAccount.id,
+              payoutId,
+              entryType: 'CREDIT',
+              debit: zero,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'PAYOUT_FAILED',
+              referenceId: payoutId,
+              description: `Çıxarış sorğusu rədd edildi: ${payoutAmtDec.toFixed(2)} AZN${reason ? ` (${String(reason).trim()})` : ''}`
+            }
+          });
+        }
+      } catch (ledgerErr) {
+        console.warn('[Ledger] Payout process qeydi yazıla bilmədi:', ledgerErr?.message || ledgerErr);
       }
 
       const updatedPayout = await tx.payout.findUnique({
@@ -363,7 +494,112 @@ class FinanceService {
 
   // --- VENDOR SPECIFIC FINANCE METHODS ---
 
+  async releaseCompletedTourEscrow(companyId = null) {
+    const now = new Date();
+    const candidateTxs = await prisma.transaction.findMany({
+      where: {
+        type: { in: SALES_TYPES },
+        status: 'Completed',
+        netAmount: { gt: 0 },
+        ...(companyId ? { companyId } : {}),
+        booking: {
+          deletedAt: null,
+          status: { in: ['CONFIRMED', 'COMPLETED'] },
+          tour: { endDate: { lte: now } }
+        }
+      },
+      select: {
+        id: true,
+        companyId: true,
+        bookingId: true,
+        netAmount: true
+      }
+    });
+
+    if (candidateTxs.length === 0) {
+      return { releasedCount: 0, totalReleased: 0 };
+    }
+
+    const markerRefs = candidateTxs.map((t) => `ESCROW_RELEASE:${t.id}`);
+    const existingMarkers = await prisma.ledgerEntry.findMany({
+      where: { referenceId: { in: markerRefs } },
+      select: { referenceId: true }
+    });
+    const releasedSet = new Set(existingMarkers.map((m) => m.referenceId));
+    const pendingReleaseTxs = candidateTxs.filter((t) => !releasedSet.has(`ESCROW_RELEASE:${t.id}`));
+
+    let releasedCount = 0;
+    let totalReleased = 0;
+
+    for (const t of pendingReleaseTxs) {
+      const markerRef = `ESCROW_RELEASE:${t.id}`;
+      await prisma.$transaction(async (tx) => {
+        const alreadyReleased = await tx.ledgerEntry.findFirst({
+          where: { referenceId: markerRef },
+          select: { id: true }
+        });
+        if (alreadyReleased) return;
+
+        const company = await tx.company.findUnique({
+          where: { id: t.companyId },
+          select: { id: true, pendingBalance: true, deletedAt: true }
+        });
+        if (!company || company.deletedAt) return;
+
+        const net = Number(t.netAmount || 0);
+        const currentPending = Number(company.pendingBalance || 0);
+        const releaseAmount = Number(Math.min(Math.max(0, currentPending), net).toFixed(4));
+
+        if (releaseAmount > 0) {
+          await tx.company.update({
+            where: { id: t.companyId },
+            data: {
+              pendingBalance: { decrement: releaseAmount },
+              availableBalance: { increment: releaseAmount }
+            }
+          });
+          releasedCount++;
+          totalReleased = Number((totalReleased + releaseAmount).toFixed(4));
+        }
+
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(t.companyId, tx);
+        const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+        if (liabilityAccount) {
+          const usedIds = new Set();
+          const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+          const entryId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const zero = new Prisma.Decimal('0.0000');
+          await tx.ledgerEntry.create({
+            data: {
+              id: entryId,
+              journalId,
+              accountId: liabilityAccount.id,
+              bookingId: t.bookingId || null,
+              entryType: 'DEBIT',
+              debit: zero,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'ESCROW_RELEASE',
+              referenceId: markerRef,
+              description:
+                releaseAmount > 0
+                  ? `Tur tamamlandı - Escrow azad edildi: ${releaseAmount.toFixed(2)} AZN (${t.id})`
+                  : `Tur tamamlandı - Tarixi balans artıq əlçatan idi (${t.id})`
+            }
+          });
+        }
+      });
+    }
+
+    return {
+      releasedCount,
+      totalReleased: Number(totalReleased.toFixed(2))
+    };
+  }
+
   async getVendorOverview(companyId) {
+    await this.releaseCompletedTourEscrow(companyId);
+
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -407,26 +643,11 @@ class FinanceService {
         ? Number(txSalesAgg._sum.netAmount)
         : grossSales - totalCommissions;
     const netEarnings = Number((rawNetSales - totalRefunds).toFixed(2));
-
-    const now = new Date();
-    const upcomingBookings = await prisma.booking.findMany({
-      where: {
-        companyId,
-        status: { in: ['CONFIRMED', 'PENDING'] },
-        deletedAt: null,
-        tour: { endDate: { gte: now } }
-      },
-      select: { paidAmount: true, totalAmount: true }
-    });
-    const calculatedPending = upcomingBookings.reduce(
-      (sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0),
-      0
-    );
-    const pendingBalance = Math.max(Number(company.pendingBalance || 0), calculatedPending);
+    const pendingBalance = Number(Number(company.pendingBalance || 0).toFixed(2));
 
     return {
       availableBalance: Number(company.availableBalance || 0),
-      pendingBalance: Number(pendingBalance.toFixed(2)),
+      pendingBalance,
       totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
       totalTurnover,
       totalCommissions,
@@ -509,6 +730,7 @@ class FinanceService {
       let accountName = 'Maliyyə Əməliyyatı';
       if (t.type === 'TICKET_SALE') accountName = 'Tur Bilet Satışı';
       else if (t.type === 'TICKET_SALE_DEPOSIT') accountName = 'Tur Depozit Ödənişi';
+      else if (t.type === 'TICKET_SALE_BALANCE') accountName = 'Qalıq Ödənişi';
       else if (t.type === 'HOTEL_SALE') accountName = 'Otel Otaq Satışı';
       else if (t.type === 'CUSTOM_TOUR_SALE') accountName = 'Fərdi Tur Tenderi';
       else if (t.type === 'PAYOUT') accountName = 'Bank Hesabına Çıxarış';
@@ -561,24 +783,44 @@ class FinanceService {
   // Escrow (Gözləmədəki Balans) tərkibinin detalları
   async getVendorEscrowDetails(companyId) {
     const now = new Date();
-    const upcomingBookings = await prisma.booking.findMany({
-      where: {
-        companyId,
-        status: { in: ['CONFIRMED', 'PENDING'] },
-        deletedAt: null,
-        tour: { endDate: { gte: now } }
-      },
-      include: {
-        tour: {
-          select: { id: true, title: true, startDate: true, endDate: true }
-        }
-      },
-      orderBy: { tour: { startDate: 'asc' } }
-    });
+    const [company, upcomingBookings] = await Promise.all([
+      prisma.company.findUnique({
+        where: { id: companyId },
+        include: { plan: true }
+      }),
+      prisma.booking.findMany({
+        where: {
+          companyId,
+          status: 'CONFIRMED',
+          paidAmount: { gt: 0 },
+          deletedAt: null,
+          tour: { endDate: { gte: now } }
+        },
+        include: {
+          tour: {
+            select: { id: true, title: true, type: true, startDate: true, endDate: true }
+          },
+          transactions: {
+            where: { type: { in: SALES_TYPES }, status: 'Completed' },
+            select: { netAmount: true }
+          }
+        },
+        orderBy: { tour: { startDate: 'asc' } }
+      })
+    ]);
+
+    const plan = company ? await resolveCompanyPlan(company) : null;
 
     return upcomingBookings.map((b) => {
       const endDate = b.tour?.endDate ? new Date(b.tour.endDate) : new Date();
       const daysLeft = Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+
+      const txNetSum = (b.transactions || []).reduce((sum, t) => sum + Number(t.netAmount || 0), 0);
+      let escrowAmount = txNetSum;
+      if (escrowAmount <= 0) {
+        const commissionRate = getCommissionRateForTour(plan, b.tour?.type);
+        escrowAmount = Number(b.paidAmount || 0) * (1 - commissionRate / 100);
+      }
 
       return {
         bookingId: b.id,
@@ -586,7 +828,7 @@ class FinanceService {
         tourStartDate: b.tour?.startDate || null,
         tourEndDate: b.tour?.endDate || null,
         passengerName: `${b.passengerName} ${b.passengerSurname}`,
-        amount: Number(b.paidAmount || b.totalAmount || 0),
+        amount: Number(escrowAmount.toFixed(2)),
         daysLeft,
         releaseDate: endDate.toISOString().split('T')[0],
         status: 'GÖZLƏMƏDƏ (ESCROW)'

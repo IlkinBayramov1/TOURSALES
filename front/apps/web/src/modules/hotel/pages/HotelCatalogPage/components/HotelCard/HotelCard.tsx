@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Hotel, RoomType } from '@toursales/types';
+import { resolveMediaUrl, extractImageList } from '@toursales/ui';
 import { useCurrency } from '../../../../../../shared/context/CurrencyContext';
 import './HotelCard.css';
 
@@ -29,10 +30,10 @@ const getCategoryLabel = (category?: string) => {
 
 export const HotelCard: React.FC<HotelCardProps> = ({ hotel }) => {
   const { formatPrice } = useCurrency();
+  const FALLBACK_HOTEL_IMAGE = 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
   const mainImage =
-    hotel.images && hotel.images.length > 0
-      ? hotel.images[0]
-      : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80';
+    resolveMediaUrl(hotel.featuredImage) ||
+    extractImageList(hotel.images, [FALLBACK_HOTEL_IMAGE])[0];
 
   // Otaqların ən aşağı baza qiyməti
   const minPrice =

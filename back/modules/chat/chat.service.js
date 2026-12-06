@@ -16,6 +16,109 @@ const assertConversationParticipant = (conversation, currentUser) => {
   throw ApiError.forbidden('Bu söhbətə giriş icazəniz yoxdur.');
 };
 
+const maskConversationUserPii = (conversation) => {
+  if (!conversation || conversation.contextType !== 'CUSTOM_TOUR' || !conversation.user) {
+    return conversation;
+  }
+  return {
+    ...conversation,
+    user: {
+      ...conversation.user,
+      email: null,
+      phoneNumber: null,
+    },
+  };
+};
+
+const buildCustomTourPinnedMeta = (customRequest, customBid) => {
+  if (!customRequest) return null;
+  let destArray = [];
+  try {
+    destArray =
+      typeof customRequest.destinations === 'string'
+        ? JSON.parse(customRequest.destinations)
+        : customRequest.destinations || [];
+  } catch {
+    destArray = [];
+  }
+
+  return JSON.stringify({
+    type: 'CUSTOM_TOUR',
+    id: customRequest.id,
+    requestNumber: customRequest.requestNumber,
+    bidId: customBid?.id || null,
+    bidNumber: customBid?.bidNumber || null,
+    title: customRequest.title,
+    destinations: Array.isArray(destArray) ? destArray : [],
+    startDate: customRequest.startDate,
+    endDate: customRequest.endDate,
+    pax: (Number(customRequest.adultsCount) || 0) + (Number(customRequest.childrenCount) || 0),
+    budgetMin:
+      customRequest.budgetMin !== null && customRequest.budgetMin !== undefined
+        ? Number(customRequest.budgetMin)
+        : null,
+    budgetMax:
+      customRequest.budgetMax !== null && customRequest.budgetMax !== undefined
+        ? Number(customRequest.budgetMax)
+        : null,
+    offeredPrice: customBid?.offeredPrice !== undefined ? Number(customBid.offeredPrice) : null,
+    status: customRequest.status,
+    link: `/custom-tour/${customRequest.id}`,
+  });
+};
+
+const anonymizeCustomTourCompanyForUser = async (conversations) => {
+  const isArray = Array.isArray(conversations);
+  const list = isArray ? conversations : (conversations ? [conversations] : []);
+  if (list.length === 0) return conversations;
+
+  const requestIds = [
+    ...new Set(
+      list
+        .filter((c) => c?.contextType === 'CUSTOM_TOUR' && c.contextCustomTourRequestId && c.company)
+        .map((c) => c.contextCustomTourRequestId)
+    ),
+  ];
+
+  if (requestIds.length === 0) return conversations;
+
+  const requests = await prisma.customTourRequest.findMany({
+    where: { id: { in: requestIds } },
+    select: {
+      id: true,
+      status: true,
+      bids: {
+        select: { id: true, companyId: true },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  });
+
+  const requestMap = new Map(requests.map((r) => [r.id, r]));
+
+  const anonymized = list.map((conv) => {
+    if (!conv || conv.contextType !== 'CUSTOM_TOUR' || !conv.contextCustomTourRequestId || !conv.company) {
+      return conv;
+    }
+    const req = requestMap.get(conv.contextCustomTourRequestId);
+    if (!req || req.status === 'PAID_CONFIRMED') {
+      return conv;
+    }
+    const idx = req.bids.findIndex((b) => b.companyId === conv.companyId);
+    const labelIndex = idx >= 0 ? idx + 1 : 1;
+    return {
+      ...conv,
+      company: {
+        ...conv.company,
+        name: `Tərəfdaş Agentlik #${labelIndex}`,
+        logoUrl: null,
+      },
+    };
+  });
+
+  return isArray ? anonymized : anonymized[0];
+};
+
 class ChatService {
   /**
    * Start or retrieve an active conversation between user and company with context
@@ -27,34 +130,117 @@ class ChatService {
     contextTourId = null,
     contextHotelId = null,
     contextBookingId = null,
+    contextCustomTourRequestId = null,
+    contextCustomTourBidId = null,
+    callerRole = null,
   }) {
-    if (!userId || !companyId) {
+    let resolvedUserId = userId;
+    let resolvedCompanyId = companyId;
+    let resolvedRequestId = contextCustomTourRequestId || null;
+    let customRequest = null;
+    let customBid = null;
+
+    if (contextType === 'CUSTOM_TOUR') {
+      if (contextCustomTourBidId) {
+        customBid = await prisma.customTourBid.findUnique({
+          where: { id: contextCustomTourBidId },
+        });
+        if (!resolvedRequestId && customBid) {
+          resolvedRequestId = customBid.requestId;
+        }
+        if (!resolvedCompanyId && customBid) {
+          resolvedCompanyId = customBid.companyId;
+        }
+      }
+
+      if (!resolvedRequestId) {
+        throw ApiError.badRequest('Fərdi tur sorğusu ID-si (contextCustomTourRequestId) tələb olunur.');
+      }
+
+      customRequest = await prisma.customTourRequest.findUnique({
+        where: { id: resolvedRequestId },
+      });
+
+      if (!customRequest) {
+        throw ApiError.notFound('Fərdi tur sorğusu tapılmadı.');
+      }
+
+      if (callerRole === ROLES.VENDOR) {
+        resolvedUserId = customRequest.userId;
+      }
+    }
+
+    if (!resolvedUserId || !resolvedCompanyId) {
       throw ApiError.badRequest('userId və companyId tələb olunur.');
     }
 
+    const findWhere =
+      contextType === 'CUSTOM_TOUR' && resolvedRequestId
+        ? {
+            userId: resolvedUserId,
+            companyId: resolvedCompanyId,
+            contextType: 'CUSTOM_TOUR',
+            contextCustomTourRequestId: resolvedRequestId,
+            status: 'ACTIVE',
+          }
+        : {
+            userId: resolvedUserId,
+            companyId: resolvedCompanyId,
+            contextType,
+            contextTourId: contextTourId || null,
+            contextHotelId: contextHotelId || null,
+            contextBookingId: contextBookingId || null,
+            contextCustomTourRequestId: resolvedRequestId || null,
+            contextCustomTourBidId: contextCustomTourBidId || null,
+            status: 'ACTIVE',
+          };
+
     let conversation = await prisma.conversation.findFirst({
-      where: {
-        userId,
-        companyId,
-        contextType,
-        contextTourId: contextTourId || undefined,
-        contextHotelId: contextHotelId || undefined,
-        contextBookingId: contextBookingId || undefined,
-        status: 'ACTIVE',
-      },
+      where: findWhere,
       include: {
         company: { select: { id: true, name: true, logoUrl: true, rating: true } },
         user: { select: { id: true, name: true, email: true, phoneNumber: true } },
       },
     });
 
+    const shouldAnonymizeForCustomer =
+      callerRole !== ROLES.VENDOR && callerRole !== ROLES.SUPERADMIN;
+
     if (conversation) {
-      return conversation;
+      const updateData = {};
+      if (conversation.deletedByUserAt) updateData.deletedByUserAt = null;
+      if (conversation.deletedByVendorAt) updateData.deletedByVendorAt = null;
+      if (
+        contextType === 'CUSTOM_TOUR' &&
+        contextCustomTourBidId &&
+        !conversation.contextCustomTourBidId
+      ) {
+        updateData.contextCustomTourBidId = contextCustomTourBidId;
+        updateData.pinnedMeta = buildCustomTourPinnedMeta(customRequest, customBid);
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        conversation = await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: updateData,
+          include: {
+            company: { select: { id: true, name: true, logoUrl: true, rating: true } },
+            user: { select: { id: true, name: true, email: true, phoneNumber: true } },
+          },
+        });
+      }
+
+      const result = shouldAnonymizeForCustomer
+        ? await anonymizeCustomTourCompanyForUser(conversation)
+        : conversation;
+      return maskConversationUserPii(result);
     }
 
     let pinnedMeta = null;
 
-    if (contextTourId) {
+    if (contextType === 'CUSTOM_TOUR' && customRequest) {
+      pinnedMeta = buildCustomTourPinnedMeta(customRequest, customBid);
+    } else if (contextTourId) {
       const tour = await prisma.tour.findUnique({
         where: { id: contextTourId },
         select: { id: true, title: true, price: true, startDate: true, images: true },
@@ -125,12 +311,14 @@ class ChatService {
     conversation = await prisma.conversation.create({
       data: {
         id: conversationId,
-        userId,
-        companyId,
+        userId: resolvedUserId,
+        companyId: resolvedCompanyId,
         contextType,
         contextTourId: contextTourId || null,
         contextHotelId: contextHotelId || null,
         contextBookingId: contextBookingId || null,
+        contextCustomTourRequestId: resolvedRequestId || null,
+        contextCustomTourBidId: contextCustomTourBidId || null,
         pinnedMeta,
         status: 'ACTIVE',
       },
@@ -140,42 +328,60 @@ class ChatService {
       },
     });
 
-    return conversation;
+    const result = shouldAnonymizeForCustomer
+      ? await anonymizeCustomTourCompanyForUser(conversation)
+      : conversation;
+    return maskConversationUserPii(result);
   }
 
   /**
    * Get all conversations for a customer
    */
   async getUserConversations(userId) {
-    return prisma.conversation.findMany({
-      where: { userId },
+    const conversations = await prisma.conversation.findMany({
+      where: { userId, deletedByUserAt: null },
       include: {
         company: { select: { id: true, name: true, logoUrl: true, rating: true } },
       },
       orderBy: { lastMessageAt: 'desc' },
     });
+
+    return anonymizeCustomTourCompanyForUser(conversations);
   }
 
   /**
    * Get all conversations for a vendor company
    */
   async getVendorConversations(companyId) {
-    return prisma.conversation.findMany({
-      where: { companyId },
+    const conversations = await prisma.conversation.findMany({
+      where: { companyId, deletedByVendorAt: null },
       include: {
         user: { select: { id: true, name: true, email: true, phoneNumber: true, loyaltyPoints: true } },
       },
       orderBy: { lastMessageAt: 'desc' },
     });
+
+    return conversations.map(maskConversationUserPii);
   }
 
   /**
-   * Get message history for a conversation (strict participant check)
+   * Get message history for a conversation (strict participant check + per-side clear filter)
    */
-  async getMessages(conversationId, currentUser) {
+  async getMessages(conversationId, userId, companyId, callerRole) {
+    const currentUser =
+      typeof userId === 'object' && userId !== null
+        ? userId
+        : { id: userId, companyId, role: callerRole };
+
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, userId: true, companyId: true },
+      select: {
+        id: true,
+        userId: true,
+        companyId: true,
+        clearedByUserAt: true,
+        clearedByVendorAt: true,
+      },
     });
 
     if (!conversation) {
@@ -184,8 +390,17 @@ class ChatService {
 
     assertConversationParticipant(conversation, currentUser);
 
+    const where = { conversationId };
+    if (currentUser.role !== ROLES.SUPERADMIN) {
+      if (currentUser.role === ROLES.VENDOR && conversation.clearedByVendorAt) {
+        where.createdAt = { gt: conversation.clearedByVendorAt };
+      } else if (currentUser.role !== ROLES.VENDOR && conversation.clearedByUserAt) {
+        where.createdAt = { gt: conversation.clearedByUserAt };
+      }
+    }
+
     return prisma.chatMessage.findMany({
-      where: { conversationId },
+      where,
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -235,18 +450,21 @@ class ChatService {
     });
 
     const isSenderUser = senderRole === 'USER';
-    await prisma.conversation.update({
+    const updatedConv = await prisma.conversation.update({
       where: { id: conversationId },
       data: {
         lastMessageText: trimmedContent || '[Fayl əlavə edildi]',
         lastMessageAt: new Date(),
+        deletedByUserAt: null,
+        deletedByVendorAt: null,
         unreadCountVendor: isSenderUser ? { increment: 1 } : undefined,
         unreadCountUser: !isSenderUser ? { increment: 1 } : undefined,
       },
     });
 
     // Offline notification fallback via WhatsApp (with valid formal text & env.FRONTEND_WEB_URL)
-    if (!isSenderUser && conversation.user?.phoneNumber) {
+    // CUSTOM_TOUR söhbətlərində müştəri əlaqə məlumatı və xarici WhatsApp bildirişi gizli saxlanılır
+    if (!isSenderUser && conversation.contextType !== 'CUSTOM_TOUR' && conversation.user?.phoneNumber) {
       const recipientPhone = conversation.user.phoneNumber;
       const preview = trimmedContent.length > 80 ? `${trimmedContent.slice(0, 80)}...` : (trimmedContent || 'Yeni fayl əlavəsi');
       const chatUrl = `${env.FRONTEND_WEB_URL.replace(/\/+$/, '')}/chat/${conversationId}`;
@@ -271,7 +489,12 @@ class ChatService {
     }
 
     try {
-      notificationsService.broadcastChatMessage(conversationId, message);
+      notificationsService.broadcastChatMessage(conversationId, message, {
+        userId: updatedConv.userId,
+        companyId: updatedConv.companyId,
+        unreadCountUser: updatedConv.unreadCountUser,
+        unreadCountVendor: updatedConv.unreadCountVendor,
+      });
     } catch (e) {
       console.warn('Chat message broadcast warning:', e.message);
     }
@@ -428,7 +651,7 @@ class ChatService {
   async getCustomerCrmProfileByConversation(conversationId, currentUser) {
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { userId: true, companyId: true },
+      select: { userId: true, companyId: true, contextType: true },
     });
 
     if (!conversation) {
@@ -442,7 +665,18 @@ class ChatService {
       throw ApiError.forbidden('Bu müştəri məlumatlarını görmək hüququnuz yoxdur.');
     }
 
-    return this.getCustomerCrmProfile(conversation.companyId, conversation.userId);
+    const profile = await this.getCustomerCrmProfile(conversation.companyId, conversation.userId);
+    if (conversation.contextType === 'CUSTOM_TOUR' && profile?.user) {
+      return {
+        ...profile,
+        user: {
+          ...profile.user,
+          email: null,
+          phoneNumber: null,
+        },
+      };
+    }
+    return profile;
   }
 
   /**
@@ -473,6 +707,43 @@ class ChatService {
       where: { id: conversationId },
       data: { status: String(status).toUpperCase() },
     });
+  }
+
+  /**
+   * Per-side soft-delete & clear history for a conversation (never deletes DB rows)
+   */
+  async deleteConversation(conversationId, userId, companyId, callerRole) {
+    const currentUser = { id: userId, companyId, role: callerRole };
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, userId: true, companyId: true },
+    });
+
+    if (!conversation) {
+      throw ApiError.notFound('Çat otağı tapılmadı.');
+    }
+
+    assertConversationParticipant(conversation, currentUser);
+
+    const now = new Date();
+    const isVendor = callerRole === ROLES.VENDOR;
+
+    await prisma.conversation.update({
+      where: { id: conversationId },
+      data: isVendor
+        ? {
+            deletedByVendorAt: now,
+            clearedByVendorAt: now,
+            unreadCountVendor: 0,
+          }
+        : {
+            deletedByUserAt: now,
+            clearedByUserAt: now,
+            unreadCountUser: 0,
+          },
+    });
+
+    return { success: true };
   }
 }
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Search,
@@ -24,11 +24,16 @@ import {
   Compass,
   FileText,
   Eye,
-  Award
+  Award,
+  Lock,
+  MessageSquare
 } from 'lucide-react';
 import { vendorCustomTourApi, VendorTenderStats } from '../../api/vendorCustomTourApi';
+import { vendorSupportApi } from '../../../support-chat/api/vendorSupportApi';
 import { CustomTourRequest, SubmitBidPayload, CustomTourBid } from '@toursales/types';
 import { vendorSocketService, playNotificationSound } from '../../../../shared/services/vendorSocketService';
+import { vendorFinanceApi } from '../../../finance/vendorFinanceApi';
+import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './VendorTenderBoardPage.css';
 
 const DEFAULT_INCLUDED_SERVICES = [
@@ -64,7 +69,28 @@ const TEMPLATE_PRESETS: { [key: string]: { itinerary: string; vehicle: string; h
   }
 };
 
+const formatVehicleType = (vehicleType?: string): string => {
+  switch (vehicleType) {
+    case 'SEDAN_4':
+      return 'Sedan (4 yer)';
+    case 'MINIVAN_MERCEDES_VITO_7':
+      return 'Minivan (Vito 7 yer)';
+    case 'MINIBUS_MERCEDES_SPRINTER_18':
+      return 'Mikroavtobus (18 yer)';
+    case 'BUS_NEOPLAN_50':
+      return 'Böyük Avtobus (50 yer)';
+    case 'OWN_TRANSPORT':
+      return 'Öz Nəqliyyatı / Nəqliyyatsız';
+    default:
+      return 'Təyin edilməyib';
+  }
+};
+
 export const VendorTenderBoardPage: React.FC = () => {
+  const toast = useVendorToast();
+  const navigate = useNavigate();
+  const [startingChatId, setStartingChatId] = useState<string | null>(null);
+  const [canUseTenderBoard, setCanUseTenderBoard] = useState(true);
   const [requests, setRequests] = useState<CustomTourRequest[]>([]);
   const [myBids, setMyBids] = useState<CustomTourBid[]>([]);
   const [stats, setStats] = useState<VendorTenderStats>({
@@ -137,6 +163,14 @@ export const VendorTenderBoardPage: React.FC = () => {
 
   useEffect(() => {
     loadTenderData();
+    vendorFinanceApi
+      .getCurrentSubscription()
+      .then((sub) => {
+        if (sub?.entitlements) {
+          setCanUseTenderBoard(sub.entitlements.canUseTenderBoard);
+        }
+      })
+      .catch(() => {});
 
     vendorSocketService.connect();
     const unsubNewReq = vendorSocketService.onTenderNewRequest((tender) => {
@@ -290,7 +324,13 @@ export const VendorTenderBoardPage: React.FC = () => {
       }, 1200);
     } catch (err: any) {
       console.error('Failed to submit bid:', err);
-      setBidFormError(err.response?.data?.message || 'Təklif göndərilərkən xəta baş verdi.');
+      const msg =
+        err?.response?.data?.msg ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Təklif göndərilərkən xəta baş verdi.';
+      setBidFormError(msg);
+      toast.error(msg);
     } finally {
       setSubmittingBid(false);
     }
@@ -302,6 +342,27 @@ export const VendorTenderBoardPage: React.FC = () => {
     setVehicleFilter('ALL');
     setBidStatusFilter('ALL');
     setSortBy('NEWEST');
+  };
+
+  const handleStartCustomerChat = async (req: CustomTourRequest, bidId?: string) => {
+    try {
+      setStartingChatId(req.id);
+      const conv = await vendorSupportApi.startOrGetConversation({
+        contextType: 'CUSTOM_TOUR',
+        contextCustomTourRequestId: req.id,
+        contextCustomTourBidId: bidId || undefined,
+      });
+      if (conv?.id) {
+        navigate(`/chat?conversationId=${conv.id}`);
+      } else {
+        toast.error('Çat söhbəti açıla bilmədi.');
+      }
+    } catch (err: any) {
+      console.error('Failed to start customer chat:', err);
+      toast.error(err?.response?.data?.message || 'Müştəri ilə çat başladılarkən xəta baş verdi.');
+    } finally {
+      setStartingChatId(null);
+    }
   };
 
   const getRemainingDaysText = (expiresAt: string) => {
@@ -439,6 +500,7 @@ export const VendorTenderBoardPage: React.FC = () => {
             <option value="MINIVAN_MERCEDES_VITO_7">Minivan (Vito 7 yer)</option>
             <option value="MINIBUS_MERCEDES_SPRINTER_18">Sprinter (18 yer)</option>
             <option value="BUS_NEOPLAN_50">Avtobus (50 yer)</option>
+            <option value="OWN_TRANSPORT">Öz Nəqliyyatı / Nəqliyyatsız</option>
           </select>
 
           <select
@@ -575,12 +637,7 @@ export const VendorTenderBoardPage: React.FC = () => {
                     <div className="vendor-spec-item">
                       <Car size={15} />
                       <div>
-                        <strong>
-                          {req.vehicleType === 'SEDAN_4' ? 'Sedan (4 yer)' :
-                           req.vehicleType === 'MINIVAN_MERCEDES_VITO_7' ? 'Minivan (Vito 7 yer)' :
-                           req.vehicleType === 'MINIBUS_MERCEDES_SPRINTER_18' ? 'Mikroavtobus (18 yer)' :
-                           req.vehicleType === 'BUS_NEOPLAN_50' ? 'Böyük Avtobus (50 yer)' : 'Təyin edilməyib'}
-                        </strong>
+                        <strong>{formatVehicleType(req.vehicleType)}</strong>
                         <span>Tələb Olunan Nəqliyyat</span>
                       </div>
                     </div>
@@ -665,18 +722,63 @@ export const VendorTenderBoardPage: React.FC = () => {
                           </span>
                         </div>
                       </div>
-                      <Link to="/tenders/my-bids" className="vendor-btn-view-my-bid">
-                        Təklifə bax & İdarə et <ChevronRight size={14} />
-                      </Link>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="vendor-btn-quick-preview"
+                          onClick={() => handleStartCustomerChat(req, mySubmittedBid?.id)}
+                          disabled={startingChatId === req.id}
+                          title="Müştəri ilə platforma daxili çat başlat"
+                        >
+                          {startingChatId === req.id ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
+                          <span>Müştəri ilə Daxili Çat</span>
+                        </button>
+                        <Link to="/tenders/my-bids" className="vendor-btn-view-my-bid">
+                          Təklifə bax & İdarə et <ChevronRight size={14} />
+                        </Link>
+                      </div>
                     </div>
                   ) : (
-                    <button
-                      className="vendor-btn-submit-tender-bid"
-                      onClick={() => openBidModal(req)}
-                    >
-                      <Send size={16} />
-                      <span>Bu Sorğuya Qiymət və Proqram Təklif Et</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
+                      <button
+                        className="vendor-btn-submit-tender-bid"
+                        onClick={() => openBidModal(req)}
+                        style={{ flex: 1 }}
+                        title={
+                          canUseTenderBoard
+                            ? 'Bu sorğuya təklif göndər'
+                            : 'Tender Masasında təklif göndərmək Pro+ abunəlik planları üçün aktivdir'
+                        }
+                      >
+                        {canUseTenderBoard ? <Send size={16} /> : <Lock size={15} />}
+                        <span>Bu Sorğuya Qiymət və Proqram Təklif Et</span>
+                        {!canUseTenderBoard && (
+                          <span
+                            style={{
+                              marginLeft: 6,
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 9999,
+                              background: '#fef3c7',
+                              color: '#b45309',
+                            }}
+                          >
+                            Pro+
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="vendor-btn-quick-preview"
+                        onClick={() => handleStartCustomerChat(req)}
+                        disabled={startingChatId === req.id}
+                        title="Müştəri ilə platforma daxili çat başlat"
+                      >
+                        {startingChatId === req.id ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
+                        <span>Müştəri ilə Daxili Çat</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -746,7 +848,7 @@ export const VendorTenderBoardPage: React.FC = () => {
               <div className="vendor-preview-section">
                 <h4>Xüsusi Tələblər</h4>
                 <div className="vendor-preview-requirements-grid">
-                  <div><strong>Nəqliyyat:</strong> {previewRequest.vehicleType}</div>
+                  <div><strong>Nəqliyyat:</strong> {formatVehicleType(previewRequest.vehicleType)}</div>
                   <div><strong>Qonaqlama:</strong> {previewRequest.hotelPreference}</div>
                   <div><strong>Qidalanma:</strong> {previewRequest.mealPreference}</div>
                   <div><strong>Bələdçi:</strong> {previewRequest.guideRequired ? `Bəli (${previewRequest.guideLanguage || 'Azərbaycan dili'})` : 'Xeyr'}</div>
@@ -764,6 +866,18 @@ export const VendorTenderBoardPage: React.FC = () => {
             <div className="vendor-modal-actions">
               <button className="vendor-btn-cancel-modal" onClick={() => setPreviewRequest(null)}>
                 Bağla
+              </button>
+              <button
+                type="button"
+                className="vendor-btn-quick-preview"
+                onClick={() => {
+                  const previewBid = previewRequest.myBid || myBids.find(b => b.requestId === previewRequest.id);
+                  handleStartCustomerChat(previewRequest, previewBid?.id);
+                }}
+                disabled={startingChatId === previewRequest.id}
+              >
+                {startingChatId === previewRequest.id ? <Loader2 size={15} className="animate-spin" /> : <MessageSquare size={15} />}
+                <span>Müştəri ilə Daxili Çat</span>
               </button>
               <button
                 className="vendor-btn-submit-modal"

@@ -281,17 +281,20 @@ class NotificationsService {
   /**
    * Çat otağına yeni mesaj yayımlayır (Yalnız səlahiyyətli otaqlara)
    */
-  broadcastChatMessage(conversationId, message, meta = {}) {
+  broadcastChatMessage(conversationId, messageData, meta = {}) {
     if (!this.io || !conversationId) return;
-    this.io.to(`chat:${conversationId}`).emit('chat:new_message', message);
 
-    const summaryPayload = {
-      conversationId,
-      lastMessageText: message?.content,
-      lastMessageAt: message?.createdAt,
-    };
+    const emitEvents = (userId, companyId, unreadCountUser, unreadCountVendor) => {
+      this.emitToRooms(
+        [
+          `chat:${conversationId}`,
+          userId ? `user:${userId}` : null,
+          companyId ? `company:${companyId}` : null,
+        ],
+        'chat:new_message',
+        messageData
+      );
 
-    const emitSummary = (userId, companyId) => {
       this.emitToRooms(
         [
           `chat:${conversationId}`,
@@ -300,29 +303,39 @@ class NotificationsService {
           'admin',
         ],
         'chat:conversation_updated',
-        summaryPayload
+        {
+          conversationId,
+          lastMessageText: messageData?.content || 'Fayl göndərildi',
+          lastMessageAt: messageData?.createdAt || new Date(),
+          unreadCountUser,
+          unreadCountVendor,
+          senderRole: messageData?.senderRole,
+          senderId: messageData?.senderId,
+          companyId,
+          userId,
+        }
       );
     };
 
     if (meta.userId || meta.companyId) {
-      emitSummary(meta.userId, meta.companyId);
+      emitEvents(meta.userId, meta.companyId, meta.unreadCountUser, meta.unreadCountVendor);
       return;
     }
 
     prisma.conversation
       .findUnique({
         where: { id: conversationId },
-        select: { userId: true, companyId: true }
+        select: { userId: true, companyId: true, unreadCountUser: true, unreadCountVendor: true }
       })
       .then((conv) => {
         if (conv) {
-          emitSummary(conv.userId, conv.companyId);
+          emitEvents(conv.userId, conv.companyId, conv.unreadCountUser, conv.unreadCountVendor);
         } else {
-          this.io.to(`chat:${conversationId}`).emit('chat:conversation_updated', summaryPayload);
+          emitEvents(null, null, meta.unreadCountUser, meta.unreadCountVendor);
         }
       })
       .catch(() => {
-        this.io.to(`chat:${conversationId}`).emit('chat:conversation_updated', summaryPayload);
+        emitEvents(null, null, meta.unreadCountUser, meta.unreadCountVendor);
       });
   }
 
@@ -476,13 +489,14 @@ class NotificationsService {
   /**
    * Tur otağına real-vaxt oturacaq kilidlənməsini yayımlayır
    */
-  broadcastSeatLocked(tourId, seatNumbers, userId, expiresAt) {
+  broadcastSeatLocked(tourId, seatNumbers, userId, expiresAt, extra = {}) {
     if (!this.io || !tourId) return;
     this.io.to(`tour:${tourId}`).emit('seats:locked', {
       tourId,
       seatNumbers: Array.isArray(seatNumbers) ? seatNumbers : [seatNumbers],
       lockedBy: userId,
-      expiresAt
+      expiresAt,
+      ...extra
     });
   }
 

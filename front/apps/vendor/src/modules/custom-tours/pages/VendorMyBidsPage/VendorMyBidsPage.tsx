@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   CheckCircle2,
   Clock,
   XCircle,
-  Phone,
-  Mail,
   User,
   Calendar,
   Users,
@@ -30,9 +28,11 @@ import {
   RotateCcw,
   DollarSign,
   Award,
-  FileCheck
+  FileCheck,
+  ShieldCheck
 } from 'lucide-react';
 import { vendorCustomTourApi } from '../../api/vendorCustomTourApi';
+import { vendorSupportApi } from '../../../support-chat/api/vendorSupportApi';
 import { CustomTourBid, SubmitBidPayload } from '@toursales/types';
 import { vendorSocketService, playNotificationSound } from '../../../../shared/services/vendorSocketService';
 import './VendorMyBidsPage.css';
@@ -49,6 +49,8 @@ const DEFAULT_INCLUDED_SERVICES = [
 ];
 
 export const VendorMyBidsPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [startingChatBidId, setStartingChatBidId] = useState<string | null>(null);
   const [bids, setBids] = useState<CustomTourBid[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +112,32 @@ export const VendorMyBidsPage: React.FC = () => {
     navigator.clipboard.writeText(text);
     setCopiedVoucher(text);
     setTimeout(() => setCopiedVoucher(null), 2000);
+  };
+
+  const handleStartCustomerChat = async (bid: CustomTourBid) => {
+    try {
+      setStartingChatBidId(bid.id);
+      const conv = await vendorSupportApi.startOrGetConversation({
+        contextType: 'CUSTOM_TOUR',
+        contextCustomTourRequestId: bid.requestId,
+        contextCustomTourBidId: bid.id,
+      });
+      if (conv?.id) {
+        navigate(`/chat?conversationId=${conv.id}`);
+      } else {
+        setNotification({ type: 'error', text: 'Çat söhbəti açıla bilmədi.' });
+        setTimeout(() => setNotification(null), 4000);
+      }
+    } catch (err: any) {
+      console.error('Failed to start customer chat:', err);
+      setNotification({
+        type: 'error',
+        text: err?.response?.data?.message || 'Müştəri ilə çat başladılarkən xəta baş verdi.',
+      });
+      setTimeout(() => setNotification(null), 4000);
+    } finally {
+      setStartingChatBidId(null);
+    }
   };
 
   // Filter & Search Bids
@@ -369,13 +397,6 @@ export const VendorMyBidsPage: React.FC = () => {
             const isPending = bid.status === 'PENDING';
             const booking = req?.booking;
 
-            // Generate WhatsApp Link
-            const clientPhone = req?.user?.phoneNumber?.replace(/[^0-9]/g, '') || '';
-            const waMessage = encodeURIComponent(
-              `Salam ${req?.user?.name || 'Müştəri'}! TOURSALES platformasında #${req?.requestNumber} nömrəli "${req?.title}" fərdi tur sorğunuz üzrə təklifimizi qəbul etdiyiniz üçün təşəkkür edirik. Səfərin təfərrüatlarını dəqiqləşdirmək üçün sizinlə əlaqə saxlayırıq.`
-            );
-            const waUrl = clientPhone ? `https://wa.me/${clientPhone}?text=${waMessage}` : null;
-
             return (
               <div key={bid.id} className={`vendor-bid-card ${isAccepted ? 'is-winner' : isRejected ? 'is-rejected' : ''}`}>
                 {/* Top bar */}
@@ -394,29 +415,43 @@ export const VendorMyBidsPage: React.FC = () => {
                   </div>
 
                   <div className="vendor-bid-header-right">
-                    {/* Action buttons for Pending bids */}
-                    {isPending && (
-                      <div className="vendor-bid-action-buttons">
+                    {/* Action buttons for active/accepted/pending bids */}
+                    <div className="vendor-bid-action-buttons">
+                      {!isRejected && bid.status !== 'EXPIRED' && (
                         <button
                           type="button"
                           className="vendor-btn-action-edit"
-                          onClick={() => openEditModal(bid)}
-                          title="Təklifi Redaktə Et"
+                          onClick={() => handleStartCustomerChat(bid)}
+                          disabled={startingChatBidId === bid.id}
+                          title="Müştəri ilə platforma daxili çat başlat"
                         >
-                          <Edit3 size={13} />
-                          <span>Redaktə et</span>
+                          {startingChatBidId === bid.id ? <Loader2 size={13} className="animate-spin" /> : <MessageSquare size={13} />}
+                          <span>Müştəri ilə Daxili Çat</span>
                         </button>
-                        <button
-                          type="button"
-                          className="vendor-btn-action-withdraw"
-                          onClick={() => setWithdrawingBid(bid)}
-                          title="Təklifi Geri Çək"
-                        >
-                          <Trash2 size={13} />
-                          <span>Geri çək</span>
-                        </button>
-                      </div>
-                    )}
+                      )}
+                      {isPending && (
+                        <>
+                          <button
+                            type="button"
+                            className="vendor-btn-action-edit"
+                            onClick={() => openEditModal(bid)}
+                            title="Təklifi Redaktə Et"
+                          >
+                            <Edit3 size={13} />
+                            <span>Redaktə et</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vendor-btn-action-withdraw"
+                            onClick={() => setWithdrawingBid(bid)}
+                            title="Təklifi Geri Çək"
+                          >
+                            <Trash2 size={13} />
+                            <span>Geri çək</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
 
                     <div className="vendor-bid-status-pill">
                       {isAccepted ? (
@@ -469,38 +504,27 @@ export const VendorMyBidsPage: React.FC = () => {
                         </div>
                       )}
 
-                      {/* Customer Contact Details */}
-                      {req?.user && (
-                        <div className="vendor-customer-contact-box">
-                          <span className="vendor-customer-box-label">Sifarişçinin Birbaşa Əlaqə Məlumatları:</span>
-                          <div className="vendor-customer-name">
-                            <User size={15} /> <strong>{req.user.name || 'Fərdi Səyahətçi'}</strong>
-                          </div>
-                          {req.user.phoneNumber && (
-                            <div className="vendor-customer-phone-row">
-                              <Phone size={14} />
-                              <a href={`tel:${req.user.phoneNumber}`}>{req.user.phoneNumber}</a>
-                              {waUrl && (
-                                <a
-                                  href={waUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="vendor-btn-wa"
-                                  title="WhatsApp ilə əlaqə saxla"
-                                >
-                                  <MessageSquare size={13} /> WhatsApp
-                                </a>
-                              )}
-                            </div>
-                          )}
-                          {req.user.email && (
-                            <div className="vendor-customer-email-row">
-                              <Mail size={14} />
-                              <a href={`mailto:${req.user.email}`}>{req.user.email}</a>
-                            </div>
-                          )}
+                      {/* Platform Internal Chat Notice & Action */}
+                      <div className="vendor-customer-contact-box">
+                        <span className="vendor-customer-box-label">Sifarişçi ilə Əlaqə:</span>
+                        <div className="vendor-customer-name">
+                          <User size={15} /> <strong>{req?.user?.name || 'Fərdi Səyahətçi'}</strong>
                         </div>
-                      )}
+                        <p style={{ fontSize: '0.82rem', color: '#475569', margin: '6px 0 10px', lineHeight: 1.45 }}>
+                          <ShieldCheck size={14} style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: 4, color: '#16a34a' }} />
+                          Bütün müştəri əlaqələri təhlükəsizlik və şəffaflıq məqsədilə yalnız TOURSALES platforma daxili çatı vasitəsilə aparılır.
+                        </p>
+                        <button
+                          type="button"
+                          className="vendor-btn-wa"
+                          onClick={() => handleStartCustomerChat(bid)}
+                          disabled={startingChatBidId === bid.id}
+                          style={{ border: 'none', cursor: 'pointer', background: '#2563eb', color: '#fff' }}
+                        >
+                          {startingChatBidId === bid.id ? <Loader2 size={14} className="animate-spin" /> : <MessageSquare size={14} />}
+                          <span>Platforma Daxili Çat</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

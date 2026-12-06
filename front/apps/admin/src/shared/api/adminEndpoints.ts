@@ -25,6 +25,7 @@ export const ADMIN_ENDPOINTS = {
     SUMMARY: '/finance/stats',
     LEDGER: '/finance/ledger',
     PAYOUTS: '/finance/payouts',
+    TRANSACTIONS: '/finance/transactions',
     APPROVE_PAYOUT: (id: string) => `/finance/payouts/${id}/approve`,
     REJECT_PAYOUT: (id: string) => `/finance/payouts/${id}/reject`,
   },
@@ -42,6 +43,7 @@ export const ADMIN_ENDPOINTS = {
   },
   USERS: {
     LIST: '/users',
+    DETAIL: (id: string) => `/users/${id}`,
     ANONYMIZE: (id: string) => `/users/${id}/anonymize`,
   },
   TOURS: {
@@ -50,5 +52,14 @@ export const ADMIN_ENDPOINTS = {
   },
   BOOKINGS: {
     LIST: '/bookings',
+  },
+  CUSTOM_TOURS: {
+    LIST: '/superadmin/custom-tours',
+    DETAIL: (id: string) => `/superadmin/custom-tours/${id}`,
+    UPDATE_STATUS: (id: string) => `/superadmin/custom-tours/${id}/status`,
+  },
+  CONVERSATIONS: {
+    LIST: '/superadmin/conversations',
+    MESSAGES: (conversationId: string) => `/chat/conversations/${conversationId}/messages`,
   },
 };

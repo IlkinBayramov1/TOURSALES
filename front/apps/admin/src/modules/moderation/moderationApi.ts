@@ -22,6 +22,16 @@ export interface AdminBookingItem {
   bookingNumber?: string;
   status: string;
   totalPrice: number;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentStatus: string;
+  paymentType: string;
+  busSeatNumber: string | null;
+  seats: number;
+  passengerName?: string;
+  passengerSurname?: string;
+  contactEmail?: string;
+  contactNumber?: string;
   currency?: string;
   guestsCount?: number;
   passengerCount?: number;
@@ -70,7 +80,17 @@ export const moderationApi = {
       : [];
     return list.map((b: any) => ({
       ...b,
-      totalPrice: Number(b.totalPrice ?? b.amount ?? 0),
+      totalPrice: Number(b.totalAmount ?? b.totalPrice ?? b.amount ?? 0),
+      paidAmount: Number(b.paidAmount ?? 0),
+      remainingAmount: Number(b.remainingAmount ?? 0),
+      paymentStatus: b.paymentStatus || 'PENDING',
+      paymentType: b.paymentType || 'FULL',
+      busSeatNumber: b.busSeatNumber || null,
+      seats: Number(b.seats ?? b.guestsCount ?? 1),
+      passengerName: b.passengerName,
+      passengerSurname: b.passengerSurname,
+      contactEmail: b.contactEmail,
+      contactNumber: b.contactNumber,
       currency: b.currency || 'AZN',
     }));
   },

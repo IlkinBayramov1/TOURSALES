@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Building, MapPin, Star, ArrowRight } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
 import { TourHotelCrossSellItem } from '@toursales/types';
+import { extractImageList } from '@toursales/ui';
 import { useCurrency } from '../../../../shared/context/CurrencyContext';
 import './TourHotelCrossSell.css';
 
@@ -68,9 +69,12 @@ export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }
           const hotelName = rec.name || rec.hotelName || 'Seçilmiş Otel';
           const hotelCity = rec.city || rec.hotelCity || 'Azərbaycan';
           const starRating = rec.starRating || rec.hotelStarRating || 5;
-          const imagesList =
-            (rec.images && rec.images.length > 0 ? rec.images : null) ||
-            (rec.hotelImages && rec.hotelImages.length > 0 ? rec.hotelImages : null);
+          const FALLBACK_HOTEL_IMAGE = 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80';
+          const resolvedRecImages = extractImageList(rec.images);
+          const hotelImg =
+            resolvedRecImages.length > 0
+              ? resolvedRecImages[0]
+              : extractImageList(rec.hotelImages, [FALLBACK_HOTEL_IMAGE])[0];
 
           const discountPct = rec.packageDiscountPercent || 10;
           const baseRate = Number(rec.minPrice || rec.basePrice || 120);
@@ -80,11 +84,7 @@ export const TourHotelCrossSell: React.FC<TourHotelCrossSellProps> = ({ tourId }
             <div key={targetHotelId} className="tour-cross-sell-card">
               <div className="tour-cross-sell-img-wrap">
                 <img
-                  src={
-                    imagesList
-                      ? imagesList[0]
-                      : 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80'
-                  }
+                  src={hotelImg}
                   alt={hotelName}
                   className="tour-cross-sell-img"
                   loading="lazy"

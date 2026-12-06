@@ -4,6 +4,7 @@ import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { notificationsService } from '../notifications/notifications.service.js';
+import { resolveCompanyPlan, getCommissionRateForTour, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 const ATTRACTION_PRICES = {
   'Tufandağ Kanat': 22,
@@ -45,6 +46,29 @@ const formatBudgetFields = (r) => {
     budgetMax,
     budget: budgetMax ?? budgetMin ?? null,
   };
+};
+
+const anonymizeBidsForCustomer = (bids, requestStatus) => {
+  if (!Array.isArray(bids) || requestStatus === 'PAID_CONFIRMED') {
+    return bids;
+  }
+  const ascBids = [...bids].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+  const indexMap = new Map(ascBids.map((b, idx) => [b.id, idx + 1]));
+
+  return bids.map((b) => {
+    if (!b.company) return b;
+    const labelIndex = indexMap.get(b.id) || 1;
+    return {
+      ...b,
+      company: {
+        ...b.company,
+        name: `Tərəfdaş Agentlik #${labelIndex}`,
+        logoUrl: null,
+      },
+    };
+  });
 };
 
 export const customToursService = {
@@ -255,7 +279,13 @@ export const customToursService = {
     });
 
     try {
-      notificationsService.broadcastTenderNewRequest(record);
+      const broadcastPayload = {
+        ...record,
+        user: record.user
+          ? { id: record.user.id, name: record.user.name }
+          : undefined,
+      };
+      notificationsService.broadcastTenderNewRequest(broadcastPayload);
     } catch (e) {
       console.warn('Tender WebSocket emit warning:', e.message);
     }
@@ -286,19 +316,23 @@ export const customToursService = {
       orderBy: { createdAt: 'desc' },
     });
 
-    return requests.map((r) => ({
-      ...r,
-      ...formatBudgetFields(r),
-      destinations: safeJsonArray(r.destinations),
-      attractions: safeJsonArray(r.attractions),
-      bids: r.bids.map((b) => ({
+    return requests.map((r) => {
+      const formattedBids = r.bids.map((b) => ({
         ...b,
         offeredPrice: Number(b.offeredPrice),
         pricePerPerson: Number(b.pricePerPerson),
         includedServices: safeJsonArray(b.includedServices),
         excludedServices: safeJsonArray(b.excludedServices),
-      })),
-    }));
+      }));
+
+      return {
+        ...r,
+        ...formatBudgetFields(r),
+        destinations: safeJsonArray(r.destinations),
+        attractions: safeJsonArray(r.attractions),
+        bids: anonymizeBidsForCustomer(formattedBids, r.status),
+      };
+    });
   },
 
   /**
@@ -345,18 +379,34 @@ export const customToursService = {
         ? request.bids
         : request.bids.filter((b) => b.companyId === currentUser.companyId);
 
+    // Vendor müştərinin əlaqə məlumatlarını (email, phoneNumber) görməməlidir
+    const safeUser =
+      isSuperAdmin || isOwner
+        ? request.user
+        : request.user
+          ? { id: request.user.id, name: request.user.name }
+          : null;
+
+    const formattedBids = visibleBids.map((b) => ({
+      ...b,
+      offeredPrice: Number(b.offeredPrice),
+      pricePerPerson: Number(b.pricePerPerson),
+      includedServices: safeJsonArray(b.includedServices),
+      excludedServices: safeJsonArray(b.excludedServices),
+    }));
+
+    const finalBids =
+      !isSuperAdmin && !isVendor
+        ? anonymizeBidsForCustomer(formattedBids, request.status)
+        : formattedBids;
+
     return {
       ...request,
+      user: safeUser,
       ...formatBudgetFields(request),
       destinations: safeJsonArray(request.destinations),
       attractions: safeJsonArray(request.attractions),
-      bids: visibleBids.map((b) => ({
-        ...b,
-        offeredPrice: Number(b.offeredPrice),
-        pricePerPerson: Number(b.pricePerPerson),
-        includedServices: safeJsonArray(b.includedServices),
-        excludedServices: safeJsonArray(b.excludedServices),
-      })),
+      bids: finalBids,
     };
   },
 
@@ -407,7 +457,7 @@ export const customToursService = {
       where,
       include: {
         user: {
-          select: { name: true, phoneNumber: true, email: true },
+          select: { id: true, name: true },
         },
         bids: {
           where: companyId ? { companyId } : undefined,
@@ -601,6 +651,19 @@ export const customToursService = {
    * Vendor: Submit Bid for a Request
    */
   submitBid: async (companyId, requestId, payload) => {
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      include: { plan: true },
+    });
+    if (!company) {
+      throw ApiError.notFound('Şirkət tapılmadı.');
+    }
+    const plan = await resolveCompanyPlan(company);
+    const { canUseTenderBoard } = getPlanEntitlements(plan);
+    if (!canUseTenderBoard) {
+      throw ApiError.forbidden('Tender Masasında təklif göndərmək Peşəkar (Pro) və yuxarı planlarda aktivdir.');
+    }
+
     const request = await prisma.customTourRequest.findUnique({
       where: { id: requestId },
     });
@@ -689,7 +752,7 @@ export const customToursService = {
       include: {
         request: {
           include: {
-            user: { select: { name: true, phoneNumber: true, email: true } },
+            user: { select: { id: true, name: true } },
           },
         },
         bookings: true,
@@ -803,11 +866,17 @@ export const customToursService = {
    * Customer / Checkout: Pay & confirm custom tour booking
    */
   checkoutBooking: async (requestId, bidId, userId, paymentPayload = {}) => {
-    const { paymentType = 'FULL', paymentReference } = paymentPayload;
+    const {
+      paymentType = 'FULL',
+      paymentMethod,
+      installmentMonths,
+      cardLast4,
+      paymentReference,
+    } = paymentPayload;
 
     const bid = await prisma.customTourBid.findUnique({
       where: { id: bidId },
-      include: { company: { select: SAFE_COMPANY_SELECT } },
+      include: { company: { include: { plan: true } } },
     });
 
     if (!bid) {
@@ -840,26 +909,56 @@ export const customToursService = {
       throw ApiError.conflict('Bu fərdi tur sorğusu artıq bron edilib və ödənilib.');
     }
 
-    // Production mühitində təsdiqlənmiş ödəniş referansı olmadan birbaşa təsdiqlənməyə icazə verilmir
-    if (env.NODE_ENV === 'production' && !paymentReference) {
+    const normalizedCardLast4 = cardLast4 ? String(cardLast4).replace(/\D/g, '').slice(-4) : '';
+    const isCardCheckout =
+      Boolean(normalizedCardLast4) || String(paymentMethod || '').toUpperCase() === 'CARD';
+
+    const txId = await generateUniqueId('TX', 'transaction');
+    const resolvedPaymentRef =
+      paymentReference || (isCardCheckout ? `PAY-${txId.replace(/^TX-/, '')}` : null);
+
+    // Production mühitində nə kart məlumatı, nə də təsdiqlənmiş ödəniş referansı olmadan təsdiqlənməyə icazə verilmir
+    if (env.NODE_ENV === 'production' && !resolvedPaymentRef) {
       throw ApiError.badRequest(
         'Ödəniş şlüzündən təsdiqlənmiş ödəniş əməliyyatı (paymentReference) olmadan rezervasiya təsdiqlənə bilməz.'
       );
     }
+
+    const rawPaymentType = String(paymentType || 'FULL').toUpperCase();
+    const normalizedPaymentType = ['FULL', 'DEPOSIT_30', 'INSTALLMENT'].includes(rawPaymentType)
+      ? rawPaymentType
+      : 'FULL';
 
     const total = Number(bid.offeredPrice);
     let paid = total;
     let balance = 0;
     let pStatus = 'PAID';
 
-    if (paymentType === 'DEPOSIT_30') {
+    if (normalizedPaymentType === 'DEPOSIT_30') {
       paid = Math.round(total * 0.3 * 100) / 100;
       balance = Math.round((total - paid) * 100) / 100;
       pStatus = 'PARTIALLY_PAID';
+    } else if (normalizedPaymentType === 'INSTALLMENT') {
+      paid = total;
+      balance = 0;
+      pStatus = 'PAID';
     }
+
+    const plan = await resolveCompanyPlan(bid.company);
+    const commissionRate = getCommissionRateForTour(plan);
+    const commissionAmount = Math.round(((paid * commissionRate) / 100) * 100) / 100;
+    const netAmount = Math.round((paid - commissionAmount) * 100) / 100;
 
     const bookingId = await generateUniqueId('CTB', 'customTourBooking');
     const voucherCode = `VOUCHER-${bookingId}`;
+    const isEscrow = Boolean(request.startDate && new Date(request.startDate) > new Date());
+
+    const paymentTypeLabel =
+      normalizedPaymentType === 'DEPOSIT_30'
+        ? '30% Depozit'
+        : normalizedPaymentType === 'INSTALLMENT'
+          ? `Taksit (${Number(installmentMonths) || 1} ay)`
+          : 'Tam ödəniş';
 
     const booking = await prisma.$transaction(async (tx) => {
       const created = await tx.customTourBooking.create({
@@ -873,7 +972,7 @@ export const customToursService = {
           totalAmount: total,
           paidAmount: paid,
           balanceAmount: balance,
-          paymentType,
+          paymentType: normalizedPaymentType,
           paymentStatus: pStatus,
           voucherCode,
           status: 'CONFIRMED',
@@ -885,6 +984,26 @@ export const customToursService = {
         data: { status: 'PAID_CONFIRMED' },
       });
 
+      await tx.transaction.create({
+        data: {
+          id: txId,
+          companyId: bid.companyId,
+          type: 'CUSTOM_TOUR_SALE',
+          amount: paid,
+          commission: commissionAmount,
+          netAmount,
+          status: 'Completed',
+          description: `Fərdi Tur (${request.requestNumber}) — ${paymentTypeLabel} [${resolvedPaymentRef || bookingId}]${normalizedCardLast4 ? ` (**** ${normalizedCardLast4})` : ''}`,
+        },
+      });
+
+      await tx.company.update({
+        where: { id: bid.companyId },
+        data: isEscrow
+          ? { pendingBalance: { increment: netAmount } }
+          : { availableBalance: { increment: netAmount } },
+      });
+
       return created;
     });
 
@@ -893,6 +1012,8 @@ export const customToursService = {
       totalAmount: Number(booking.totalAmount),
       paidAmount: Number(booking.paidAmount),
       balanceAmount: Number(booking.balanceAmount),
+      paymentReference: resolvedPaymentRef || null,
+      transactionId: txId,
     };
   },
 };

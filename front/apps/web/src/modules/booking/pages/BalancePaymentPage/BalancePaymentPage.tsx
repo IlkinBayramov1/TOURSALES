@@ -1,20 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { PaymentMethod, BinDetectionResult } from '@toursales/types';
 import { bookingApi } from '@/modules/booking/api/bookingApi';
-import { PaymentMethodSelector } from '../CheckoutPage/components/PaymentMethodSelector/PaymentMethodSelector';
+import {
+  PaymentMethodSelector,
+  CardDetails,
+  isCardDetailsValid,
+} from '../CheckoutPage/components/PaymentMethodSelector/PaymentMethodSelector';
 import { Button, Card, Spinner } from '@toursales/ui';
-import { 
-  ShieldCheck, 
-  Calendar, 
-  MapPin, 
-  User, 
-  Clock, 
-  AlertCircle, 
-  CheckCircle2, 
+import {
+  ShieldCheck,
+  Calendar,
+  MapPin,
+  User,
+  Clock,
+  AlertCircle,
+  CheckCircle2,
   ArrowRight,
-  Sparkles,
-  Lock
+  Lock,
 } from 'lucide-react';
 import { useToast } from '@/shared/context/ToastContext';
 import { parseApiError } from '@/shared/api/errorHandler';
@@ -32,9 +34,12 @@ export const BalancePaymentPage: React.FC = () => {
   const [balanceData, setBalanceData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BIRBANK');
-  const [installmentMonths, setInstallmentMonths] = useState<number>(1);
-  const [detectedCard, setDetectedCard] = useState<BinDetectionResult | null>(null);
+  const [cardDetails, setCardDetails] = useState<CardDetails>({
+    cardNumber: '',
+    expiry: '',
+    cvv: '',
+  });
+  const [showCardErrors, setShowCardErrors] = useState<boolean>(false);
 
   useEffect(() => {
     if (!bookingId) return;
@@ -58,47 +63,57 @@ export const BalancePaymentPage: React.FC = () => {
   const handlePayBalance = async () => {
     if (!balanceData || !bookingId) return;
 
+    if (!isCardDetailsValid(cardDetails)) {
+      setShowCardErrors(true);
+      addToast({
+        type: 'error',
+        message: 'Zəhmət olmasa bank kartı məlumatlarını düzgün daxil edin.',
+      });
+      return;
+    }
+
     try {
       setPaying(true);
-      const providerKey = paymentMethod === 'KAPITAL_BANK' ? 'KAPITAL' : paymentMethod;
 
       const paymentRes = await bookingApi.payBalance({
         bookingId,
-        provider: providerKey,
+        provider: 'CARD',
         token,
-        installmentMonths,
         returnUrl: `${window.location.origin}/voucher/${bookingId}`,
-        cancelUrl: `${window.location.origin}/pay/balance/${bookingId}?token=${token}`
+        cancelUrl: `${window.location.origin}/pay/balance/${bookingId}?token=${token}`,
       });
 
       const redirectUrl = paymentRes?.paymentUrl || paymentRes?.redirectUrl || paymentRes?.checkoutUrl;
-      if (redirectUrl) {
+      const isSameOriginOrMock =
+        !redirectUrl ||
+        redirectUrl.startsWith('/') ||
+        redirectUrl.startsWith(window.location.origin) ||
+        redirectUrl.includes('localhost') ||
+        redirectUrl.includes('mock') ||
+        Boolean(paymentRes?.isMock) ||
+        Boolean(paymentRes?.sandbox);
+
+      if (import.meta.env.DEV || isSameOriginOrMock) {
+        await bookingApi.simulateSuccess({
+          bookingId,
+          paymentType: 'BALANCE',
+          amount: balanceData.remainingAmount,
+        });
+      } else if (redirectUrl) {
         window.location.href = redirectUrl;
         return;
       }
 
-      if (import.meta.env.DEV) {
-        try {
-          await bookingApi.simulateSuccess({
-            bookingId,
-            paymentType: 'BALANCE',
-            amount: balanceData.remainingAmount,
-          });
-        } catch {
-          // continue
-        }
-      }
-
       addToast({
         type: 'success',
-        message: 'Qalıq ödəniş uğurla tamamlandı! Yerləriniz tam təsdiqləndi.'
+        message: 'Qalıq ödəniş uğurla tamamlandı! Yerləriniz tam təsdiqləndi.',
       });
 
       navigate(`/voucher/${bookingId}`);
     } catch (err: any) {
       addToast({
         type: 'error',
-        message: parseApiError(err) || 'Ödəniş zamanı xəta baş verdi.'
+        message: parseApiError(err) || 'Ödəniş zamanı xəta baş verdi.',
       });
     } finally {
       setPaying(false);
@@ -130,8 +145,12 @@ export const BalancePaymentPage: React.FC = () => {
   }
 
   const isAlreadyPaid = balanceData.paymentStatus === 'PAID' || balanceData.remainingAmount <= 0;
-  const dueDateStr = balanceData.depositDueDate ? new Date(balanceData.depositDueDate).toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl';
-  const tourStartDateStr = balanceData.tour?.startDate ? new Date(balanceData.tour.startDate).toLocaleDateString('az-AZ') : '';
+  const dueDateStr = balanceData.depositDueDate
+    ? new Date(balanceData.depositDueDate).toLocaleDateString('az-AZ')
+    : 'Turdan 5 gün əvvəl';
+  const tourStartDateStr = balanceData.tour?.startDate
+    ? new Date(balanceData.tour.startDate).toLocaleDateString('az-AZ')
+    : '';
 
   if (isAlreadyPaid) {
     return (
@@ -140,7 +159,8 @@ export const BalancePaymentPage: React.FC = () => {
           <CheckCircle2 size={56} className="paid-icon" />
           <h2>Sifarişiniz Tam Ödənilib!</h2>
           <p>
-            Hörmətli <strong>{balanceData.passengerName}</strong>, <strong>{balanceData.tour?.title}</strong> turu üçün rezervasiyanız tam təsdiqlənmişdir və qalıq borcunuz yoxdur.
+            Hörmətli <strong>{balanceData.passengerName}</strong>,{' '}
+            <strong>{balanceData.tour?.title}</strong> turu üçün rezervasiyanız tam təsdiqlənmişdir və qalıq borcunuz yoxdur.
           </p>
           <div className="already-paid-actions">
             <Link to={`/voucher/${balanceData.bookingId}`}>
@@ -168,16 +188,14 @@ export const BalancePaymentPage: React.FC = () => {
         </div>
 
         <div className="balance-grid-layout">
-          {/* Sol Sütun: Ödəniş Seçimi */}
+          {/* Sol Sütun: Bank Kartı Formu */}
           <div className="balance-left-col">
             <PaymentMethodSelector
-              selectedMethod={paymentMethod}
-              onSelectMethod={setPaymentMethod}
               totalAmount={balanceData.remainingAmount}
               currency={balanceData.currency}
-              selectedInstallment={installmentMonths}
-              onSelectInstallment={setInstallmentMonths}
-              onCardDetected={setDetectedCard}
+              cardDetails={cardDetails}
+              onCardDetailsChange={setCardDetails}
+              showValidationErrors={showCardErrors}
             />
           </div>
 
@@ -200,7 +218,9 @@ export const BalancePaymentPage: React.FC = () => {
                 )}
                 <div className="tour-meta-row">
                   <User size={15} />
-                  <span>Sərnişin: {balanceData.passengerName} ({balanceData.seats} yer)</span>
+                  <span>
+                    Sərnişin: {balanceData.passengerName} ({balanceData.seats} yer)
+                  </span>
                 </div>
               </div>
 
@@ -208,11 +228,15 @@ export const BalancePaymentPage: React.FC = () => {
               <div className="summary-financial-breakdown">
                 <div className="financial-row">
                   <span>Ümumi Tur Qiyməti:</span>
-                  <span>{balanceData.totalAmount.toFixed(2)} {balanceData.currency}</span>
+                  <span>
+                    {balanceData.totalAmount.toFixed(2)} {balanceData.currency}
+                  </span>
                 </div>
                 <div className="financial-row paid">
                   <span>Ödənilmiş 30% Depozit:</span>
-                  <strong>- {balanceData.paidAmount.toFixed(2)} {balanceData.currency}</strong>
+                  <strong>
+                    - {balanceData.paidAmount.toFixed(2)} {balanceData.currency}
+                  </strong>
                 </div>
                 <div className="financial-divider" />
                 <div className="financial-row remaining">
@@ -226,7 +250,9 @@ export const BalancePaymentPage: React.FC = () => {
               {/* Son tarix bildirişi */}
               <div className="balance-deadline-pill">
                 <Clock size={16} />
-                <span>Son Ödəniş Tarixi: <strong>{dueDateStr}</strong></span>
+                <span>
+                  Son Ödəniş Tarixi: <strong>{dueDateStr}</strong>
+                </span>
               </div>
 
               {/* Ödəniş düyməsi */}

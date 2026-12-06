@@ -96,6 +96,7 @@ model Company {
   planId                String?
   plan                  SubscriptionPlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
   autoRenewSubscription Boolean               @default(true)
+  billingCycle          String                @default("MONTHLY") // MONTHLY, YEARLY
   nextBillingDate       DateTime?
   deletedAt             DateTime?
   deletedBy        String?
@@ -144,10 +145,12 @@ model SubscriptionPayment {
   company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   planId      String
   plan        SubscriptionPlan @relation(fields: [planId], references: [id])
-  amount      Decimal          @db.Decimal(19, 4)
-  paymentDate DateTime         @default(now())
-  dueDate     DateTime
-  status      String           @default("Pending") // Paid, Overdue, Pending
+  amount        Decimal          @db.Decimal(19, 4)
+  paymentMethod String           @default("BALANCE") // BALANCE, BANK_TRANSFER, CARD
+  billingCycle  String           @default("MONTHLY") // MONTHLY, YEARLY
+  paymentDate   DateTime         @default(now())
+  dueDate       DateTime
+  status        String           @default("Pending") // Paid, Overdue, Pending
 
   @@index([companyId])
   @@index([planId])
@@ -782,10 +785,12 @@ model Conversation {
   companyId         String
   company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   
-  contextType       String        @default("GENERAL") // GENERAL, TOUR, HOTEL, BOOKING
-  contextTourId     String?
-  contextHotelId    String?
-  contextBookingId  String?
+  contextType                String        @default("GENERAL") // GENERAL, TOUR, HOTEL, BOOKING, CUSTOM_TOUR
+  contextTourId              String?
+  contextHotelId             String?
+  contextBookingId           String?
+  contextCustomTourRequestId String?
+  contextCustomTourBidId     String?
   
   pinnedMeta        String?       @db.Text // JSON string: { title, price, date, image, code }
   
@@ -795,7 +800,12 @@ model Conversation {
   
   unreadCountUser   Int           @default(0)
   unreadCountVendor Int           @default(0)
-  
+
+  deletedByUserAt   DateTime?
+  deletedByVendorAt DateTime?
+  clearedByUserAt   DateTime?
+  clearedByVendorAt DateTime?
+
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   
@@ -803,6 +813,7 @@ model Conversation {
 
   @@index([userId])
   @@index([companyId])
+  @@index([contextCustomTourRequestId])
   @@index([lastMessageAt])
 }
 

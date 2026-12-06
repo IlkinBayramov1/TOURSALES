@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Play, Pause, Trash2, Megaphone, ExternalLink, Image as ImageIcon, BarChart2 } from 'lucide-react';
-import { ConfirmModal } from '@toursales/ui';
+import { ConfirmModal, resolveMediaUrl, extractImageList } from '@toursales/ui';
 import { Ad } from '@toursales/types';
 import './AdsTable.css';
 
@@ -112,19 +112,9 @@ export const AdsTable: React.FC<AdsTableProps> = ({
             const pos = getPositionLabel(ad.position);
 
             // Extract image
-            let img = ad.imageUrl;
-            if (!img && ad.tour?.images) {
-              if (Array.isArray(ad.tour.images)) {
-                img = ad.tour.images[0];
-              } else if (typeof ad.tour.images === 'string') {
-                try {
-                  const parsed = JSON.parse(ad.tour.images);
-                  img = Array.isArray(parsed) ? parsed[0] : parsed;
-                } catch {
-                  img = ad.tour.images;
-                }
-              }
-            }
+            const img = ad.imageUrl
+              ? resolveMediaUrl(ad.imageUrl)
+              : extractImageList(ad.tour?.images)[0] || '';
 
             return (
               <tr key={ad.id}>

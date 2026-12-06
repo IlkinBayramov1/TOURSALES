@@ -24,7 +24,7 @@ import {
   Users,
   CreditCard
 } from 'lucide-react';
-import { Card, Button, Input } from '@toursales/ui';
+import { Card, Button, Input, resolveMediaUrl } from '@toursales/ui';
 import { ItineraryItem } from '@toursales/types';
 import { BusConfigurator, BusType } from '../BusConfigurator/BusConfigurator';
 import { ItineraryBuilder } from '../ItineraryBuilder/ItineraryBuilder';
@@ -414,14 +414,6 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  };
-
-  const getDisplayImageUrl = (url: string) => {
-    if (!url) return '';
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
-      return url;
-    }
-    return url.startsWith('/') ? url : `/${url}`;
   };
 
   const steps = [
@@ -988,7 +980,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
                 <div className="vendor-image-preview-card">
                   <div className="vendor-image-preview-wrapper">
                     <img 
-                      src={getDisplayImageUrl(imageUrl)} 
+                      src={resolveMediaUrl(imageUrl)} 
                       alt="Tur Şəkli" 
                       className="vendor-image-preview-img"
                       onError={(e) => {

@@ -427,7 +427,7 @@ export const LoyaltyPage: React.FC = () => {
                       { key: 'ALL', label: 'Hamısı' },
                       { key: 'SERVICE', label: 'Sığorta və Xidmət' },
                       { key: 'FOOD', label: 'Qida və Kafe' },
-                      { key: 'TRAVEL', label: 'Turlar və Otellər' },
+                      { key: 'TRAVEL', label: 'Turlar' },
                       { key: 'TRANSPORT', label: 'Transfer və Nəqliyyat' }
                     ].map(cat => (
                       <button

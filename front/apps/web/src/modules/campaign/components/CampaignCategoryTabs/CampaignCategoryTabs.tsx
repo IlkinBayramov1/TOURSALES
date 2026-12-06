@@ -14,7 +14,7 @@ const TABS: { id: CampaignCategoryTab; label: string }[] = [
   { id: 'ALL', label: 'Bütün Kampaniyalar' },
   { id: 'DOMESTIC', label: 'Daxili Turlar (Qarabağ və Bölgələr)' },
   { id: 'FOREIGN', label: 'Xarici Turlar (Türkiyə və BƏƏ)' },
-  { id: 'HOTEL', label: 'Otellər və Kurortlar' },
+  // { id: 'HOTEL', label: 'Otellər və Kurortlar' },
 ];
 
 export const CampaignCategoryTabs: React.FC<CampaignCategoryTabsProps> = ({

@@ -1,58 +1,85 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CurrentSubscriptionInfo, vendorFinanceApi } from '../../vendorFinanceApi';
-import { 
-  ShieldCheck, 
-  Calendar, 
-  Sparkles, 
-  RefreshCw, 
-  AlertCircle, 
-  Wallet, 
-  Clock, 
-  Users, 
-  Key, 
+import {
+  Calendar,
+  Sparkles,
+  AlertCircle,
+  Wallet,
+  Clock,
+  Users,
+  Key,
   Compass,
-  CheckCircle2
+  Lock,
+  Infinity as InfinityIcon,
 } from 'lucide-react';
 import './SubscriptionUsageCard.css';
 
 interface SubscriptionUsageCardProps {
   subscription: CurrentSubscriptionInfo;
+  canManageSubscription?: boolean;
   onRefresh?: () => void;
 }
 
 export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
   subscription,
+  canManageSubscription = true,
   onRefresh,
 }) => {
   const [autoRenew, setAutoRenew] = useState<boolean>(subscription.autoRenewSubscription ?? true);
   const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
-  // Quotas
-  const maxTours = subscription.maxTours;
-  const activeTours = subscription.activeToursCount;
+  useEffect(() => {
+    setAutoRenew(subscription.autoRenewSubscription ?? true);
+  }, [subscription.autoRenewSubscription]);
+
+  // Quotas (Starter fallbacks: 5 tours, 1 member, 0 API keys)
+  const maxTours = subscription.maxTours ?? 5;
+  const activeTours = subscription.activeToursCount ?? 0;
   const isUnlimitedTours = maxTours === -1;
-  const toursPercentage = isUnlimitedTours ? 15 : Math.min(100, Math.round((activeTours / maxTours) * 100));
+  const toursPercentage = isUnlimitedTours
+    ? 15
+    : maxTours > 0
+      ? Math.min(100, Math.round((activeTours / maxTours) * 100))
+      : 0;
 
-  const maxMembers = subscription.maxMembers ?? 5;
+  const maxMembers = subscription.maxMembers ?? 1;
   const activeMembers = subscription.activeMembersCount ?? 1;
   const isUnlimitedMembers = maxMembers === -1;
-  const membersPercentage = isUnlimitedMembers ? 20 : Math.min(100, Math.round((activeMembers / maxMembers) * 100));
+  const membersPercentage = isUnlimitedMembers
+    ? 20
+    : maxMembers > 0
+      ? Math.min(100, Math.round((activeMembers / maxMembers) * 100))
+      : 0;
 
-  const maxApiKeys = subscription.maxApiKeys ?? 2;
+  const maxApiKeys = subscription.maxApiKeys ?? 0;
   const activeApiKeys = subscription.activeApiKeysCount ?? 0;
   const isUnlimitedApiKeys = maxApiKeys === -1;
-  const apiKeysPercentage = isUnlimitedApiKeys ? 10 : (maxApiKeys > 0 ? Math.min(100, Math.round((activeApiKeys / maxApiKeys) * 100)) : 0);
+  const apiKeysPercentage = isUnlimitedApiKeys
+    ? 10
+    : maxApiKeys > 0
+      ? Math.min(100, Math.round((activeApiKeys / maxApiKeys) * 100))
+      : 0;
 
   const handleToggleAutoRenew = async () => {
+    if (!canManageSubscription || subscription.monthlyPrice === 0 || toggling) return;
+    const prevVal = autoRenew;
+    const nextVal = !prevVal;
     try {
       setToggling(true);
-      const nextVal = !autoRenew;
+      setToggleError(null);
       setAutoRenew(nextVal);
       await vendorFinanceApi.toggleAutoRenewal(nextVal);
       if (onRefresh) onRefresh();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Auto renewal toggle error:', err);
-      setAutoRenew(!autoRenew); // rollback
+      setAutoRenew(prevVal); // rollback
+      setToggleError(
+        err?.response?.data?.message ||
+        err?.response?.data?.msg ||
+        'Avtomatik yenilənmə parametri dəyişdirilərkən xəta baş verdi.'
+      );
+      setTimeout(() => setToggleError(null), 5000);
     } finally {
       setToggling(false);
     }
@@ -73,12 +100,13 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
     return `${day} ${month} ${year}`;
   };
 
+  const isFreeOrUnbilled = subscription.monthlyPrice === 0 || !subscription.nextBillingDate;
   const formattedDate = formatAzeriDate(subscription.nextBillingDate);
   const daysLeft = subscription.daysLeft ?? (subscription.nextBillingDate 
     ? Math.max(0, Math.ceil((new Date(subscription.nextBillingDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))) 
     : 0);
 
-  const isRenewalNear = daysLeft <= 3;
+  const isRenewalNear = !isFreeOrUnbilled && daysLeft <= 3;
 
   return (
     <div className="sub-usage-card">
@@ -89,36 +117,66 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
               <Sparkles size={13} />
               Aktiv Abunəlik
             </span>
-            <span className={`sub-days-pill ${isRenewalNear ? 'warning' : 'ok'}`}>
-              <Clock size={12} />
-              <span>{daysLeft} gün qalıb</span>
-            </span>
+            {isFreeOrUnbilled ? (
+              <span className="sub-days-pill neutral">
+                <InfinityIcon size={12} />
+                <span>Müddətsiz / Pulsuz Plan</span>
+              </span>
+            ) : (
+              <span className={`sub-days-pill ${isRenewalNear ? 'warning' : 'ok'}`}>
+                <Clock size={12} />
+                <span>{daysLeft} gün qalıb</span>
+              </span>
+            )}
           </div>
           <h2 className="sub-usage-plan-name">{subscription.planName}</h2>
         </div>
 
         <div className="sub-usage-meta-actions">
-          {/* Next Billing Date */}
-          <div className="sub-meta-pill">
-            <Calendar size={15} />
-            <span>Növbəti hesablaşma: <strong>{formattedDate}</strong></span>
-          </div>
+          {/* Next Billing Date (hidden for free/unbilled plans) */}
+          {!isFreeOrUnbilled && (
+            <div className="sub-meta-pill">
+              <Calendar size={15} />
+              <span>Növbəti hesablaşma: <strong>{formattedDate}</strong></span>
+            </div>
+          )}
 
-          {/* Auto Renew Switch */}
-          <label className="sub-auto-renew-toggle" title="Balansdan avtomatik yenilənmə">
-            <input
-              type="checkbox"
-              checked={autoRenew}
-              onChange={handleToggleAutoRenew}
-              disabled={toggling}
-            />
-            <span className="sub-toggle-slider" />
-            <span className="sub-toggle-label">
-              {autoRenew ? 'Avtomatik Yenilənmə Aktivdir' : 'Avtomatik Yenilənmə Qapalıdır'}
-            </span>
-          </label>
+          {/* Auto Renew Switch (hidden for free plans, disabled for non-OWNER) */}
+          {subscription.monthlyPrice > 0 && (
+            <div className="sub-auto-renew-wrap">
+              <label
+                className={`sub-auto-renew-toggle ${!canManageSubscription ? 'disabled' : ''}`}
+                title={
+                  canManageSubscription
+                    ? 'Balansdan avtomatik yenilənmə'
+                    : 'Yalnız şirkət rəhbəri (OWNER) dəyişə bilər'
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={autoRenew}
+                  onChange={handleToggleAutoRenew}
+                  disabled={toggling || !canManageSubscription}
+                />
+                <span className="sub-toggle-slider" />
+                <span className="sub-toggle-label">
+                  {autoRenew ? 'Avtomatik Yenilənmə Aktivdir' : 'Avtomatik Yenilənmə Qapalıdır'}
+                </span>
+              </label>
+              {!canManageSubscription && (
+                <span className="sub-owner-only-note">Yalnız rəhbər idarə edə bilər</span>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      {toggleError && (
+        <div className="sub-toggle-error-banner">
+          <AlertCircle size={15} />
+          <span>{toggleError}</span>
+        </div>
+      )}
 
       <div className="sub-usage-body">
         {/* Multi-Quota Progress Bars Grid */}
@@ -168,25 +226,41 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
           </div>
 
           {/* Quota 3: API Keys */}
-          <div className="sub-quota-box">
+          <div className={`sub-quota-box ${maxApiKeys === 0 ? 'locked' : ''}`}>
             <div className="sub-quota-title-row">
               <span className="sub-quota-title">
                 <Key size={14} className="text-warning-600" />
                 <span>API Açar Kvotası</span>
               </span>
-              <span className="sub-quota-numbers">
-                <strong>{activeApiKeys}</strong> / {isUnlimitedApiKeys ? 'Limitsiz' : maxApiKeys}
-              </span>
+              {maxApiKeys === 0 ? (
+                <span className="sub-quota-locked-badge">
+                  <Lock size={12} />
+                  <span>Kilidli</span>
+                </span>
+              ) : (
+                <span className="sub-quota-numbers">
+                  <strong>{activeApiKeys}</strong> / {isUnlimitedApiKeys ? 'Limitsiz' : maxApiKeys}
+                </span>
+              )}
             </div>
-            <div className="sub-progress-track">
-              <div
-                className="sub-progress-bar warning"
-                style={{ width: `${apiKeysPercentage}%` }}
-              />
-            </div>
-            <div className="sub-quota-footer">
-              <small>{maxApiKeys === 0 ? 'Dəstəklənmir' : isUnlimitedApiKeys ? 'Limitsiz açar' : `${apiKeysPercentage}% istifadə`}</small>
-            </div>
+            {maxApiKeys === 0 ? (
+              <div className="sub-quota-locked-state">
+                <Lock size={15} />
+                <span>Pro / Korporativ planda aktivdir</span>
+              </div>
+            ) : (
+              <>
+                <div className="sub-progress-track">
+                  <div
+                    className="sub-progress-bar warning"
+                    style={{ width: `${apiKeysPercentage}%` }}
+                  />
+                </div>
+                <div className="sub-quota-footer">
+                  <small>{isUnlimitedApiKeys ? 'Limitsiz açar' : `${apiKeysPercentage}% istifadə`}</small>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

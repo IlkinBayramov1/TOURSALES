@@ -20,7 +20,7 @@ import {
   Flame,
   Layers
 } from 'lucide-react';
-import { Badge, Button, Spinner } from '@toursales/ui';
+import { Badge, Button, Spinner, extractImageList } from '@toursales/ui';
 import { Tour } from '@toursales/types';
 import { DataTable, Column } from '@/shared/components';
 import { tourManageApi } from '../../api/tourManageApi';
@@ -44,16 +44,6 @@ const formatAzDate = (dateStr?: string | Date | null) => {
   } catch {
     return String(dateStr);
   }
-};
-
-// Şəkil URL-lərini təhlükəsiz və tam formatda həll edən köməkçi
-const getImageUrl = (url?: string) => {
-  if (!url) return 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=200';
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  const baseUrl = import.meta.env.VITE_API_URL
-    ? import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '')
-    : '';
-  return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
 export const TourListPage: React.FC = () => {
@@ -357,7 +347,9 @@ export const TourListPage: React.FC = () => {
       header: 'Turun Adı & İstiqamət',
       render: (t: Tour) => {
         const isForeign = (t.type || t.category) === 'FOREIGN';
-        const imgUrl = getImageUrl(t.images?.[0]);
+        const imgUrl = extractImageList(t.images, [
+          'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=200'
+        ])[0];
 
         return (
           <div className="vendor-tour-title-cell">
@@ -810,7 +802,9 @@ export const TourListPage: React.FC = () => {
             <div className="preview-modal-body">
               <div className="preview-hero-img-wrap">
                 <img
-                  src={getImageUrl(previewTour.images?.[0])}
+                  src={extractImageList(previewTour.images, [
+                    'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=600'
+                  ])[0]}
                   alt={previewTour.title}
                   className="preview-hero-img"
                   onError={(e) => {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Badge } from '@toursales/ui';
 import { 
   FileText, 
@@ -14,7 +14,8 @@ import {
   Percent,
   Layers,
   ArrowDownRight,
-  ArrowUpRight
+  ArrowUpRight,
+  Lock
 } from 'lucide-react';
 import { ExtendedLedgerEntry, vendorFinanceApi } from '../../vendorFinanceApi';
 import { useVendorToast } from '@/shared/context/VendorToastContext';
@@ -24,16 +25,36 @@ interface TransactionDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   transaction: ExtendedLedgerEntry | null;
+  canExportEQaime?: boolean;
 }
 
 export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   isOpen,
   onClose,
   transaction,
+  canExportEQaime: canExportEQaimeProp,
 }) => {
   const toast = useVendorToast();
   const [downloadingXml, setDownloadingXml] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [canExportEQaime, setCanExportEQaime] = useState<boolean>(canExportEQaimeProp ?? true);
+
+  useEffect(() => {
+    if (canExportEQaimeProp !== undefined) {
+      setCanExportEQaime(canExportEQaimeProp);
+      return;
+    }
+    if (isOpen) {
+      vendorFinanceApi
+        .getCurrentSubscription()
+        .then((sub) => {
+          if (sub?.entitlements) {
+            setCanExportEQaime(sub.entitlements.canExportEQaime);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, canExportEQaimeProp]);
 
   if (!isOpen || !transaction) return null;
 
@@ -42,8 +63,9 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
     try {
       setDownloadingXml(true);
       await vendorFinanceApi.downloadEQaimeXML(transaction.bookingId);
-    } catch {
-      toast.error('e-Qaimə XML faylı hazırlanarkən xəta baş verdi.');
+    } catch (err: any) {
+      const backendMsg = err?.response?.data?.msg || err?.response?.data?.message || err?.message;
+      toast.error(backendMsg || 'e-Qaimə XML faylı hazırlanarkən xəta baş verdi.');
     } finally {
       setDownloadingXml(false);
     }
@@ -204,10 +226,29 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   size="sm" 
                   onClick={handleDownloadXml} 
                   isLoading={downloadingXml}
-                  title="Azərbaycan Dövlət Vergi Xidməti (taxes.gov.az) üçün e-Qaimə XML faylı"
+                  title={
+                    canExportEQaime
+                      ? 'Azərbaycan Dövlət Vergi Xidməti (taxes.gov.az) üçün e-Qaimə XML faylı'
+                      : 'Bu funksiya Pro+ abunəlik planları üçün aktivdir'
+                  }
                 >
-                  <FileText size={15} />
+                  {canExportEQaime ? <FileText size={15} /> : <Lock size={14} />}
                   <span>e-Qaimə (XML)</span>
+                  {!canExportEQaime && (
+                    <span
+                      style={{
+                        marginLeft: 4,
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        padding: '1px 5px',
+                        borderRadius: 9999,
+                        background: '#fef3c7',
+                        color: '#b45309',
+                      }}
+                    >
+                      Pro+
+                    </span>
+                  )}
                 </Button>
                 <Button 
                   variant="primary" 

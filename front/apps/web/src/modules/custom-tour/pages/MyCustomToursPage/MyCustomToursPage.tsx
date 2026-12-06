@@ -9,9 +9,12 @@ import {
   Plus,
   Loader2,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { AccountLayout } from '@/modules/account/components/AccountLayout/AccountLayout';
 import { customTourApi } from '../../api/customTourApi';
+import { useToast } from '@/shared/context/ToastContext';
+import { parseApiError } from '@/shared/api/errorHandler';
 import { CustomTourRequest } from '@toursales/types';
 import './MyCustomToursPage.css';
 
@@ -25,14 +28,22 @@ const getStatusLabel = (status: string): string => {
       return 'Təklif Qəbul Edildi';
     case 'PAID_CONFIRMED':
       return 'Təsdiqləndi (Ödənildi)';
+    case 'COMPLETED':
+      return 'Tamamlandı';
+    case 'CANCELLED':
+      return 'Ləğv Edildi';
+    case 'EXPIRED':
+      return 'Müddəti Bitib';
     default:
       return status;
   }
 };
 
 export const MyCustomToursPage: React.FC = () => {
+  const { addToast } = useToast();
   const [requests, setRequests] = useState<CustomTourRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchRequests = async () => {
@@ -47,6 +58,25 @@ export const MyCustomToursPage: React.FC = () => {
     };
     fetchRequests();
   }, []);
+
+  const handleCancelRequest = async (id: string) => {
+    if (cancellingId === id) return;
+    setCancellingId(id);
+    try {
+      const updated = await customTourApi.cancelRequest(id);
+      setRequests((prev) =>
+        prev.map((req) => (req.id === id ? { ...req, status: updated?.status || 'CANCELLED' } : req))
+      );
+      addToast({ type: 'success', message: 'Fərdi tur sorğunuz ləğv edildi.' });
+    } catch (err: unknown) {
+      addToast({
+        type: 'error',
+        message: parseApiError(err, 'Sorğu ləğv edilərkən xəta baş verdi.'),
+      });
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   return (
     <AccountLayout>
@@ -86,7 +116,8 @@ export const MyCustomToursPage: React.FC = () => {
       ) : (
         <div className="web-my-custom-tours-list">
           {requests.map((req) => {
-            const isConfirmed = req.status === 'PAID_CONFIRMED';
+            const isConfirmed = req.status === 'PAID_CONFIRMED' || req.status === 'COMPLETED';
+            const canCancel = req.status === 'OPEN_FOR_BIDS' || req.status === 'BIDS_REVIEW';
             return (
               <div key={req.id} className="web-my-custom-tour-card">
                 <div>
@@ -121,6 +152,21 @@ export const MyCustomToursPage: React.FC = () => {
                 </div>
 
                 <div className="web-my-custom-tour-action">
+                  {canCancel && (
+                    <button
+                      type="button"
+                      className="web-my-custom-tour-cancel-btn"
+                      onClick={() => handleCancelRequest(req.id)}
+                      disabled={cancellingId === req.id}
+                    >
+                      {cancellingId === req.id ? (
+                        <Loader2 size={15} strokeWidth={1.75} className="animate-spin" />
+                      ) : (
+                        <X size={15} strokeWidth={1.75} />
+                      )}
+                      <span>Sorğunu Ləğv Et</span>
+                    </button>
+                  )}
                   <Link to={`/custom-tour/${req.id}`} className="web-my-custom-tour-view-btn">
                     <span>Təkliflərə Bax</span>
                     <ArrowRight size={16} strokeWidth={1.75} />

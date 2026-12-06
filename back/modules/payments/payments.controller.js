@@ -113,8 +113,7 @@ class PaymentsController {
   initiatePayment = asyncHandler(async (req, res) => {
     const {
       bookingId,
-      amount,
-      currency = 'AZN',
+      currency,
       provider = 'BIRBANK',
       returnUrl,
       cancelUrl,
@@ -122,14 +121,28 @@ class PaymentsController {
       paymentType = 'FULL' // 'FULL', 'DEPOSIT', 'BALANCE'
     } = req.body;
 
-    if (!bookingId || !amount) {
-      throw ApiError.badRequest('Rezervasiya ID (bookingId) və Məbləğ (amount) daxil edilməlidir.');
+    if (!bookingId) {
+      throw ApiError.badRequest('Rezervasiya ID (bookingId) daxil edilməlidir.');
+    }
+
+    const booking = await prisma.booking.findFirst({
+      where: { id: bookingId, deletedAt: null },
+      include: { tour: true }
+    });
+
+    if (!booking) {
+      throw ApiError.notFound('Rezervasiya tapılmadı.');
+    }
+
+    const expectedAmount = paymentOrchestrator.computeExpectedAmount(booking, paymentType);
+    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0) {
+      throw ApiError.badRequest('Bu rezervasiya üçün ödəniləcək etibarlı məbləğ tapılmadı.');
     }
 
     const result = await paymentOrchestrator.initiatePayment({
       bookingId,
-      amount: parseFloat(amount),
-      currency,
+      amount: expectedAmount,
+      currency: currency || booking.tour?.currency || 'AZN',
       provider,
       returnUrl,
       cancelUrl,
@@ -280,7 +293,7 @@ class PaymentsController {
       throw ApiError.forbidden('Ödəniş simulyasiyası production mühitində qadağandır.');
     }
 
-    const { bookingId, paymentType = 'FULL', amount } = req.body || {};
+    const { bookingId, paymentType = 'FULL', amount, provider } = req.body || {};
     if (!bookingId) {
       throw ApiError.badRequest('bookingId daxil edilməlidir.');
     }
@@ -288,7 +301,8 @@ class PaymentsController {
     const result = await paymentOrchestrator.simulatePaymentSuccess({
       bookingId,
       paymentType,
-      amount: amount !== undefined ? parseFloat(amount) : undefined
+      amount: amount !== undefined ? parseFloat(amount) : undefined,
+      provider: provider || 'BIRBANK'
     });
 
     return res.status(200).json({

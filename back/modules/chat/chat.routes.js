@@ -20,6 +20,7 @@ router.get('/conversations/my', chatController.getMyConversations);
 router.get('/conversations/:conversationId/messages', chatController.getMessages);
 router.post('/conversations/:conversationId/messages', chatController.sendMessage);
 router.post('/conversations/:conversationId/read', chatController.markAsRead);
+router.delete('/conversations/:conversationId', chatController.deleteConversation);
 router.get(
   '/conversations/:conversationId/customer',
   roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN),

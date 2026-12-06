@@ -15,6 +15,7 @@ import {
   Globe,
   Share2
 } from 'lucide-react';
+import { resolveMediaUrl } from '@toursales/ui';
 import { Company, CompanySocialLinks } from '@toursales/types';
 import './CompanyPublicPreviewModal.css';
 
@@ -44,12 +45,14 @@ export const CompanyPublicPreviewModal: React.FC<CompanyPublicPreviewModalProps>
     social = company.socialLinks;
   }
 
-  const defaultCover =
-    company.coverUrl ||
-    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80';
-  const defaultLogo =
-    company.logoUrl ||
-    'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=300&auto=format&fit=crop&q=80';
+  const defaultCover = resolveMediaUrl(
+    company.coverUrl,
+    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop&q=80'
+  );
+  const defaultLogo = resolveMediaUrl(
+    company.logoUrl,
+    'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=300&auto=format&fit=crop&q=80'
+  );
 
   const handleCopyLink = () => {
     const webBaseUrl = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';

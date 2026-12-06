@@ -39,14 +39,14 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
   const getTargetUrl = (): string => {
     if (offer.targetCategory === 'DOMESTIC') return '/domestic';
     if (offer.targetCategory === 'FOREIGN') return '/foreign';
-    if (offer.targetCategory === 'HOTEL') return '/hotels';
+    // if (offer.targetCategory === 'HOTEL') return '/hotels';
     return '/tours';
   };
 
   const getTargetLabel = (): string => {
     if (offer.targetCategory === 'DOMESTIC') return 'Daxili turlara bax';
     if (offer.targetCategory === 'FOREIGN') return 'Xarici turlara bax';
-    if (offer.targetCategory === 'HOTEL') return 'Otellərə bax';
+    // if (offer.targetCategory === 'HOTEL') return 'Otellərə bax';
     return 'Bütün turlara bax';
   };
 

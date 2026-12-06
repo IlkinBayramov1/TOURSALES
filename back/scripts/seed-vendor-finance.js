@@ -5,7 +5,7 @@ async function seedFinance() {
 
   const companyId = 'C-586288';
 
-  // 1. Seed Subscription Plans
+  // 1. Seed Subscription Plans (4-tier structure)
   const plans = [
     {
       id: 'SP-STARTER',
@@ -15,6 +15,7 @@ async function seedFinance() {
       foreignCommission: 10.0,
       features: JSON.stringify([
         '5 aktiv tur elanı',
+        '1 komanda üzvü',
         '8% daxili, 10% xarici komissiya',
         'Standart bilet satışı & QR vauçer',
         'E-poçt dəstəyi'
@@ -27,12 +28,28 @@ async function seedFinance() {
       domesticCommission: 5.0,
       foreignCommission: 7.0,
       features: JSON.stringify([
-        '50 aktiv tur elanı',
-        '5% güzəştli platform komissiyası',
-        'Avtobus oturacaq interaktiv seçimi',
-        'FİN kod ilə sərnişin siyahısı (roster)',
-        'QR Bilet Yoxlama skaneri',
-        'API Açar inteqrasiyası',
+        '30 aktiv tur elanı',
+        '5 komanda üzvü & RBAC',
+        '5% daxili, 7% xarici komissiya',
+        'Tender Masası & Dinamik Yield Qiymətqoyma',
+        'Manifest & Sərnişin siyahısı Excel ixracı',
+        'Reklam bannerlərində 10% endirim',
+        '2 API Açar inteqrasiyası'
+      ])
+    },
+    {
+      id: 'SP-BUSINESS',
+      name: 'Biznes (Business)',
+      monthlyPrice: 99.0,
+      domesticCommission: 4.0,
+      foreignCommission: 6.0,
+      features: JSON.stringify([
+        '100 aktiv tur elanı',
+        '15 komanda üzvü & RBAC',
+        '4% daxili, 6% xarici komissiya',
+        'Avtomatlaşdırılmış e-Qaimə XML ixracı',
+        'Reklam bannerlərində 15% endirim',
+        '5 API Açar inteqrasiyası',
         '24/7 Prioritetli dəstək'
       ])
     },
@@ -40,15 +57,15 @@ async function seedFinance() {
       id: 'SP-ENTERPRISE',
       name: 'Korporativ (Enterprise)',
       monthlyPrice: 149.0,
-      domesticCommission: 3.0,
-      foreignCommission: 5.0,
+      domesticCommission: 2.5,
+      foreignCommission: 4.0,
       features: JSON.stringify([
         'Limitsiz aktiv tur elanları',
-        '3% minimum platform komissiyası',
-        'Fərdi menecer dəstəyi',
+        'Limitsiz komanda üzvü & RBAC',
+        '2.5% daxili, 4% xarici komissiya',
+        'Avtomatlaşdırılmış e-Qaimə XML ixracı',
         'Reklam bannerlərində 20% endirim',
-        'Avtomatlaşdırılmış e-Qaimə integrasiyası',
-        'Genişləndirilmiş komanda RBAC rolları'
+        'Limitsiz API Açar & Fərdi menecer dəstəyi'
       ])
     }
   ];

@@ -14,6 +14,10 @@ router.get('/dashboard', superAdminController.getDashboardStats);
 router.get('/dashboard/stats', superAdminController.getDashboardStats);
 router.get('/stats', superAdminController.getDashboardStats);
 router.get('/audit-logs', superAdminController.getAuditLogs);
+router.get('/custom-tours', superAdminController.getCustomTours);
+router.get('/custom-tours/:id', superAdminController.getCustomTourById);
+router.patch('/custom-tours/:id/status', superAdminController.updateCustomTourStatus);
+router.get('/conversations', superAdminController.getConversations);
 router.get('/', superAdminController.getDashboardStats);
 
 export default router;

@@ -30,7 +30,12 @@ import { DisputesArbitrationPage } from '../modules/disputes/pages/DisputesArbit
 
 // Users & Moderation (Faza 6)
 import { UsersManagePage } from '../modules/users/pages/UsersManagePage/UsersManagePage';
+import { UserDetailPage } from '../modules/users/pages/UserDetailPage/UserDetailPage';
 import { ModerationPage } from '../modules/moderation/pages/ModerationPage/ModerationPage';
+
+// Custom Tours & Conversations Oversight
+import { CustomToursOversightPage } from '../modules/custom-tours/pages/CustomToursOversightPage/CustomToursOversightPage';
+import { ChatMonitorPage } from '../modules/conversations/pages/ChatMonitorPage/ChatMonitorPage';
 
 export const router = createBrowserRouter([
   {
@@ -60,8 +65,20 @@ export const router = createBrowserRouter([
             element: <UsersManagePage />,
           },
           {
+            path: '/users/:id',
+            element: <UserDetailPage />,
+          },
+          {
             path: '/moderation',
             element: <ModerationPage />,
+          },
+          {
+            path: '/custom-tours',
+            element: <CustomToursOversightPage />,
+          },
+          {
+            path: '/conversations',
+            element: <ChatMonitorPage />,
           },
           {
             path: '/subscriptions',

@@ -2,11 +2,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { PaymentMethod, Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
 import { CheckoutTimer } from './components/CheckoutTimer/CheckoutTimer';
-import { PaymentMethodSelector } from './components/PaymentMethodSelector/PaymentMethodSelector';
+import {
+  PaymentMethodSelector,
+  CardDetails,
+  isCardDetailsValid,
+} from './components/PaymentMethodSelector/PaymentMethodSelector';
 import { OrderSummaryPanel } from './components/OrderSummaryPanel/OrderSummaryPanel';
 import { bookingApi } from '@/modules/booking/api/bookingApi';
-import { Button, Spinner, Modal } from '@toursales/ui';
-import { ArrowLeft, Copy, Check, Terminal, ExternalLink, PlaneTakeoff } from 'lucide-react';
+import { Button, Spinner } from '@toursales/ui';
+import { ArrowLeft, PlaneTakeoff } from 'lucide-react';
 import { useToast } from '@/shared/context/ToastContext';
 import { useAuth } from '@/shared/context/AuthContext';
 import { useCurrency } from '@/shared/context/CurrencyContext';
@@ -14,14 +18,8 @@ import { formatDate } from '@/shared/utils/formatters';
 import { parseApiError } from '@/shared/api/errorHandler';
 import './CheckoutPage.css';
 
-interface TerminalModalState {
-  isOpen: boolean;
-  provider: string;
-  bookingId: string;
-  terminalCode: string;
-  amount: number;
-  currency: string;
-}
+const CHECKOUT_DATA_KEY = 'toursales_checkout_data';
+const CHECKOUT_BOOKING_ID_KEY = 'toursales_checkout_booking_id';
 
 export const CheckoutPage: React.FC = () => {
   const { user } = useAuth();
@@ -31,13 +29,17 @@ export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
   const { addToast } = useToast();
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BIRBANK');
   const [paymentScheme, setPaymentScheme] = useState<'FULL' | 'DEPOSIT'>('FULL');
-  const [installmentMonths, setInstallmentMonths] = useState<number>(1);
-  const [detectedCard, setDetectedCard] = useState<any>(null);
+  const [cardDetails, setCardDetails] = useState<CardDetails>({
+    cardNumber: '',
+    expiry: '',
+    cvv: '',
+  });
+  const [showCardErrors, setShowCardErrors] = useState<boolean>(false);
+  const [createdBookingId, setCreatedBookingId] = useState<string | null>(() =>
+    sessionStorage.getItem(CHECKOUT_BOOKING_ID_KEY)
+  );
   const [loading, setLoading] = useState<boolean>(false);
-  const [codeCopied, setCodeCopied] = useState<boolean>(false);
-  const [terminalModal, setTerminalModal] = useState<TerminalModalState | null>(null);
 
   const [bookingData, setBookingData] = useState<{
     tour: Tour;
@@ -48,7 +50,7 @@ export const CheckoutPage: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    const raw = sessionStorage.getItem('toursales_checkout_data');
+    const raw = sessionStorage.getItem(CHECKOUT_DATA_KEY);
     if (!raw) {
       if (activeTourId) {
         navigate(`/tours/${activeTourId}`);
@@ -60,9 +62,6 @@ export const CheckoutPage: React.FC = () => {
     try {
       const parsed = JSON.parse(raw);
       setBookingData(parsed);
-      if (parsed?.tour?.type === 'FOREIGN') {
-        setPaymentMethod('STRIPE');
-      }
     } catch {
       if (activeTourId) {
         navigate(`/tours/${activeTourId}`);
@@ -77,17 +76,12 @@ export const CheckoutPage: React.FC = () => {
       type: 'warning',
       message: 'Ödəniş üçün ayrılan vaxt bitdi. Zəhmət olmasa tura qayıdaraq yerləri yenidən seçin.',
     });
-    sessionStorage.removeItem('toursales_checkout_data');
+    sessionStorage.removeItem(CHECKOUT_DATA_KEY);
+    sessionStorage.removeItem(CHECKOUT_BOOKING_ID_KEY);
+    setCreatedBookingId(null);
     const returnPath = activeTourId ? `/booking/${activeTourId}` : '/catalog';
     navigate(returnPath);
   }, [activeTourId, addToast, navigate]);
-
-  const handleCopyTerminalCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCodeCopied(true);
-    addToast({ type: 'success', message: 'Terminal ödəniş kodu kopyalandı!' });
-    setTimeout(() => setCodeCopied(false), 3000);
-  };
 
   const tourPrice = Number((bookingData?.tour as any)?.price ?? (bookingData?.tour as any)?.basePrice ?? 0);
   const isForeignTour = bookingData?.tour?.type === 'FOREIGN';
@@ -106,113 +100,118 @@ export const CheckoutPage: React.FC = () => {
   const depositAmount = Math.round(((totalAmount * depositPercent) / 100) * 100) / 100;
   const remainingAmount = Math.max(0, totalAmount - depositAmount);
 
-  const tourStartDate = bookingData?.tour?.startDate ? new Date(bookingData.tour.startDate) : new Date(Date.now() + 10 * 86400000);
+  const tourStartDate = bookingData?.tour?.startDate
+    ? new Date(bookingData.tour.startDate)
+    : new Date(Date.now() + 10 * 86400000);
   const dueDays = bookingData?.tour?.depositDueDaysBefore || 5;
-  const depositDueDate = new Date(tourStartDate.getTime() - (dueDays * 86400000));
+  const depositDueDate = new Date(tourStartDate.getTime() - dueDays * 86400000);
 
   const chargeAmount = paymentScheme === 'DEPOSIT' ? depositAmount : totalAmount;
 
   const handlePayment = async () => {
     if (!bookingData) return;
+
+    if (!isCardDetailsValid(cardDetails)) {
+      setShowCardErrors(true);
+      addToast({
+        type: 'error',
+        message: 'Zəhmət olmasa bank kartı məlumatlarını düzgün daxil edin.',
+      });
+      return;
+    }
+
     setLoading(true);
 
-    const isTerminal = paymentMethod === 'EMANAT' || paymentMethod === 'MILLION';
-
     try {
-      const primary = bookingData.passengers[0];
-      const fullName = primary?.fullName || user?.name || 'Müştəri Sərnişin';
-      const parts = fullName.trim().split(/\s+/);
-      const passengerName = parts[0] || 'Müştəri';
-      const passengerSurname = parts.slice(1).join(' ') || 'Sərnişin';
-      const contactEmail = user?.email || (primary as any)?.email || '';
-      const contactNumber = primary?.phone || (user as any)?.phoneNumber || user?.phone || '';
-      const passengerPassport = isForeignTour
-        ? (primary?.passportNumber || primary?.finCode || primary?.idNumber || undefined)
-        : (primary?.finCode || primary?.idNumber || primary?.passportNumber || undefined);
+      let activeBookingId = createdBookingId || sessionStorage.getItem(CHECKOUT_BOOKING_ID_KEY);
 
-      // 1. Create booking in backend with paymentType (FULL / DEPOSIT)
-      const booking = await bookingApi.createBooking({
-        tourId: bookingData.tour.id,
-        seatNumbers: bookingData.selectedSeats,
-        passengers: bookingData.passengers,
-        promoCode: bookingData.promoCode,
-        paymentMethod,
-        paymentType: paymentScheme,
-        installmentMonths: installmentMonths || 1,
-        installmentCardType: detectedCard?.cardName || paymentMethod,
-        ...({
-          passengerName,
-          passengerSurname,
-          passengerPassport,
-          contactNumber,
-          contactEmail,
-          userId: user?.id,
-          seats: seatsCount,
-          paidAmount: isTerminal ? 0 : chargeAmount,
-          paymentStatus: isTerminal ? 'PENDING' : (paymentScheme === 'DEPOSIT' ? 'PARTIALLY_PAID' : 'PAID'),
-        } as any),
-      });
+      if (!activeBookingId) {
+        const primary = bookingData.passengers[0];
+        const fullName = primary?.fullName || user?.name || 'Müştəri Sərnişin';
+        const parts = fullName.trim().split(/\s+/);
+        const passengerName = parts[0] || 'Müştəri';
+        const passengerSurname = parts.slice(1).join(' ') || 'Sərnişin';
+        const contactEmail = user?.email || (primary as any)?.email || '';
+        const contactNumber = primary?.phone || (user as any)?.phoneNumber || user?.phone || '';
+        const passengerPassport = isForeignTour
+          ? (primary?.passportNumber || primary?.finCode || primary?.idNumber || undefined)
+          : (primary?.finCode || primary?.idNumber || primary?.passportNumber || undefined);
 
-      // 2. Initialize payment with selected gateway
-      const providerKey =
-        paymentMethod === 'KAPITAL_BANK' ? 'KAPITAL' : paymentMethod;
+        // 1. Create booking in backend (reuse existing bookingId on retry to prevent duplicate seat lock errors)
+        const booking = await bookingApi.createBooking({
+          tourId: bookingData.tour.id,
+          seatNumbers: bookingData.selectedSeats,
+          passengers: bookingData.passengers,
+          promoCode: bookingData.promoCode,
+          paymentMethod: 'CARD' as PaymentMethod,
+          paymentType: paymentScheme,
+          ...({
+            passengerName,
+            passengerSurname,
+            passengerPassport,
+            contactNumber,
+            contactEmail,
+            userId: user?.id,
+            seats: seatsCount,
+          } as any),
+        });
 
+        activeBookingId = booking.id;
+        setCreatedBookingId(activeBookingId);
+        sessionStorage.setItem(CHECKOUT_BOOKING_ID_KEY, activeBookingId);
+      }
+
+      // 2. Initialize card payment
       const paymentRes = await bookingApi.initPayment({
-        bookingId: booking.id,
+        bookingId: activeBookingId,
         amount: chargeAmount,
         currency: bookingData.tour.currency || 'AZN',
-        provider: providerKey,
+        provider: 'CARD',
+        paymentMethod: 'CARD',
         paymentType: paymentScheme,
-        installmentMonths,
-        returnUrl: `${window.location.origin}/voucher/${booking.id}`,
+        returnUrl: `${window.location.origin}/voucher/${activeBookingId}`,
         cancelUrl: `${window.location.origin}/checkout/${bookingData.tour.id}`,
       });
 
-      // If Terminal payment, show modal with code
-      if (isTerminal) {
-        const terminalCode = booking.bookingNumber || booking.id.replace('TR-', 'TS-');
-        setTerminalModal({
-          isOpen: true,
-          provider: paymentMethod === 'EMANAT' ? 'eManat' : 'MilliÖN',
-          bookingId: booking.id,
-          terminalCode,
+      const redirectUrl = paymentRes?.paymentUrl || paymentRes?.redirectUrl || paymentRes?.checkoutUrl;
+      const isSameOriginOrMock =
+        !redirectUrl ||
+        redirectUrl.startsWith('/') ||
+        redirectUrl.startsWith(window.location.origin) ||
+        redirectUrl.includes('localhost') ||
+        redirectUrl.includes('mock') ||
+        Boolean(paymentRes?.isMock) ||
+        Boolean(paymentRes?.sandbox);
+
+      if (import.meta.env.DEV || isSameOriginOrMock) {
+        await bookingApi.simulateSuccess({
+          bookingId: activeBookingId,
+          paymentType: paymentScheme,
           amount: chargeAmount,
-          currency: bookingData.tour.currency || 'AZN',
+        });
+      } else if (redirectUrl) {
+        sessionStorage.removeItem(CHECKOUT_DATA_KEY);
+        sessionStorage.removeItem(CHECKOUT_BOOKING_ID_KEY);
+        window.location.href = redirectUrl;
+        return;
+      }
+
+      if (paymentScheme === 'DEPOSIT') {
+        addToast({
+          type: 'success',
+          message: `${depositPercent}% depozit ödənişi uğurla tamamlandı! Qalan ${formatPrice(remainingAmount)} üçün ödəniş linki nömrənizə göndərildi.`,
         });
       } else {
-        const redirectUrl = paymentRes?.paymentUrl || paymentRes?.redirectUrl || paymentRes?.checkoutUrl;
-        if (redirectUrl) {
-          sessionStorage.removeItem('toursales_checkout_data');
-          window.location.href = redirectUrl;
-          return;
-        }
-
-        if (import.meta.env.DEV) {
-          try {
-            await bookingApi.simulateSuccess({
-              bookingId: booking.id,
-              paymentType: paymentScheme,
-              amount: chargeAmount,
-            });
-          } catch {
-            // continue
-          }
-        }
-        // Card payment success
-        if (paymentScheme === 'DEPOSIT') {
-          addToast({
-            type: 'success',
-            message: `${depositPercent}% depozit ödənişi uğurla tamamlandı! Qalan ${formatPrice(remainingAmount)} üçün ödəniş linki nömrənizə göndərildi.`,
-          });
-        } else {
-          addToast({
-            type: 'success',
-            message: 'Ödəniş uğurla tamamlandı! Elektron biletiniz və QR vauçeriniz hazırlandı.',
-          });
-        }
-        sessionStorage.removeItem('toursales_checkout_data');
-        navigate(`/voucher/${booking.id}`);
+        addToast({
+          type: 'success',
+          message: 'Ödəniş uğurla tamamlandı! Elektron biletiniz və QR vauçeriniz hazırlandı.',
+        });
       }
+
+      sessionStorage.removeItem(CHECKOUT_DATA_KEY);
+      sessionStorage.removeItem(CHECKOUT_BOOKING_ID_KEY);
+      setCreatedBookingId(null);
+      navigate(`/voucher/${activeBookingId}`);
     } catch (err: any) {
       const msg = parseApiError(err);
       addToast({ type: 'error', message: msg });
@@ -239,7 +238,7 @@ export const CheckoutPage: React.FC = () => {
         )}
 
         <div className="web-checkout-layout">
-          {/* Left Column: Payment Scheme + Payment Method Selection */}
+          {/* Left Column: Payment Scheme + Bank Card Form */}
           <div className="web-checkout-left">
             {/* International Travel Alert Banner */}
             {bookingData.tour.type === 'FOREIGN' && (
@@ -257,7 +256,7 @@ export const CheckoutPage: React.FC = () => {
               </div>
             )}
 
-            {/* 1. FinTech Payment Scheme Selector (Full vs 30% Deposit) */}
+            {/* 1. FinTech Payment Scheme Selector (Full vs Deposit) */}
             {isDepositAllowed && (
               <div className="web-payment-scheme-card">
                 <div className="scheme-card-header">
@@ -272,7 +271,7 @@ export const CheckoutPage: React.FC = () => {
                     onClick={() => setPaymentScheme('FULL')}
                   >
                     <div className="scheme-pill-title">100% Tam Ödəniş</div>
-                    <div className="scheme-pill-sub">Birdəfəlik və ya Taksitlə</div>
+                    <div className="scheme-pill-sub">Birdəfəlik tam ödəniş</div>
                     <div className="scheme-pill-price">{formatPrice(totalAmount)}</div>
                   </button>
 
@@ -315,16 +314,14 @@ export const CheckoutPage: React.FC = () => {
               </div>
             )}
 
-            {/* 2. Payment Method Selector */}
+            {/* 2. Bank Card Payment Form */}
             <PaymentMethodSelector
-              selectedMethod={paymentMethod}
-              onSelectMethod={setPaymentMethod}
               totalAmount={chargeAmount}
               currency={bookingData.tour.currency || 'AZN'}
-              selectedInstallment={installmentMonths}
-              onSelectInstallment={setInstallmentMonths}
-              onCardDetected={setDetectedCard}
               isForeignTour={bookingData.tour.type === 'FOREIGN'}
+              cardDetails={cardDetails}
+              onCardDetailsChange={setCardDetails}
+              showValidationErrors={showCardErrors}
             />
 
             <div className="web-checkout-back-link">
@@ -352,82 +349,6 @@ export const CheckoutPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Terminal Payment Instruction Modal */}
-      {terminalModal && (
-        <Modal
-          isOpen={terminalModal.isOpen}
-          onClose={() => {
-            sessionStorage.removeItem('toursales_checkout_data');
-            navigate(`/voucher/${terminalModal.bookingId}`);
-          }}
-          title={
-            <div className="terminal-modal-header-title">
-              <Terminal size={22} className="terminal-modal-title-icon" />
-              <span>{terminalModal.provider} Terminalı üçün Ödəniş Kodu</span>
-            </div>
-          }
-          size="md"
-        >
-          <div className="web-terminal-modal-body">
-            {bookingData.tour.type === 'FOREIGN' ? (
-              <p className="terminal-modal-desc">
-                Rezervasiyanız qeydə alındı və xarici tur yerləriniz <strong>12 saat</strong> müddətinə bloklandı.
-                Nəzərə alın ki, bu ödəniş kodu <strong>yalnız Azərbaycan ərazisindəki {terminalModal.provider} terminallarında</strong> nağd qəbul olunur.
-              </p>
-            ) : (
-              <p className="terminal-modal-desc">
-                Rezervasiyanız qeydə alındı və oturacaqlarınız <strong>12 saat</strong> müddətinə bloklandı.
-                Aşağıdakı kodu istənilən <strong>{terminalModal.provider}</strong> terminalında daxil edərək nağd ödəniş edə bilərsiniz.
-              </p>
-            )}
-
-            <div className="terminal-code-display-box">
-              <span className="code-label">Terminal Ödəniş Kodu:</span>
-              <div className="code-value-row">
-                <span className="code-digits">{terminalModal.terminalCode}</span>
-                <button
-                  type="button"
-                  className="terminal-copy-action-btn"
-                  onClick={() => handleCopyTerminalCode(terminalModal.terminalCode)}
-                >
-                  {codeCopied ? <Check size={18} /> : <Copy size={18} />}
-                  <span>{codeCopied ? 'Kopyalandı' : 'Kodu Kopyala'}</span>
-                </button>
-              </div>
-              <span className="code-amount-notice">
-                Ödəniləcək məbləğ: <strong>{terminalModal.amount} {terminalModal.currency}</strong>
-              </span>
-            </div>
-
-            <div className="terminal-steps-timeline">
-              <h5>Addım-addım necə ödəmək olar?</h5>
-              <ol>
-                <li>Ən yaxın <strong>{terminalModal.provider}</strong> terminalına yaxınlaşın.</li>
-                <li>Ekranda <strong>"Turizm və Biletlər"</strong> kateqoriyasını seçin.</li>
-                <li><strong>"TOURSALES"</strong> xidmətinə klikləyin.</li>
-                <li>Yuxarıdakı <strong>{terminalModal.terminalCode}</strong> kodunu daxil edin.</li>
-                <li><strong>{terminalModal.amount} {terminalModal.currency}</strong> nağd məbləği daxil edin və qəbzi götürün.</li>
-              </ol>
-            </div>
-
-            <div className="terminal-modal-actions">
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => {
-                  sessionStorage.removeItem('toursales_checkout_data');
-                  navigate(`/voucher/${terminalModal.bookingId}`);
-                }}
-                rightIcon={<ExternalLink size={16} />}
-                style={{ width: '100%' }}
-              >
-                Elektron Vauçerə Keçid
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 };

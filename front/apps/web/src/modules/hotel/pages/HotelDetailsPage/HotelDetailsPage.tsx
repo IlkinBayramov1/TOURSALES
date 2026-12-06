@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
 import { Hotel, RoomType } from '@toursales/types';
+import { extractImageList } from '@toursales/ui';
 import { useCurrency } from '../../../../shared/context/CurrencyContext';
 import { parseApiError } from '../../../../shared/api/errorHandler';
 import { RoomAvailabilityCalendarModal } from '../../components/RoomAvailabilityCalendarModal/RoomAvailabilityCalendarModal';
@@ -192,15 +193,13 @@ export const HotelDetailsPage: React.FC = () => {
 
   const rooms: RoomType[] = hotel.rooms || hotel.roomTypes || [];
 
-  const galleryImages =
-    hotel.images && hotel.images.length > 0
-      ? hotel.images
-      : [
-          'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80',
-          'https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=600&q=80',
-          'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=600&q=80',
-          'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=600&q=80',
-        ];
+  const FALLBACK_HOTEL_IMAGES = [
+    'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80',
+    'https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=600&q=80',
+    'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=600&q=80',
+    'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=600&q=80',
+  ];
+  const galleryImages = extractImageList(hotel.images, FALLBACK_HOTEL_IMAGES);
 
   return (
     <div className="web-hotel-details-page">
@@ -325,10 +324,7 @@ export const HotelDetailsPage: React.FC = () => {
                     Boolean(room.isDiscount || baseNightly < Number(room.basePrice || 0)) ||
                     hasTourPackageDiscount;
 
-                  const roomPhoto =
-                    room.images && room.images.length > 0
-                      ? room.images[0]
-                      : galleryImages[1] || galleryImages[0];
+                  const roomPhoto = extractImageList(room.images, [galleryImages[1] || galleryImages[0]])[0];
 
                   const checkoutQuery = new URLSearchParams({
                     hotelId: hotel.id,

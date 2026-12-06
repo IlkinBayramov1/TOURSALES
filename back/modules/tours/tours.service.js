@@ -4,6 +4,7 @@ import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
 import cacheService from '../../utils/cache.js';
+import { getPlanQuotas } from '../subscriptions/plan.helper.js';
 
 const REGION_SYNONYMS = {
   // Sheki / Şəki
@@ -644,10 +645,7 @@ class ToursService {
     });
 
     if (company) {
-      const planName = company.plan?.name || 'Başlanğıc (Starter)';
-      let maxTours = -1;
-      if (planName.includes('Starter')) maxTours = 5;
-      else if (planName.includes('Pro')) maxTours = 50;
+      const { maxTours } = getPlanQuotas(company.plan);
 
       if (maxTours !== -1) {
         const activeToursCount = await prisma.tour.count({

@@ -62,6 +62,7 @@ class WebSocketService {
   private joinedTicketRooms: Set<string> = new Set();
   private pendingListeners: Map<string, Set<RawListener>> = new Map();
   private currentUserId: string | null = null;
+  private lastToken: string | null = null;
 
   public getCurrentUserId(): string {
     return this.currentUserId || storage.getUser()?.id || storage.getGuestId();
@@ -97,8 +98,14 @@ class WebSocketService {
   public connect(userId?: string) {
     const effectiveUserId = userId || storage.getUser()?.id || storage.getGuestId();
     this.currentUserId = effectiveUserId || null;
+    const currentToken = storage.getToken() || null;
 
     if (this.socket) {
+      if (currentToken !== this.lastToken) {
+        this.lastToken = currentToken;
+        this.socket.disconnect().connect();
+        return;
+      }
       if (this.socket.connected) {
         if (this.currentUserId) {
           this.socket.emit('register', this.currentUserId);
@@ -109,12 +116,14 @@ class WebSocketService {
       return;
     }
 
+    this.lastToken = currentToken;
     const socketUrl = resolveSocketUrl();
     const socket = io(socketUrl, {
       transports: ['websocket', 'polling'],
       autoConnect: true,
       reconnectionAttempts: 15,
       reconnectionDelay: 1000,
+      auth: (cb) => cb({ token: storage.getToken() || '' }),
     });
 
     this.socket = socket;
@@ -128,6 +137,7 @@ class WebSocketService {
 
   public disconnect() {
     this.currentUserId = null;
+    this.lastToken = null;
 
     if (this.socket) {
       this.joinedChatRooms.forEach((conversationId) => {
@@ -262,8 +272,10 @@ class WebSocketService {
   public onConversationUpdated(
     callback: (data: {
       conversationId: string;
-      lastMessageText: string;
-      lastMessageAt: string;
+      lastMessageText?: string;
+      lastMessageAt?: string;
+      unreadCountUser?: number;
+      unreadCountVendor?: number;
     }) => void
   ) {
     return this.on('chat:conversation_updated', callback);

@@ -1,7 +1,7 @@
 import express from 'express';
 import { commonController } from './common.controller.js';
 import { cmsController } from '../cms/cms.controller.js';
-import { publicUpload } from '../../utils/file-uploader.js';
+import { publicUpload, chatUpload } from '../../utils/file-uploader.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
 import { roleMiddleware } from '../../middlewares/role.middleware.js';
 import { uploadRateLimiter } from '../../middlewares/rate-limiter.middleware.js';
@@ -11,7 +11,8 @@ const router = express.Router();
 
 // Middleware to handle both 'image' and 'file' field names gracefully
 const handleUploadFile = (req, res, next) => {
-  publicUpload.fields([
+  const uploader = req.query.scope === 'chat' ? chatUpload : publicUpload;
+  uploader.fields([
     { name: 'image', maxCount: 1 },
     { name: 'file', maxCount: 1 }
   ])(req, res, (err) => {

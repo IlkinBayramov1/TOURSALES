@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+// import { Link } from 'react-router-dom';
 import { Button } from '@toursales/ui';
 import './CampaignEmptyState.css';
 
@@ -36,11 +36,11 @@ export const CampaignEmptyState: React.FC<CampaignEmptyStateProps> = ({
             Filtrləri sıfırla
           </Button>
         )}
-        <Link to="/custom-tour" className="web-campaign-empty-link">
+        {/* <Link to="/custom-tour" className="web-campaign-empty-link">
           <Button variant={hasActiveFilter ? 'outline' : 'primary'} size="md">
             Fərdi tur sifarişi et
           </Button>
-        </Link>
+        </Link> */}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, Clock, User, ArrowRight } from 'lucide-react';
-import { Card, Badge } from '@toursales/ui';
+import { Card, Badge, resolveMediaUrl } from '@toursales/ui';
 import { BlogPost } from '../../api/cmsApi';
 import './BlogCard.css';
 
@@ -15,9 +15,8 @@ export const BlogCard: React.FC<BlogCardProps> = ({ post }) => {
   const summary =
     post.summary ||
     (post.content ? post.content.replace(/<[^>]+>/g, '').slice(0, 150) + '...' : '');
-  const coverImage =
-    post.coverImage ||
-    'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  const FALLBACK_BLOG_COVER = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  const coverImage = resolveMediaUrl(post.coverImage, FALLBACK_BLOG_COVER);
   const dateStr = post.createdAt
     ? new Date(post.createdAt).toLocaleDateString('az-AZ', {
         day: 'numeric',

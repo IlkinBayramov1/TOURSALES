@@ -46,8 +46,8 @@ export const PromoCodeModal: React.FC<PromoCodeModalProps> = ({
   const getCategoryLabel = () => {
     if (offer.targetCategory === 'DOMESTIC') return 'Daxili turlar (Qarabağ və bölgələr)';
     if (offer.targetCategory === 'FOREIGN') return 'Xarici turlar (Türkiyə və BƏƏ)';
-    if (offer.targetCategory === 'HOTEL') return 'Otellər və kurortlar';
-    return 'Bütün tur və otel rezervasiyaları';
+    // if (offer.targetCategory === 'HOTEL') return 'Otellər və kurortlar';
+    return 'Bütün tur rezervasiyaları';
   };
 
   const safeTerms = Array.isArray(offer.terms) ? offer.terms : [];

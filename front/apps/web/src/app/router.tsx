@@ -82,14 +82,7 @@ export const AppRoutes: React.FC = () => {
       />
 
       {/* Custom Private & Corporate Tour Builder (Faza 5) */}
-      <Route
-        path="/custom-tour"
-        element={
-          <ProtectedRoute>
-            <CustomTourWizardPage />
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/custom-tour" element={<CustomTourWizardPage />} />
       <Route
         path="/custom-tour/:id"
         element={

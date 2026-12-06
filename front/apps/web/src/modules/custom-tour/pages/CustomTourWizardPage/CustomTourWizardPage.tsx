@@ -20,6 +20,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { customTourApi } from '../../api/customTourApi';
+import { useAuth } from '@/shared/context/AuthContext';
 import { useToast } from '@/shared/context/ToastContext';
 import { parseApiError } from '@/shared/api/errorHandler';
 import { useCurrency } from '@/shared/context/CurrencyContext';
@@ -125,58 +126,156 @@ const ATTRACTIONS = [
   'Lənkəran Çay Plantasiyası',
 ];
 
+const DRAFT_STORAGE_KEY = 'toursales_custom_tour_draft';
+
+interface CustomTourDraft {
+  currentStep?: number;
+  tourType?: CustomTourType;
+  selectedDestinations?: string[];
+  startDate?: string;
+  endDate?: string;
+  adultsCount?: number;
+  childrenCount?: number;
+  vehicleType?: CustomTourVehicleType;
+  hotelPreference?: CustomHotelPreference;
+  mealPreference?: CustomMealPreference;
+  guideRequired?: boolean;
+  guideLanguage?: string;
+  selectedAttractions?: string[];
+  title?: string;
+  budgetMin?: string;
+  budgetMax?: string;
+  specialNotes?: string;
+  expiresHours?: number;
+}
+
+const loadDraft = (): CustomTourDraft | null => {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as CustomTourDraft) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const CustomTourWizardPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { isAuthenticated } = useAuth();
   const { error: toastError } = useToast();
   const { formatPrice } = useCurrency();
-  const [currentStep, setCurrentStep] = useState(1);
+  const [initialDraft] = useState<CustomTourDraft | null>(() => loadDraft());
+  const [currentStep, setCurrentStep] = useState<number>(() => initialDraft?.currentStep || 1);
 
   // Form State
-  const [tourType, setTourType] = useState<CustomTourType>('FAMILY');
+  const [tourType, setTourType] = useState<CustomTourType>(() => initialDraft?.tourType || 'FAMILY');
   const [selectedDestinations, setSelectedDestinations] = useState<string[]>(() => {
+    if (initialDraft?.selectedDestinations?.length) return initialDraft.selectedDestinations;
     const d = searchParams.get('destination');
     return d ? [d] : ['Qəbələ'];
   });
   const [startDate, setStartDate] = useState<string>(() => {
+    if (initialDraft?.startDate) return initialDraft.startDate;
     const d = new Date();
     d.setDate(d.getDate() + 7);
     return d.toISOString().split('T')[0];
   });
   const [endDate, setEndDate] = useState<string>(() => {
+    if (initialDraft?.endDate) return initialDraft.endDate;
     const d = new Date();
     d.setDate(d.getDate() + 9);
     return d.toISOString().split('T')[0];
   });
 
   const [adultsCount, setAdultsCount] = useState<number>(() => {
+    if (typeof initialDraft?.adultsCount === 'number') return Math.max(1, initialDraft.adultsCount);
     const p = searchParams.get('pax');
     return p ? Math.max(1, parseInt(p, 10)) : 4;
   });
-  const [childrenCount, setChildrenCount] = useState(1);
-  const [vehicleType, setVehicleType] = useState<CustomTourVehicleType>('MINIVAN_MERCEDES_VITO_7');
+  const [childrenCount, setChildrenCount] = useState<number>(() =>
+    typeof initialDraft?.childrenCount === 'number' ? initialDraft.childrenCount : 1
+  );
+  const [vehicleType, setVehicleType] = useState<CustomTourVehicleType>(
+    () => initialDraft?.vehicleType || 'MINIVAN_MERCEDES_VITO_7'
+  );
 
-  const [hotelPreference, setHotelPreference] = useState<CustomHotelPreference>('HOTEL_4_STAR');
-  const [mealPreference, setMealPreference] = useState<CustomMealPreference>('HALF_BOARD');
-  const [guideRequired, setGuideRequired] = useState(true);
-  const [guideLanguage, setGuideLanguage] = useState('AZ');
-  const [selectedAttractions, setSelectedAttractions] = useState<string[]>([
-    'Tufandağ Kanat',
-    'Şəki Xan Sarayı',
-  ]);
+  const [hotelPreference, setHotelPreference] = useState<CustomHotelPreference>(
+    () => initialDraft?.hotelPreference || 'HOTEL_4_STAR'
+  );
+  const [mealPreference, setMealPreference] = useState<CustomMealPreference>(
+    () => initialDraft?.mealPreference || 'HALF_BOARD'
+  );
+  const [guideRequired, setGuideRequired] = useState<boolean>(() =>
+    typeof initialDraft?.guideRequired === 'boolean' ? initialDraft.guideRequired : true
+  );
+  const [guideLanguage, setGuideLanguage] = useState<string>(() => initialDraft?.guideLanguage || 'AZ');
+  const [selectedAttractions, setSelectedAttractions] = useState<string[]>(() =>
+    Array.isArray(initialDraft?.selectedAttractions)
+      ? initialDraft.selectedAttractions
+      : ['Tufandağ Kanat', 'Şəki Xan Sarayı']
+  );
 
-  const [title, setTitle] = useState('');
-  const [budgetMin, setBudgetMin] = useState<string>('600');
+  const [title, setTitle] = useState<string>(() => initialDraft?.title || '');
+  const [budgetMin, setBudgetMin] = useState<string>(() => initialDraft?.budgetMin ?? '600');
   const [budgetMax, setBudgetMax] = useState<string>(() => {
+    if (initialDraft?.budgetMax !== undefined) return initialDraft.budgetMax;
     return searchParams.get('budget') || '1200';
   });
-  const [specialNotes, setSpecialNotes] = useState('');
-  const [expiresHours, setExpiresHours] = useState(48);
+  const [specialNotes, setSpecialNotes] = useState<string>(() => initialDraft?.specialNotes || '');
+  const [expiresHours, setExpiresHours] = useState<number>(() => initialDraft?.expiresHours || 48);
 
   // Estimate state
   const [estimate, setEstimate] = useState<CustomTourEstimateResponse | null>(null);
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Persist wizard draft to sessionStorage
+  useEffect(() => {
+    try {
+      const draft: CustomTourDraft = {
+        currentStep,
+        tourType,
+        selectedDestinations,
+        startDate,
+        endDate,
+        adultsCount,
+        childrenCount,
+        vehicleType,
+        hotelPreference,
+        mealPreference,
+        guideRequired,
+        guideLanguage,
+        selectedAttractions,
+        title,
+        budgetMin,
+        budgetMax,
+        specialNotes,
+        expiresHours,
+      };
+      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    currentStep,
+    tourType,
+    selectedDestinations,
+    startDate,
+    endDate,
+    adultsCount,
+    childrenCount,
+    vehicleType,
+    hotelPreference,
+    mealPreference,
+    guideRequired,
+    guideLanguage,
+    selectedAttractions,
+    title,
+    budgetMin,
+    budgetMax,
+    specialNotes,
+    expiresHours,
+  ]);
 
   // Calculate live estimate
   const updateEstimate = useCallback(async () => {
@@ -214,8 +313,33 @@ export const CustomTourWizardPage: React.FC = () => {
   ]);
 
   useEffect(() => {
-    updateEstimate();
-  }, [updateEstimate]);
+    if (!startDate || !endDate || endDate < startDate) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      updateEstimate();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [updateEstimate, startDate, endDate]);
+
+  const validateStep1Dates = (): boolean => {
+    if (!startDate || !endDate) {
+      toastError('Zəhmət olmasa gediş və dönüş tarixlərini seçin.');
+      return false;
+    }
+    if (endDate < startDate) {
+      toastError('Dönüş tarixi gediş tarixindən əvvəl ola bilməz.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleStepChange = (step: number) => {
+    if (currentStep === 1 && step > 1 && !validateStep1Dates()) {
+      return;
+    }
+    setCurrentStep(step);
+  };
 
   const toggleDestination = (dest: string) => {
     if (selectedDestinations.includes(dest)) {
@@ -237,6 +361,16 @@ export const CustomTourWizardPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateStep1Dates()) {
+      setCurrentStep(1);
+      return;
+    }
+
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: '/custom-tour' } });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const created = await customTourApi.createRequest({
@@ -258,6 +392,11 @@ export const CustomTourWizardPage: React.FC = () => {
         specialNotes,
         expiresHours,
       });
+      try {
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
       navigate(`/custom-tour/${created.id}`);
     } catch (err: unknown) {
       toastError(parseApiError(err, 'Sorğu göndərilərkən xəta baş verdi.'));
@@ -281,7 +420,7 @@ export const CustomTourWizardPage: React.FC = () => {
       <div className="custom-stepper">
         <div
           className={`custom-step-item ${currentStep === 1 ? 'active' : currentStep > 1 ? 'completed' : ''}`}
-          onClick={() => setCurrentStep(1)}
+          onClick={() => handleStepChange(1)}
         >
           <div className="custom-step-circle">1</div>
           <span>Format & Marşrut</span>
@@ -289,7 +428,7 @@ export const CustomTourWizardPage: React.FC = () => {
         <div className="custom-stepper-line" />
         <div
           className={`custom-step-item ${currentStep === 2 ? 'active' : currentStep > 2 ? 'completed' : ''}`}
-          onClick={() => setCurrentStep(2)}
+          onClick={() => handleStepChange(2)}
         >
           <div className="custom-step-circle">2</div>
           <span>Nəqliyyat & Sərnişin</span>
@@ -297,7 +436,7 @@ export const CustomTourWizardPage: React.FC = () => {
         <div className="custom-stepper-line" />
         <div
           className={`custom-step-item ${currentStep === 3 ? 'active' : currentStep > 3 ? 'completed' : ''}`}
-          onClick={() => setCurrentStep(3)}
+          onClick={() => handleStepChange(3)}
         >
           <div className="custom-step-circle">3</div>
           <span>Qonaqlama & Xidmətlər</span>
@@ -305,7 +444,7 @@ export const CustomTourWizardPage: React.FC = () => {
         <div className="custom-stepper-line" />
         <div
           className={`custom-step-item ${currentStep === 4 ? 'active' : ''}`}
-          onClick={() => setCurrentStep(4)}
+          onClick={() => handleStepChange(4)}
         >
           <div className="custom-step-circle">4</div>
           <span>Büdcə & Tender</span>
@@ -391,6 +530,7 @@ export const CustomTourWizardPage: React.FC = () => {
                   <input
                     type="date"
                     className="custom-input-field"
+                    min={startDate}
                     value={endDate}
                     onChange={e => setEndDate(e.target.value)}
                   />
@@ -402,7 +542,7 @@ export const CustomTourWizardPage: React.FC = () => {
                 <button
                   type="button"
                   className="custom-btn-next"
-                  onClick={() => setCurrentStep(2)}
+                  onClick={() => handleStepChange(2)}
                 >
                   <span>Nəqliyyat Seçiminə Keç</span>
                   <ArrowRight size={18} />

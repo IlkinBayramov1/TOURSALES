@@ -426,17 +426,23 @@ class AuthService {
     return { success: true };
   }
 
-  async getSessions(userId) {
-    return prisma.session.findMany({
+  async getSessions(userId, currentToken = null) {
+    const sessions = await prisma.session.findMany({
       where: { userId },
       select: {
         id: true,
         userId: true,
         device: true,
-        createdAt: true
+        createdAt: true,
+        token: true
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    return sessions.map(({ token, ...rest }) => ({
+      ...rest,
+      isCurrent: Boolean(currentToken && token === currentToken)
+    }));
   }
 
   async killSession(userId, sessionId) {
@@ -447,23 +453,47 @@ class AuthService {
     if (!session) throw ApiError.notFound('Sessiya tapılmadı.');
 
     await prisma.session.delete({ where: { id: sessionId } });
+
+    const remainingCount = await prisma.session.count({ where: { userId } });
+    if (remainingCount === 0) {
+      await prisma.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'USER_SESSION_KILLED' }
+      });
+    }
+
     return { success: true };
   }
 
-  async killOtherSessions(userId, currentToken) {
+  async killOtherSessions(userId, currentToken, currentRefreshToken = null) {
     await prisma.session.deleteMany({
       where: {
         userId,
-        token: { not: currentToken }
+        ...(currentToken ? { token: { not: currentToken } } : {})
       }
     });
 
-    // Also revoke refresh sessions
+    const refreshWhere = {
+      userId,
+      revokedAt: null
+    };
+
+    if (currentRefreshToken && typeof currentRefreshToken === 'string') {
+      const currentTokenHash = crypto.createHash('sha256').update(currentRefreshToken).digest('hex');
+      refreshWhere.tokenHash = { not: currentTokenHash };
+    } else {
+      const latestRefresh = await prisma.refreshSession.findFirst({
+        where: { userId, revokedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true }
+      });
+      if (latestRefresh) {
+        refreshWhere.id = { not: latestRefresh.id };
+      }
+    }
+
     await prisma.refreshSession.updateMany({
-      where: {
-        userId,
-        revokedAt: null
-      },
+      where: refreshWhere,
       data: {
         revokedAt: new Date(),
         revokeReason: 'USER_LOGOUT_OTHER_DEVICES'

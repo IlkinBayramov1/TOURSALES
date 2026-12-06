@@ -122,6 +122,19 @@ class SubscriptionsController {
       data: results
     });
   });
+
+  confirmPendingPayment = asyncHandler(async (req, res) => {
+    const { paymentId } = req.params;
+    if (!paymentId) {
+      throw ApiError.badRequest('Ödəniş ID tələb olunur.');
+    }
+    const result = await subscriptionsService.confirmPendingPayment(paymentId, req.user);
+    return res.json({
+      status: 'success',
+      msg: 'Abunəlik ödənişi uğurla təsdiqləndi və plan aktivləşdirildi.',
+      data: result
+    });
+  });
 }
 
 export const subscriptionsController = new SubscriptionsController();

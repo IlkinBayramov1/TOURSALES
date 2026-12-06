@@ -58,29 +58,80 @@ class UsersService {
 
   async getCustomerDetails(id) {
     const customer = await prisma.user.findFirst({
-      where: { id, role: 'User', deletedAt: null }
+      where: { id, deletedAt: null }
     });
 
     if (!customer) return null;
 
-    const bookings = await prisma.booking.findMany({
-      where: { contactEmail: customer.email },
-      include: { tour: true }
-    });
+    const [
+      bookings,
+      customTourRequests,
+      hotelBookings,
+      supportTickets,
+      loyaltyHistory,
+      conversations
+    ] = await Promise.all([
+      prisma.booking.findMany({
+        where: { contactEmail: customer.email, deletedAt: null },
+        include: { tour: { select: { id: true, title: true, startDate: true, price: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 30
+      }),
+      prisma.customTourRequest.findMany({
+        where: { userId: id },
+        include: {
+          _count: { select: { bids: true } },
+          booking: { select: { id: true, bookingNumber: true, status: true, totalAmount: true } }
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.hotelBooking.findMany({
+        where: { userId: id },
+        include: { hotel: { select: { id: true, name: true, city: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.supportTicket.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.loyaltyHistory.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.conversation.findMany({
+        where: { userId: id },
+        include: { company: { select: { id: true, name: true } } },
+        orderBy: { lastMessageAt: 'desc' },
+        take: 25
+      })
+    ]);
 
     const totalSpent = Number(bookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0).toFixed(2));
-    const debt = Number(bookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0).toFixed(2));
+    const debtAmount = Number(bookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0).toFixed(2));
 
     return {
       id: customer.id,
       name: customer.name || 'Bilinmir',
       email: customer.email,
+      phoneNumber: customer.phoneNumber,
+      role: customer.role,
+      status: customer.status,
       loyaltyPoints: customer.loyaltyPoints,
       createdAt: customer.createdAt,
       bookingCount: bookings.length,
       totalSpent,
-      debtStatus: debt > 0 ? `Borcu var (${debt} AZN)` : 'Borcu yoxdur',
-      bookingHistory: bookings
+      debtAmount,
+      debtStatus: debtAmount > 0 ? `Borcu var (${debtAmount} AZN)` : 'Borcu yoxdur',
+      bookingHistory: bookings,
+      customTourRequests,
+      hotelBookings,
+      supportTickets,
+      loyaltyHistory,
+      conversations
     };
   }
 
@@ -218,7 +269,7 @@ class UsersService {
     return user;
   }
 
-  async changePassword(userId, { oldPassword, newPassword }) {
+  async changePassword(userId, { oldPassword, newPassword }, currentToken = null) {
     if (!oldPassword || !newPassword) {
       throw ApiError.badRequest('Köhnə və yeni şifrə daxil edilməlidir.');
     }
@@ -240,13 +291,25 @@ class UsersService {
     }
 
     const hashedPassword = await authService.hashPassword(newPassword);
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        password: hashedPassword,
-        hashAlgorithm: 'BCRYPT'
-      }
-    });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          password: hashedPassword,
+          hashAlgorithm: 'BCRYPT'
+        }
+      }),
+      prisma.session.deleteMany({
+        where: {
+          userId,
+          ...(currentToken ? { token: { not: currentToken } } : {})
+        }
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'PASSWORD_CHANGED' }
+      })
+    ]);
 
     return { success: true };
   }
@@ -383,7 +446,21 @@ class UsersService {
     )];
 
     if (cleanIds.length === 0) {
-      await prisma.userFavorite.deleteMany({ where: { userId } });
+      const existingRows = await prisma.userFavorite.findMany({
+        where: { userId },
+        select: { tourId: true }
+      });
+      if (existingRows.length > 0) {
+        const removedTourIds = existingRows.map((r) => r.tourId);
+        await prisma.userFavorite.deleteMany({ where: { userId } });
+        await prisma.tour.updateMany({
+          where: {
+            id: { in: removedTourIds },
+            favoriteCount: { gt: 0 }
+          },
+          data: { favoriteCount: { decrement: 1 } }
+        });
+      }
       return [];
     }
 

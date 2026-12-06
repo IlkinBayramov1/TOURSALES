@@ -10,6 +10,9 @@ import whatsappProvider from '../notifications/whatsapp.provider.js';
 import ledgerService from '../finance/ledger.service.js';
 import riskEngine from '../security/risk.engine.js';
 import { campaignsService } from '../campaigns/campaigns.service.js';
+import pricingEngine from '../tours/pricing.engine.js';
+import seatService from '../tours/seat.service.js';
+import { resolveCompanyPlan, getCommissionRateForTour, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 function timingSafeTokenMatch(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -71,6 +74,9 @@ class BookingsService {
         },
         company: {
           select: { id: true, name: true }
+        },
+        transactions: {
+          orderBy: { createdAt: 'desc' }
         }
       },
       orderBy: { bookingDate: 'desc' }
@@ -87,8 +93,8 @@ class BookingsService {
               select: {
                 id: true,
                 name: true,
-                logo: true,
-                phone: true,
+                logoUrl: true,
+                phoneNumber: true,
                 email: true,
                 iban: true,
                 voen: true,
@@ -104,8 +110,8 @@ class BookingsService {
           select: {
             id: true,
             name: true,
-            logo: true,
-            phone: true,
+            logoUrl: true,
+            phoneNumber: true,
             email: true,
             iban: true,
             voen: true,
@@ -185,30 +191,17 @@ class BookingsService {
     // ID Generasiyası
     const id = await generateUniqueId('TR', 'booking');
 
-    // Dinamik qiymətləndirmə (Early Bird & Surge Pricing)
-    const now = new Date();
+    // Dinamik qiymətləndirmə (pricingEngine ilə vahid hesablama)
     const startDate = new Date(tour.startDate);
-    const diffMs = startDate - now;
-    const daysLeft = diffMs / (1000 * 60 * 60 * 24);
-
-    const rawPrice = Number(tour.price);
-    let activePrice = rawPrice;
-    
-    const initialConfirmedBookings = await prisma.booking.findMany({
-      where: { tourId: data.tourId, status: 'CONFIRMED', deletedAt: null }
+    const pricing = await pricingEngine.calculateFinalPrice({
+      tourId: data.tourId,
+      seats: requestedSeats,
+      loyaltyPoints: customer?.loyaltyPoints || 0,
+      promoCode: null,
+      targetCurrency: 'AZN'
     });
-    const initialSoldSeats = initialConfirmedBookings.reduce((sum, b) => sum + b.seats, 0);
 
-    if (daysLeft >= 30) {
-      activePrice = Math.round(rawPrice * 0.8 * 100) / 100; // 20% endirim (Erkən)
-    } else {
-      const occupancyPercent = tour.maxParticipants > 0 ? (initialSoldSeats / tour.maxParticipants) * 100 : 0;
-      if (daysLeft <= 3 && daysLeft >= 0 && occupancyPercent >= 90) {
-        activePrice = Math.round(rawPrice * 1.3 * 100) / 100; // 30% artım (Surge)
-      }
-    }
-
-    let totalAmount = Math.round((activePrice * requestedSeats) * 100) / 100;
+    let totalAmount = pricing.totalAmountAZN;
 
     // Promokod yoxlanışı və endirim tətbiqi
     let validatedCampaign = null;
@@ -223,8 +216,10 @@ class BookingsService {
       totalAmount = Math.max(0, Math.round((totalAmount - Number(validatedCampaign.discountAmount || 0)) * 100) / 100);
     }
 
-    // Ödəniş təhlükəsizliyi: yalnız SuperAdmin və ya turun öz Vendor şirkəti nağd/ofis ödənişi ilə dərhal təsdiq edə bilər
+    // Ödəniş təhlükəsizliyi: yalnız MANUAL kanalda SuperAdmin və ya turun öz Vendor şirkəti nağd/ofis ödənişi ilə dərhal təsdiq edə bilər
+    const isManualChannel = data.channel === 'MANUAL' || bookingChannel === 'MANUAL';
     const isPrivilegedManual = Boolean(
+      isManualChannel &&
       reqUser &&
       (reqUser.role === ROLES.SUPERADMIN ||
         (reqUser.role === ROLES.VENDOR && reqUser.companyId === targetCompanyId))
@@ -302,13 +297,11 @@ class BookingsService {
 
     const documentPaths = files.map(file => file.path);
 
-    const plan = tour.company.plan;
-    const commissionRate = plan 
-      ? Number(tour.type === 'DOMESTIC' ? plan.domesticCommission : plan.foreignCommission)
-      : 10.0; 
+    const plan = await resolveCompanyPlan(tour?.company);
+    const commissionRate = getCommissionRateForTour(plan, tour?.type);
 
-    const commissionAmount = (paidAmount * commissionRate) / 100;
-    const netAmount = paidAmount - commissionAmount;
+    const commissionAmount = Math.round(((paidAmount * commissionRate) / 100) * 100) / 100;
+    const netAmount = Math.round((paidAmount - commissionAmount) * 100) / 100;
 
     const passengersData = Array.isArray(data.passengers)
       ? JSON.stringify(data.passengers)
@@ -323,9 +316,44 @@ class BookingsService {
     const result = await prisma.$transaction(async (tx) => {
       const activeBookings = await tx.booking.findMany({
         where: { tourId: data.tourId, status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null },
-        select: { id: true, seats: true, busSeatNumber: true }
+        select: {
+          id: true,
+          seats: true,
+          busSeatNumber: true,
+          status: true,
+          paymentStatus: true,
+          paidAmount: true,
+          contactEmail: true
+        }
       });
-      const currentSoldSeats = activeBookings.reduce((sum, b) => sum + b.seats, 0);
+
+      const normalizedEmail = String(data.contactEmail || reqUser?.email || '').trim().toLowerCase();
+      const requestedSeatList = busSeatNumber
+        ? busSeatNumber.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+      let reusablePendingBooking = null;
+      if (normalizedEmail) {
+        reusablePendingBooking = activeBookings.find((b) => {
+          if (b.status !== 'PENDING' || b.paymentStatus !== 'PENDING' || Number(b.paidAmount) !== 0) {
+            return false;
+          }
+          if (String(b.contactEmail || '').trim().toLowerCase() !== normalizedEmail) {
+            return false;
+          }
+          if (requestedSeatList.length > 0 && b.busSeatNumber) {
+            const bSeats = b.busSeatNumber.split(',').map((x) => x.trim()).filter(Boolean);
+            return requestedSeatList.some((s) => bSeats.includes(s));
+          }
+          return requestedSeatList.length === 0 && !b.busSeatNumber;
+        }) || null;
+      }
+
+      const otherActiveBookings = reusablePendingBooking
+        ? activeBookings.filter((b) => b.id !== reusablePendingBooking.id)
+        : activeBookings;
+
+      const currentSoldSeats = otherActiveBookings.reduce((sum, b) => sum + b.seats, 0);
 
       if (currentSoldSeats + requestedSeats > tour.maxParticipants) {
         const available = Math.max(0, tour.maxParticipants - currentSoldSeats);
@@ -333,9 +361,8 @@ class BookingsService {
       }
 
       if (tour.type === 'DOMESTIC' && busSeatNumber) {
-        const requestedSeatList = busSeatNumber.split(',').map((s) => s.trim()).filter(Boolean);
         const takenSeats = new Set();
-        for (const b of activeBookings) {
+        for (const b of otherActiveBookings) {
           if (b.busSeatNumber) {
             for (const s of b.busSeatNumber.split(',').map((x) => x.trim()).filter(Boolean)) {
               takenSeats.add(s);
@@ -349,34 +376,44 @@ class BookingsService {
         }
       }
 
-      const newBooking = await tx.booking.create({
-        data: {
-          id,
-          tourId: data.tourId,
-          companyId: targetCompanyId,
-          passengerName: data.passengerName,
-          passengerSurname: data.passengerSurname,
-          passengerPassport,
-          contactNumber: data.contactNumber,
-          contactEmail: data.contactEmail,
-          seats: requestedSeats,
-          busSeatNumber,
-          status: isPendingPayment ? 'PENDING' : 'CONFIRMED',
-          paymentStatus,
-          paymentType: isDeposit ? 'DEPOSIT' : 'FULL',
-          paidAmount,
-          remainingAmount,
-          totalAmount,
-          depositDueDate,
-          depositPaidAt: isDeposit && paidAmount > 0 ? new Date() : null,
-          balanceToken,
-          installmentMonths: parseInt(data.installmentMonths, 10) || 1,
-          installmentCardType: data.installmentCardType || null,
-          passengersData,
-          documents: JSON.stringify(documentPaths),
-          bookingChannel
-        }
-      });
+      const bookingPayload = {
+        tourId: data.tourId,
+        companyId: targetCompanyId,
+        passengerName: data.passengerName,
+        passengerSurname: data.passengerSurname,
+        passengerPassport,
+        contactNumber: data.contactNumber,
+        contactEmail: data.contactEmail,
+        seats: requestedSeats,
+        busSeatNumber,
+        status: isPendingPayment ? 'PENDING' : 'CONFIRMED',
+        paymentStatus,
+        paymentType: isDeposit ? 'DEPOSIT' : 'FULL',
+        paidAmount,
+        remainingAmount,
+        totalAmount,
+        depositDueDate,
+        depositPaidAt: isDeposit && paidAmount > 0 ? new Date() : null,
+        balanceToken,
+        installmentMonths: parseInt(data.installmentMonths, 10) || 1,
+        installmentCardType: data.installmentCardType || null,
+        passengersData,
+        documents: JSON.stringify(documentPaths),
+        bookingChannel
+      };
+
+      const targetBookingId = reusablePendingBooking ? reusablePendingBooking.id : id;
+      const newBooking = reusablePendingBooking
+        ? await tx.booking.update({
+            where: { id: reusablePendingBooking.id },
+            data: bookingPayload
+          })
+        : await tx.booking.create({
+            data: {
+              id,
+              ...bookingPayload
+            }
+          });
 
       if (paidAmount > 0) {
         const txId = await generateUniqueId('TX', 'transaction');
@@ -384,7 +421,7 @@ class BookingsService {
           data: {
             id: txId,
             companyId: targetCompanyId,
-            bookingId: id,
+            bookingId: targetBookingId,
             type: isDeposit ? 'TICKET_SALE_DEPOSIT' : 'TICKET_SALE',
             amount: paidAmount,
             commission: commissionAmount,
@@ -396,7 +433,7 @@ class BookingsService {
 
         // İkiqat Yazılışlı Maliyyə Baş Kitabında (Financial Ledger) qeydiyyat
         await ledgerService.recordBookingSale({
-          bookingId: id,
+          bookingId: targetBookingId,
           companyId: targetCompanyId,
           totalAmount: paidAmount,
           commissionAmount: commissionAmount,
@@ -404,79 +441,90 @@ class BookingsService {
           description: `${tour.title} turu üçün ${isDeposit ? '30% Depozit' : 'Tam Ödənişli'} Bilet Satışı`
         }, tx);
 
+        const isEscrow = Boolean(tour.endDate && new Date(tour.endDate) > new Date());
         await tx.company.update({
           where: { id: targetCompanyId },
-          data: {
-            availableBalance: { increment: netAmount }
+          data: isEscrow
+            ? { pendingBalance: { increment: netAmount } }
+            : { availableBalance: { increment: netAmount } }
+        });
+
+        if (validatedCampaign) {
+          await tx.campaign.update({
+            where: { id: validatedCampaign.id },
+            data: { usedCount: { increment: 1 } }
+          });
+
+          if (usageUserId) {
+            const cuId = await generateUniqueId('CPU', 'campaignUsage');
+            await tx.campaignUsage.create({
+              data: {
+                id: cuId,
+                campaignId: validatedCampaign.id,
+                userId: usageUserId
+              }
+            });
           }
-        });
-      }
+        }
 
-      if (validatedCampaign) {
-        await tx.campaign.update({
-          where: { id: validatedCampaign.id },
-          data: { usedCount: { increment: 1 } }
-        });
+        if (customer) {
+          const pointsEarned = tour.type === 'DOMESTIC' ? 10 : 20;
+          await tx.user.update({
+            where: { id: customer.id },
+            data: { loyaltyPoints: { increment: pointsEarned } }
+          });
 
-        if (usageUserId) {
-          const cuId = await generateUniqueId('CPU', 'campaignUsage');
-          await tx.campaignUsage.create({
+          const lyhId = await generateUniqueId('LYH', 'loyaltyHistory');
+          await tx.loyaltyHistory.create({
             data: {
-              id: cuId,
-              campaignId: validatedCampaign.id,
-              userId: usageUserId
+              id: lyhId,
+              userId: customer.id,
+              actionType: 'EARNED',
+              points: pointsEarned,
+              description: `${tour.title} tur rezervasiyasından xal qazanıldı (${targetBookingId}).`
             }
           });
         }
       }
 
-      if (customer) {
-        const pointsEarned = tour.type === 'DOMESTIC' ? 10 : 20;
-        await tx.user.update({
-          where: { id: customer.id },
-          data: { loyaltyPoints: { increment: pointsEarned } }
-        });
-
-        const lyhId = await generateUniqueId('LYH', 'loyaltyHistory');
-        await tx.loyaltyHistory.create({
-          data: {
-            id: lyhId,
-            userId: customer.id,
-            actionType: 'EARNED',
-            points: pointsEarned,
-            description: `${tour.title} tur rezervasiyasından xal qazanıldı.`
-          }
-        });
-      }
-
       return newBooking;
     });
 
-    notificationsService.send({
-      userId: customer?.id || null,
-      type: 'BOOKING_CONFIRMED',
-      title: tour.type === 'FOREIGN' ? 'Beynəlxalq Rezervasiyanız Təsdiqləndi' : 'Rezervasiyanız təsdiqləndi',
-      message: tour.type === 'FOREIGN'
-        ? `${tour.title} beynəlxalq turu üçün ${requestedSeats} nəfərlik aviabilet və otel rezervasiyanız uğurla təsdiqləndi. Bilet ID: ${id}`
-        : `${tour.title} turu üçün ${requestedSeats} yerlik biletiniz uğurla bron edildi. Bilet ID: ${id}`,
-      email: data.contactEmail
-    });
+    // Clear seatLocks for booked seats on booking creation
+    if (tour.type === 'DOMESTIC' && busSeatNumber && seatService?.seatLocks) {
+      const bookedSeatNums = busSeatNumber.split(',').map((s) => s.trim()).filter(Boolean);
+      for (const sNum of bookedSeatNums) {
+        seatService.seatLocks.delete(`${data.tourId}:${sNum}`);
+      }
+    }
 
-    // Avtomatik WhatsApp Bilet və ya Depozit Təsdiqi
-    if (isDeposit && paidAmount > 0) {
-      const frontendUrl = env.FRONTEND_WEB_URL;
-      const balancePaymentUrl = `${frontendUrl}/pay/balance/${result.id}?token=${balanceToken}`;
-      const dueDateStr = depositDueDate ? depositDueDate.toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl';
-      whatsappProvider.sendWhatsAppMessage({
-        to: result.contactNumber,
-        templateName: 'deposit_confirmation',
-        bodyText: `Hörmətli ${result.passengerName}, ${tour.title} turu üçün ${paidAmount} AZN məbləğində 30% depozit ödənişiniz qəbul edildi! Yerləriniz bron olundu. Qalan ${remainingAmount} AZN məbləğin son ödəniş tarixi: ${dueDateStr}. Qalıq ödəniş linkiniz: ${balancePaymentUrl}`,
-        bookingId: result.id
-      }).catch(err => console.error('[WhatsApp Deposit Notification Error]', err.message));
-    } else {
-      whatsappProvider.sendBookingConfirmation(result, tour).catch((err) => {
-        console.error('[WhatsApp Booking Notification Error]', err.message);
+    if (paidAmount > 0) {
+      notificationsService.send({
+        userId: customer?.id || null,
+        type: 'BOOKING_CONFIRMED',
+        title: tour.type === 'FOREIGN' ? 'Beynəlxalq Rezervasiyanız Təsdiqləndi' : 'Rezervasiyanız təsdiqləndi',
+        message: tour.type === 'FOREIGN'
+          ? `${tour.title} beynəlxalq turu üçün ${requestedSeats} nəfərlik aviabilet və otel rezervasiyanız uğurla təsdiqləndi. Bilet ID: ${result.id}`
+          : `${tour.title} turu üçün ${requestedSeats} yerlik biletiniz uğurla bron edildi. Bilet ID: ${result.id}`,
+        email: data.contactEmail
       });
+
+      // Avtomatik WhatsApp Bilet və ya Depozit Təsdiqi
+      if (isDeposit) {
+        const frontendUrl = env.FRONTEND_WEB_URL;
+        const balancePaymentUrl = `${frontendUrl}/pay/balance/${result.id}?token=${balanceToken}`;
+        const dueDateStr = depositDueDate ? depositDueDate.toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl';
+        whatsappProvider.sendWhatsAppMessage({
+          to: result.contactNumber,
+          templateName: 'deposit_confirmation',
+          bodyText: `Hörmətli ${result.passengerName}, ${tour.title} turu üçün ${paidAmount} AZN məbləğində 30% depozit ödənişiniz qəbul edildi! Yerləriniz bron olundu. Qalan ${remainingAmount} AZN məbləğin son ödəniş tarixi: ${dueDateStr}. Qalıq ödəniş linkiniz: ${balancePaymentUrl}`,
+          bookingId: result.id
+        }).catch(err => console.error('[WhatsApp Deposit Notification Error]', err.message));
+      } else {
+        whatsappProvider.sendBookingConfirmation(result, tour).catch((err) => {
+          console.error('[WhatsApp Booking Notification Error]', err.message);
+        });
+      }
     }
 
     return result;
@@ -536,13 +584,11 @@ class BookingsService {
     const refundAmount = Number(((paidAmountNum * refundPercent) / 100).toFixed(2));
     const penaltyAmount = Number((paidAmountNum - refundAmount).toFixed(2));
 
-    const plan = booking.company?.plan;
-    const commissionRate = plan
-      ? Number(booking.tour.type === 'DOMESTIC' ? plan.domesticCommission : plan.foreignCommission)
-      : 10.0;
+    const plan = await resolveCompanyPlan(booking.company);
+    const commissionRate = getCommissionRateForTour(plan, booking.tour?.type);
 
-    const refundCommission = Number(((refundAmount * commissionRate) / 100).toFixed(2));
-    const refundNet = Number((refundAmount - refundCommission).toFixed(2));
+    const refundCommission = Math.round(((refundAmount * commissionRate) / 100) * 100) / 100;
+    const refundNet = Math.round((refundAmount - refundCommission) * 100) / 100;
 
     const updatedBooking = await prisma.$transaction(async (tx) => {
       let nextPaymentStatus = booking.paymentStatus;
@@ -577,24 +623,39 @@ class BookingsService {
 
         await ledgerService.recordReversalEntry({
           originalJournalId: bookingId,
-          bookingId: bookingId,
+          bookingId: booking.id,
           companyId: booking.companyId,
-          refundAmount: refundAmount,
+          refundAmount,
+          refundNet,
+          refundCommission,
           reason: `${booking.tour.title} turu ləğv olunduğu üçün refund reversal`
         }, tx);
 
         const companyRecord = await tx.company.findUnique({
           where: { id: booking.companyId },
-          select: { availableBalance: true }
+          select: { pendingBalance: true, availableBalance: true }
         });
-        const currentBalance = Number(companyRecord?.availableBalance || 0);
-        const safeDecrement = Math.min(Math.max(0, currentBalance), refundNet);
-        if (safeDecrement > 0) {
+        const currentPending = Math.max(0, Number(companyRecord?.pendingBalance || 0));
+        const currentAvailable = Math.max(0, Number(companyRecord?.availableBalance || 0));
+        const tourNotEnded = !booking.tour?.endDate || new Date(booking.tour.endDate) > new Date();
+
+        const pendingDecrement = (tourNotEnded && currentPending > 0)
+          ? Math.min(currentPending, refundNet)
+          : 0;
+        const remainingToDecrement = Math.max(0, Math.round((refundNet - pendingDecrement) * 100) / 100);
+        const availableDecrement = Math.min(currentAvailable, remainingToDecrement);
+
+        if (pendingDecrement > 0 || availableDecrement > 0) {
+          const balanceUpdate = {};
+          if (pendingDecrement > 0) {
+            balanceUpdate.pendingBalance = { decrement: pendingDecrement };
+          }
+          if (availableDecrement > 0) {
+            balanceUpdate.availableBalance = { decrement: availableDecrement };
+          }
           await tx.company.update({
             where: { id: booking.companyId },
-            data: {
-              availableBalance: { decrement: safeDecrement }
-            }
+            data: balanceUpdate
           });
         }
       }
@@ -710,7 +771,7 @@ class BookingsService {
     };
 
     if (tourId) where.tourId = tourId;
-    if (status) {
+    if (status && status !== 'ALL') {
       if (status === 'PARTIALLY_PAID') {
         where.OR = [
           { status: 'PARTIALLY_PAID' },
@@ -720,6 +781,11 @@ class BookingsService {
       } else {
         where.status = status;
       }
+    } else {
+      where.NOT = {
+        status: { in: ['PENDING', 'EXPIRED'] },
+        paidAmount: 0
+      };
     }
 
     if (search) {
@@ -751,8 +817,13 @@ class BookingsService {
             startDate: true,
             endDate: true,
             meetingPointAddress: true,
+            busPlateNumber: true,
+            driverPhone: true,
             destinationCountry: true
           }
+        },
+        transactions: {
+          orderBy: { createdAt: 'desc' }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -765,14 +836,27 @@ class BookingsService {
       }
 
       if (!passList || passList.length === 0) {
-        const seatNum = parseInt(b.busSeatNumber, 10) || 1;
-        passList = [{
-          seatNumber: seatNum,
-          fullName: `${b.passengerName} ${b.passengerSurname}`,
-          phone: b.contactNumber,
-          finCode: b.passengerPassport || '',
-          isCheckedIn: b.isCheckedIn
-        }];
+        const seatNums = b.busSeatNumber
+          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
+          : [];
+        if (seatNums.length > 0) {
+          passList = seatNums.map((seatNum, idx) => ({
+            seatNumber: seatNum,
+            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
+            phone: b.contactNumber,
+            finCode: b.passengerPassport || '',
+            isCheckedIn: b.isCheckedIn
+          }));
+        } else {
+          const seatsCount = b.seats || 1;
+          passList = Array.from({ length: seatsCount }, (_, idx) => ({
+            seatNumber: idx + 1,
+            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
+            phone: b.contactNumber,
+            finCode: b.passengerPassport || '',
+            isCheckedIn: b.isCheckedIn
+          }));
+        }
       }
 
       const totalAmount = Number(b.totalAmount || 0);
@@ -792,6 +876,9 @@ class BookingsService {
         tourTitle: b.tour ? b.tour.title : 'Tur',
         tourStartDate: b.tour?.startDate,
         tourEndDate: b.tour?.endDate,
+        meetingPointAddress: b.tour?.meetingPointAddress || '',
+        busPlateNumber: b.tour?.busPlateNumber || '',
+        driverPhone: b.tour?.driverPhone || '',
         companyId: b.companyId,
         seats: b.seats || 1,
         busSeatNumber: b.busSeatNumber,
@@ -812,6 +899,7 @@ class BookingsService {
         paymentStatus: b.paymentStatus,
         bookingChannel: b.bookingChannel || 'PLATFORM',
         documents: b.documents,
+        transactions: b.transactions || [],
         passengers: passList,
         isCheckedIn: b.isCheckedIn,
         checkedInAt: b.checkedInAt ? b.checkedInAt.toISOString() : null,
@@ -825,7 +913,11 @@ class BookingsService {
 
   async getVendorStats(companyId) {
     const bookings = await prisma.booking.findMany({
-      where: { companyId, deletedAt: null },
+      where: {
+        companyId,
+        status: { in: ['CONFIRMED', 'COMPLETED'] },
+        deletedAt: null
+      },
       select: {
         id: true,
         status: true,
@@ -878,7 +970,8 @@ class BookingsService {
       where: { id, companyId, deletedAt: null },
       include: {
         tour: true,
-        company: { select: { id: true, name: true, phoneNumber: true, email: true } }
+        company: { select: { id: true, name: true, phoneNumber: true, email: true } },
+        transactions: { orderBy: { createdAt: 'desc' } }
       }
     });
 
@@ -890,14 +983,27 @@ class BookingsService {
     }
 
     if (!passList || passList.length === 0) {
-      const seatNum = parseInt(b.busSeatNumber, 10) || 1;
-      passList = [{
-        seatNumber: seatNum,
-        fullName: `${b.passengerName} ${b.passengerSurname}`,
-        phone: b.contactNumber,
-        finCode: b.passengerPassport || '',
-        isCheckedIn: b.isCheckedIn
-      }];
+      const seatNums = b.busSeatNumber
+        ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
+        : [];
+      if (seatNums.length > 0) {
+        passList = seatNums.map((seatNum, idx) => ({
+          seatNumber: seatNum,
+          fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
+          phone: b.contactNumber,
+          finCode: b.passengerPassport || '',
+          isCheckedIn: b.isCheckedIn
+        }));
+      } else {
+        const seatsCount = b.seats || 1;
+        passList = Array.from({ length: seatsCount }, (_, idx) => ({
+          seatNumber: idx + 1,
+          fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
+          phone: b.contactNumber,
+          finCode: b.passengerPassport || '',
+          isCheckedIn: b.isCheckedIn
+        }));
+      }
     }
 
     const totalAmount = Number(b.totalAmount || 0);
@@ -944,6 +1050,7 @@ class BookingsService {
       paymentStatus: b.paymentStatus,
       bookingChannel: b.bookingChannel || 'PLATFORM',
       documents: b.documents,
+      transactions: b.transactions || [],
       passengers: passList,
       isCheckedIn: b.isCheckedIn,
       checkedInAt: b.checkedInAt ? b.checkedInAt.toISOString() : null,
@@ -985,6 +1092,10 @@ class BookingsService {
       const isFullyPaid = b.paymentStatus === 'PAID' || remainingAmount === 0;
 
       if (passList.length > 0) {
+        const seatCount = Math.max(1, passList.length || b.seats || 1);
+        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
         passList.forEach((p, idx) => {
           roster.push({
             id: `${b.id}-${p.seatNumber || idx + 1}`,
@@ -997,35 +1108,46 @@ class BookingsService {
             status: b.status,
             paymentStatus: b.paymentStatus,
             paymentType: b.paymentType || 'FULL',
-            totalAmount,
-            paidAmount,
-            remainingAmount,
+            totalAmount: perSeatTotal,
+            paidAmount: perSeatPaid,
+            remainingAmount: perSeatRemaining,
+            bookingTotalAmount: totalAmount,
+            seatsCount: seatCount,
             isFullyPaid,
-            hasRemainingDebt: remainingAmount > 0,
+            hasRemainingDebt: perSeatRemaining > 0,
             isCheckedIn: p.isCheckedIn !== undefined ? p.isCheckedIn : b.isCheckedIn,
             checkedInAt: b.checkedInAt
           });
         });
       } else {
-        const seats = b.seats || 1;
-        const baseSeat = parseInt(b.busSeatNumber, 10) || 1;
+        const seatNums = b.busSeatNumber
+          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
+          : [];
+        const seats = seatNums.length > 0 ? seatNums.length : (b.seats || 1);
+        const seatCount = Math.max(1, seats);
+        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
         for (let i = 0; i < seats; i++) {
+          const seatNum = seatNums.length > 0 ? seatNums[i] : i + 1;
           roster.push({
-            id: `${b.id}-${baseSeat + i}`,
+            id: `${b.id}-${seatNum}`,
             bookingId: b.id,
             bookingNumber: b.id,
-            seatNumber: baseSeat + i,
+            seatNumber: seatNum,
             fullName: i === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${i + 1})`,
             phone: b.contactNumber,
             finCode: b.passengerPassport || '',
             status: b.status,
             paymentStatus: b.paymentStatus,
             paymentType: b.paymentType || 'FULL',
-            totalAmount,
-            paidAmount,
-            remainingAmount,
+            totalAmount: perSeatTotal,
+            paidAmount: perSeatPaid,
+            remainingAmount: perSeatRemaining,
+            bookingTotalAmount: totalAmount,
+            seatsCount: seatCount,
             isFullyPaid,
-            hasRemainingDebt: remainingAmount > 0,
+            hasRemainingDebt: perSeatRemaining > 0,
             isCheckedIn: b.isCheckedIn,
             checkedInAt: b.checkedInAt
           });
@@ -1153,7 +1275,22 @@ class BookingsService {
     return { isCheckedIn: newCheckedIn, checkedInAt: newCheckedIn ? new Date().toISOString() : null };
   }
 
+  async assertCanExportManifest(companyId) {
+    if (!companyId) return;
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      include: { plan: true }
+    });
+    const plan = await resolveCompanyPlan(company);
+    const { canExportManifest } = getPlanEntitlements(plan);
+    if (!canExportManifest) {
+      throw ApiError.forbidden('Manifest və Sərnişin siyahısının Excel ixracı Peşəkar (Pro) və yuxarı planlarda aktivdir.');
+    }
+  }
+
   async exportVendorRosterToExcel(tourId, companyId) {
+    await this.assertCanExportManifest(companyId);
+
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, companyId, deletedAt: null }
     });
@@ -1361,6 +1498,10 @@ class BookingsService {
       }
 
       if (passList.length > 0) {
+        const seatCount = Math.max(1, passList.length || b.seats || 1);
+        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
         passList.forEach((p) => {
           const seatNum = parseInt(p.seatNumber, 10) || 1;
           const passObj = {
@@ -1372,11 +1513,13 @@ class BookingsService {
             bookingId: b.id,
             qrToken: b.qrToken,
             paymentStatus,
-            totalAmount,
-            paidAmount,
-            remainingBalance,
+            totalAmount: perSeatTotal,
+            paidAmount: perSeatPaid,
+            remainingBalance: perSeatRemaining,
+            bookingTotalAmount: totalAmount,
+            seatsCount: seatCount,
             isFullyPaid,
-            hasRemainingDebt: remainingBalance > 0,
+            hasRemainingDebt: perSeatRemaining > 0,
             specialNotes,
             checkedInAt: b.checkedInAt,
             checkedInBy: b.checkedInBy
@@ -1385,27 +1528,38 @@ class BookingsService {
           seatAllocation.set(seatNum, passObj);
         });
       } else {
-        const seatNum = parseInt(b.busSeatNumber, 10) || 1;
-        const passObj = {
-          seatNumber: seatNum,
-          fullName: `${b.passengerName} ${b.passengerSurname}`,
-          phone: b.contactNumber,
-          finCode: b.passengerPassport || '',
-          isCheckedIn: !!b.isCheckedIn,
-          bookingId: b.id,
-          qrToken: b.qrToken,
-          paymentStatus,
-          totalAmount,
-          paidAmount,
-          remainingBalance,
-          isFullyPaid,
-          hasRemainingDebt: remainingBalance > 0,
-          specialNotes,
-          checkedInAt: b.checkedInAt,
-          checkedInBy: b.checkedInBy
-        };
-        passengers.push(passObj);
-        seatAllocation.set(seatNum, passObj);
+        const seatNums = b.busSeatNumber
+          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
+          : [];
+        const targetSeats = seatNums.length > 0 ? seatNums : [1];
+        const seatCount = Math.max(1, targetSeats.length || b.seats || 1);
+        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
+        targetSeats.forEach((seatNum, idx) => {
+          const passObj = {
+            seatNumber: seatNum,
+            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
+            phone: b.contactNumber,
+            finCode: b.passengerPassport || '',
+            isCheckedIn: !!b.isCheckedIn,
+            bookingId: b.id,
+            qrToken: b.qrToken,
+            paymentStatus,
+            totalAmount: perSeatTotal,
+            paidAmount: perSeatPaid,
+            remainingBalance: perSeatRemaining,
+            bookingTotalAmount: totalAmount,
+            seatsCount: seatCount,
+            isFullyPaid,
+            hasRemainingDebt: perSeatRemaining > 0,
+            specialNotes,
+            checkedInAt: b.checkedInAt,
+            checkedInBy: b.checkedInBy
+          };
+          passengers.push(passObj);
+          seatAllocation.set(seatNum, passObj);
+        });
       }
     });
 
@@ -1852,6 +2006,8 @@ class BookingsService {
    * Export guide manifest to Excel
    */
   async exportGuideManifest(tourId, companyId) {
+    await this.assertCanExportManifest(companyId);
+
     const manifest = await this.getGuideManifest(tourId, companyId);
     const { tour, passengers } = manifest;
 

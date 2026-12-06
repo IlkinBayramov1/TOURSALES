@@ -6,6 +6,7 @@ import PDFGenerator from '../../utils/pdf-generator.js';
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { resolveCompanyPlan, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 const resolveScopedCompanyId = (req) => {
   if (req.user.role === ROLES.SUPERADMIN) {
@@ -112,13 +113,21 @@ class FinanceController {
     const { bookingId } = req.params;
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { tour: true, company: true }
+      include: { tour: true, company: { include: { plan: true } } }
     });
     if (!booking || booking.deletedAt) {
       throw ApiError.notFound('Rezervasiya tapılmadı.');
     }
     if (!verifyBookingInvoiceAccess(req.user, booking)) {
       throw ApiError.forbidden('Bu rezervasiyanın e-Qaimə sənədinə giriş icazəniz yoxdur.');
+    }
+
+    if (req.user.role !== ROLES.SUPERADMIN) {
+      const plan = await resolveCompanyPlan(booking.company);
+      const entitlements = getPlanEntitlements(plan);
+      if (!entitlements.canExportEQaime) {
+        throw ApiError.forbidden('Avtomatlaşdırılmış e-Qaimə XML ixracı Biznes (99 AZN) və Korporativ (149 AZN) planlarında aktivdir.');
+      }
     }
 
     const result = await taxEngine.generateInvoiceForBooking(bookingId, booking);

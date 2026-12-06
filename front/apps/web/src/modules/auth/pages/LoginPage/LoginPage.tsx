@@ -12,10 +12,12 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated } = useAuth();
-  const fromState = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-  const from = fromState?.pathname
-    ? `${fromState.pathname}${fromState.search || ''}${fromState.hash || ''}`
-    : '/';
+  const fromState = (location.state as { from?: string | { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const from = typeof fromState === 'string'
+    ? fromState
+    : fromState?.pathname
+      ? `${fromState.pathname}${fromState.search || ''}${fromState.hash || ''}`
+      : '/';
 
   const { handleLogin, handleVerify2FA, loading } = useAuthActions();
   const [show2FA, setShow2FA] = useState(false);

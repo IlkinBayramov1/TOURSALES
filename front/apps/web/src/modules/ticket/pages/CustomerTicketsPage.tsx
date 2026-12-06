@@ -226,12 +226,12 @@ export const CustomerTicketsPage: React.FC = () => {
                     <span>Cavabdeh: {t.company?.name || 'Müştəri Dəstəyi'}</span>
                     <span>•</span>
                     <span>Son yenilənmə: {new Date(t.updatedAt).toLocaleDateString('az-AZ')}</span>
-                    {t.messages && t.messages.length > 0 && (
+                    {((t as any).messagesCount ?? (t as any)._count?.messages ?? t.messages?.length ?? 0) > 0 && (
                       <>
                         <span>•</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <MessageSquare size={13} />
-                          {t.messages.length} mesaj
+                          {(t as any).messagesCount ?? (t as any)._count?.messages ?? t.messages?.length ?? 0} mesaj
                         </span>
                       </>
                     )}

@@ -7,12 +7,29 @@ interface AdPackagesGridProps {
   packages: AdPackage[];
   loading?: boolean;
   onSelectPackage: (pkg: AdPackage) => void;
+  adDiscountPercent?: number;
+  planName?: string;
 }
+
+const getDiscountBadgeLabel = (discountPercent: number, planName?: string): string => {
+  if (planName) {
+    const clean = planName.replace(/\s*plan[ıi]?/i, '').trim();
+    return `-${discountPercent}% ${clean}`;
+  }
+  if (discountPercent >= 20) return `-${discountPercent}% Korporativ`;
+  if (discountPercent >= 15) return `-${discountPercent}% Biznes`;
+  if (discountPercent >= 10) return `-${discountPercent}% Pro`;
+  return `-${discountPercent}%`;
+};
+
+const formatPrice = (val: number): string => (Number.isInteger(val) ? val.toFixed(0) : val.toFixed(2));
 
 export const AdPackagesGrid: React.FC<AdPackagesGridProps> = ({
   packages,
   loading,
-  onSelectPackage
+  onSelectPackage,
+  adDiscountPercent = 0,
+  planName,
 }) => {
   if (loading) {
     return (
@@ -52,8 +69,25 @@ export const AdPackagesGrid: React.FC<AdPackagesGridProps> = ({
             </div>
 
             <div className="package-pricing">
-              <span className="package-price">{Number(pkg.price).toFixed(0)}</span>
-              <span className="package-currency">AZN / kampaniya</span>
+              {adDiscountPercent > 0 ? (
+                <div className="package-pricing-discounted">
+                  <div className="package-price-discount-row">
+                    <span className="package-price-original">{formatPrice(Number(pkg.price))} AZN</span>
+                    <span className="package-discount-pill">{getDiscountBadgeLabel(adDiscountPercent, planName)}</span>
+                  </div>
+                  <div className="package-price-final-row">
+                    <span className="package-price">
+                      {formatPrice(Number((Number(pkg.price) * (1 - adDiscountPercent / 100)).toFixed(2)))}
+                    </span>
+                    <span className="package-currency">AZN / kampaniya</span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <span className="package-price">{Number(pkg.price).toFixed(0)}</span>
+                  <span className="package-currency">AZN / kampaniya</span>
+                </>
+              )}
             </div>
 
             <ul className="package-features-list">

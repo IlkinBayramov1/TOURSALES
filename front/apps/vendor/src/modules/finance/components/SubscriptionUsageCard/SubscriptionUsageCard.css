@@ -74,6 +74,12 @@
   animation: pulseWarning 2s infinite ease-in-out;
 }
 
+.sub-days-pill.neutral {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
 @keyframes pulseWarning {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.75; }
@@ -111,6 +117,13 @@
 }
 
 /* Auto Renew Toggle */
+.sub-auto-renew-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
 .sub-auto-renew-toggle {
   display: flex;
   align-items: center;
@@ -121,6 +134,30 @@
   padding: 8px 14px;
   border-radius: 12px;
   user-select: none;
+}
+
+.sub-auto-renew-toggle.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sub-owner-only-note {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.sub-toggle-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .sub-auto-renew-toggle input {
@@ -239,6 +276,37 @@
   color: #94a3b8;
   display: flex;
   justify-content: flex-end;
+}
+
+.sub-quota-box.locked {
+  background: #f8fafc;
+  border-style: dashed;
+  border-color: #cbd5e1;
+}
+
+.sub-quota-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.sub-quota-locked-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
 }
 
 .sub-progress-hint {

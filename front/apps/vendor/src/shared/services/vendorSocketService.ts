@@ -20,6 +20,7 @@ const resolveSocketUrl = (): string => {
 class VendorSocketService {
   private socket: Socket | null = null;
   private registeredUserId: string | null = null;
+  private lastToken: string | null = null;
   private currentChatRoom: string | null = null;
   private joinedTicketRooms: Set<string> = new Set();
   private joinedTourRooms: Set<string> = new Set();
@@ -33,8 +34,11 @@ class VendorSocketService {
     const token = vendorStorage.getToken();
 
     if (this.socket) {
-      if (token) {
+      if (token && token !== this.lastToken) {
         this.socket.auth = { token };
+        this.lastToken = token;
+        this.socket.disconnect().connect();
+        return;
       }
       if (!this.socket.connected) {
         this.socket.connect();
@@ -44,6 +48,7 @@ class VendorSocketService {
       return;
     }
 
+    this.lastToken = token;
     const socketUrl = resolveSocketUrl();
 
     this.socket = io(socketUrl, {
@@ -92,6 +97,7 @@ class VendorSocketService {
       this.socket = null;
     }
     this.registeredUserId = null;
+    this.lastToken = null;
     this.currentChatRoom = null;
     this.joinedTicketRooms.clear();
     this.joinedTourRooms.clear();

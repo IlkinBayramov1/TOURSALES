@@ -76,7 +76,7 @@ class AuthController {
   });
 
   getSessions = asyncHandler(async (req, res) => {
-    const result = await authService.getSessions(req.user.id);
+    const result = await authService.getSessions(req.user.id, req.token);
     return res.json({
       status: 'success',
       msg: 'Aktiv sessiyalar siyahısı gətirildi.',
@@ -96,7 +96,8 @@ class AuthController {
   });
 
   killOtherSessions = asyncHandler(async (req, res) => {
-    const result = await authService.killOtherSessions(req.user.id, req.token);
+    const currentRefreshToken = req.body?.refreshToken || req.headers['x-refresh-token'] || null;
+    const result = await authService.killOtherSessions(req.user.id, req.token, currentRefreshToken);
     return res.json({
       status: 'success',
       msg: 'Digər bütün aktiv sessiyalar sonlandırıldı.',

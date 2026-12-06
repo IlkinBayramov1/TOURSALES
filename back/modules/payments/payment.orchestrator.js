@@ -5,7 +5,9 @@ import env from '../../config/env.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 import ledgerService from '../finance/ledger.service.js';
+import notificationsService from '../notifications/notifications.service.js';
 import whatsappProvider from '../notifications/whatsapp.provider.js';
+import { resolveCompanyPlan, getCommissionRateForTour } from '../subscriptions/plan.helper.js';
 import {
   StripeAdapter,
   BirBankAdapter,
@@ -14,7 +16,8 @@ import {
   MilliONAdapter,
   TamKartAdapter,
   BolkartAdapter,
-  AlbaliAdapter
+  AlbaliAdapter,
+  CardAdapter
 } from './payment.provider.js';
 
 const AMOUNT_TOLERANCE = 0.02;
@@ -30,6 +33,7 @@ class PaymentOrchestrator {
     this.registerProvider(new TamKartAdapter());
     this.registerProvider(new BolkartAdapter());
     this.registerProvider(new AlbaliAdapter());
+    this.registerProvider(new CardAdapter());
   }
 
   registerProvider(adapter) {
@@ -124,6 +128,7 @@ class PaymentOrchestrator {
 
     const { bookingId, amount, status, paymentType = 'FULL' } = payload || {};
     let notificationContext = null;
+    let cancelledSeatsContext = null;
     let processingStatus = 'PROCESSED';
 
     try {
@@ -168,10 +173,8 @@ class PaymentOrchestrator {
             }
 
             const tour = booking.tour;
-            const plan = tour?.company?.plan;
-            const commissionRate = plan
-              ? Number(tour.type === 'DOMESTIC' ? plan.domesticCommission : plan.foreignCommission)
-              : 10.0;
+            const plan = await resolveCompanyPlan(tour?.company);
+            const commissionRate = getCommissionRateForTour(plan, tour?.type);
 
             const totalDec = new Prisma.Decimal(paidTxAmount.toFixed(2));
             const commDec = totalDec.mul(new Prisma.Decimal(commissionRate)).div(100).toDecimalPlaces(4);
@@ -193,7 +196,11 @@ class PaymentOrchestrator {
               updatedPaidAmount = Number(booking.totalAmount);
               updatedRemainingAmount = 0.0;
               balancePaidAt = new Date();
+            } else if (!balancePaidAt && updatedRemainingAmount <= 0.01 && (booking.paymentType === 'DEPOSIT' || booking.depositPaidAt)) {
+              balancePaidAt = new Date();
             }
+
+            const wasAlreadyConfirmed = booking.status === 'CONFIRMED';
 
             // Booking statusunu yeniləmək
             await tx.booking.update({
@@ -231,12 +238,13 @@ class PaymentOrchestrator {
               }
             });
 
-            // Şirkətin əlçatan balansının artırılması
+            // Şirkətin balansının artırılması (Aktiv turlar üçün Escrow / pendingBalance, bitmiş turlar üçün availableBalance)
+            const isTourActive = tour?.endDate && new Date(tour.endDate) > new Date();
             await tx.company.update({
               where: { id: booking.companyId },
-              data: {
-                availableBalance: { increment: netDec }
-              }
+              data: isTourActive
+                ? { pendingBalance: { increment: netDec } }
+                : { availableBalance: { increment: netDec } }
             });
 
             // Ledger İkiqat yazılışı
@@ -249,7 +257,114 @@ class PaymentOrchestrator {
               description: `${adapter.name} ${paymentType} Ödənişi Webhook İdempotent Təsdiqi`
             }, tx);
 
-            notificationContext = { booking, tour, paidTxAmount, paymentType };
+            // Müştəri loyallıq xalı və kampaniya istifadəsi (yalnız əvvəlcədən qeyd olunmayıbsa)
+            const customer = await tx.user.findFirst({
+              where: { email: booking.contactEmail, deletedAt: null }
+            });
+
+            if (customer) {
+              const existingLoyalty = await tx.loyaltyHistory.findFirst({
+                where: {
+                  userId: customer.id,
+                  actionType: 'EARNED',
+                  description: { contains: booking.id }
+                }
+              });
+
+              if (!existingLoyalty) {
+                const pointsEarned = tour?.type === 'DOMESTIC' ? 10 : 20;
+                await tx.user.update({
+                  where: { id: customer.id },
+                  data: { loyaltyPoints: { increment: pointsEarned } }
+                });
+
+                const lyhId = await generateUniqueId('LYH', 'loyaltyHistory');
+                await tx.loyaltyHistory.create({
+                  data: {
+                    id: lyhId,
+                    userId: customer.id,
+                    actionType: 'EARNED',
+                    points: pointsEarned,
+                    description: `${tour?.title || booking.id} tur rezervasiyasından xal qazanıldı (${booking.id}).`
+                  }
+                });
+              }
+            }
+
+            if (booking.promoCode) {
+              const campaign = await tx.campaign.findUnique({
+                where: { promoCode: String(booking.promoCode).trim().toUpperCase() }
+              });
+              if (campaign) {
+                const existingUsage = customer
+                  ? await tx.campaignUsage.findFirst({
+                      where: { campaignId: campaign.id, userId: customer.id }
+                    })
+                  : null;
+                if (!existingUsage) {
+                  await tx.campaign.update({
+                    where: { id: campaign.id },
+                    data: { usedCount: { increment: 1 } }
+                  });
+                  if (customer) {
+                    const cuId = await generateUniqueId('CPU', 'campaignUsage');
+                    await tx.campaignUsage.create({
+                      data: {
+                        id: cuId,
+                        campaignId: campaign.id,
+                        userId: customer.id
+                      }
+                    });
+                  }
+                }
+              }
+            }
+
+            notificationContext = {
+              booking,
+              tour,
+              paidTxAmount,
+              paymentType,
+              customerId: customer?.id || null,
+              wasAlreadyConfirmed
+            };
+          }
+        } else if (status === 'FAILED' || status === 'CANCELLED') {
+          const booking = await tx.booking.findFirst({
+            where: { id: bookingId, deletedAt: null }
+          });
+
+          if (!booking) {
+            processingStatus = 'BOOKING_NOT_FOUND';
+          } else if (booking.status === 'PENDING' && Number(booking.paidAmount) === 0) {
+            await tx.booking.update({
+              where: { id: bookingId },
+              data: {
+                status: 'CANCELLED',
+                paymentStatus: 'FAILED'
+              }
+            });
+
+            if (booking.promoCode) {
+              const campaign = await tx.campaign.findUnique({
+                where: { promoCode: String(booking.promoCode).trim().toUpperCase() }
+              });
+              if (campaign && campaign.usedCount > 0) {
+                await tx.campaign.update({
+                  where: { id: campaign.id },
+                  data: { usedCount: { decrement: 1 } }
+                });
+              }
+            }
+
+            const seatNums = booking.busSeatNumber
+              ? booking.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
+              : [];
+
+            cancelledSeatsContext = { tourId: booking.tourId, seatNums };
+            processingStatus = 'BOOKING_CANCELLED';
+          } else {
+            processingStatus = 'SKIPPED_NON_PENDING';
           }
         }
 
@@ -266,27 +381,60 @@ class PaymentOrchestrator {
       throw err;
     }
 
-    // WhatsApp Bildirişi Göndərmə (Tranzaksiyadan kənarda - uğursuzluq ödənişi geri qaytarmır)
+    if (cancelledSeatsContext && cancelledSeatsContext.seatNums.length > 0) {
+      notificationsService.broadcastSeatReleased(cancelledSeatsContext.tourId, cancelledSeatsContext.seatNums);
+    }
+
+    // Bildiriş və WhatsApp Göndərmə (Tranzaksiyadan kənarda - uğursuzluq ödənişi geri qaytarmır)
     if (notificationContext) {
-      const { booking, tour, paidTxAmount, paymentType: confirmedType } = notificationContext;
+      const {
+        booking,
+        tour,
+        paidTxAmount,
+        paymentType: confirmedType,
+        customerId,
+        wasAlreadyConfirmed
+      } = notificationContext;
       const frontendUrl = (env.FRONTEND_WEB_URL || 'http://localhost:5173').replace(/\/+$/, '');
 
       try {
+        if (!wasAlreadyConfirmed) {
+          notificationsService.send({
+            userId: customerId || null,
+            type: 'BOOKING_CONFIRMED',
+            title: tour?.type === 'FOREIGN' ? 'Beynəlxalq Rezervasiyanız Təsdiqləndi' : 'Rezervasiyanız təsdiqləndi',
+            message: tour?.type === 'FOREIGN'
+              ? `${tour?.title || booking.id} beynəlxalq turu üçün ${booking.seats} nəfərlik aviabilet və otel rezervasiyanız uğurla təsdiqləndi. Bilet ID: ${booking.id}`
+              : `${tour?.title || booking.id} turu üçün ${booking.seats} yerlik biletiniz uğurla bron edildi. Bilet ID: ${booking.id}`,
+            email: booking.contactEmail
+          });
+        }
+
         if (confirmedType === 'DEPOSIT') {
-          const balancePaymentUrl = `${frontendUrl}/pay/balance/${booking.id}?token=${booking.balanceToken}`;
-          const remainingAfterDeposit = Math.max(0, Number((Number(booking.totalAmount) - paidTxAmount).toFixed(2)));
-          await whatsappProvider.sendWhatsAppMessage({
-            to: booking.contactNumber,
-            templateName: 'deposit_confirmation',
-            bodyText: `Hörmətli ${booking.passengerName}, ${tour.title} turu üçün ${paidTxAmount} AZN məbləğində depozit ödənişiniz qəbul edildi. Qalan ${remainingAfterDeposit} AZN məbləğin son ödəniş tarixi: ${booking.depositDueDate ? new Date(booking.depositDueDate).toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl'}. Qalıq ödəniş linkiniz: ${balancePaymentUrl}`,
-            bookingId: booking.id
+          const alreadySent = await prisma.notificationDeliveryLog.findFirst({
+            where: { bookingId: booking.id, templateName: 'deposit_confirmation' }
           });
+          if (!alreadySent) {
+            const balancePaymentUrl = `${frontendUrl}/pay/balance/${booking.id}?token=${booking.balanceToken}`;
+            const remainingAfterDeposit = Math.max(0, Number((Number(booking.totalAmount) - paidTxAmount).toFixed(2)));
+            await whatsappProvider.sendWhatsAppMessage({
+              to: booking.contactNumber,
+              templateName: 'deposit_confirmation',
+              bodyText: `Hörmətli ${booking.passengerName}, ${tour.title} turu üçün ${paidTxAmount} AZN məbləğində depozit ödənişiniz qəbul edildi. Qalan ${remainingAfterDeposit} AZN məbləğin son ödəniş tarixi: ${booking.depositDueDate ? new Date(booking.depositDueDate).toLocaleDateString('az-AZ') : 'Turdan 5 gün əvvəl'}. Qalıq ödəniş linkiniz: ${balancePaymentUrl}`,
+              bookingId: booking.id
+            });
+          }
         } else {
-          await whatsappProvider.sendBookingConfirmationTemplate({
-            booking,
-            tour,
-            voucherUrl: `${frontendUrl}/voucher/${booking.id}`
+          const alreadySent = await prisma.notificationDeliveryLog.findFirst({
+            where: { bookingId: booking.id, templateName: { in: ['booking_confirmation', 'booking_confirmed'] } }
           });
+          if (!alreadySent) {
+            await whatsappProvider.sendBookingConfirmationTemplate({
+              booking,
+              tour,
+              voucherUrl: `${frontendUrl}/voucher/${booking.id}`
+            });
+          }
         }
       } catch (notifErr) {
         console.error('[Payment Notification Error]:', notifErr.message);
@@ -297,7 +445,7 @@ class PaymentOrchestrator {
   }
 
   // 3. Test və Simulyasiya: Dərhal Uğurlu Ödənişi Təsdiqləmək (Yalnız qeyri-production mühitlərdə)
-  async simulatePaymentSuccess({ bookingId, paymentType = 'FULL', amount }) {
+  async simulatePaymentSuccess({ bookingId, paymentType = 'FULL', amount, provider = 'BIRBANK' }) {
     if (env.NODE_ENV === 'production') {
       throw ApiError.forbidden('Ödəniş simulyasiyası production mühitində qadağandır.');
     }
@@ -316,7 +464,7 @@ class PaymentOrchestrator {
 
     const idempotencyKey = `sim_${bookingId}_${paymentType}_${crypto.randomBytes(6).toString('hex')}`;
     return this.handleWebhook({
-      provider: 'BIRBANK',
+      provider,
       idempotencyKey,
       payload: {
         bookingId,

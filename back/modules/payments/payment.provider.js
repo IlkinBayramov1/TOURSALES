@@ -321,3 +321,29 @@ export class AlbaliAdapter extends PaymentProvider {
     return { success: true, refundId: `ab_ref_${Date.now()}` };
   }
 }
+
+export class CardAdapter extends PaymentProvider {
+  constructor() {
+    super('CARD', ['x-card-signature', 'x-webhook-signature']);
+  }
+
+  async createPayment({ bookingId, amount, currency = 'AZN', installmentMonths = 1 }) {
+    const providerTransactionId = `CARD_${bookingId}_${Date.now()}`;
+    const installmentQuery = installmentMonths > 1 ? `&installments=${installmentMonths}` : '';
+    return {
+      provider: this.name,
+      providerTransactionId,
+      paymentUrl: `https://pay.toursales.az/card/${providerTransactionId}?amount=${amount}&currency=${currency}${installmentQuery}`,
+      status: 'PENDING',
+      installmentMonths
+    };
+  }
+
+  async getPaymentStatus(providerTransactionId) {
+    return { status: 'PAID', providerTransactionId };
+  }
+
+  async refund() {
+    return { success: true, refundId: `card_ref_${Date.now()}` };
+  }
+}

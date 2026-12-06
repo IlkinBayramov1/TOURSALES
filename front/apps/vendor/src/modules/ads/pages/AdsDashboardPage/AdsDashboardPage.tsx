@@ -27,6 +27,8 @@ export const AdsDashboardPage: React.FC = () => {
   const [packages, setPackages] = useState<AdPackage[]>([]);
   const [kpi, setKpi] = useState<VendorAdsKPI['summary'] | undefined>(undefined);
   const [availableBalance, setAvailableBalance] = useState<number>(0);
+  const [adDiscountPercent, setAdDiscountPercent] = useState<number>(0);
+  const [planName, setPlanName] = useState<string>('');
 
   // Modals state
   const [isAdModalOpen, setIsAdModalOpen] = useState(false);
@@ -43,12 +45,13 @@ export const AdsDashboardPage: React.FC = () => {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [adsData, promosData, packagesData, kpiData, financeData] = await Promise.all([
+      const [adsData, promosData, packagesData, kpiData, financeData, subData] = await Promise.all([
         vendorAdsApi.getAds(),
         vendorAdsApi.getPromoCodes(),
         vendorAdsApi.getPackages(),
         vendorAdsApi.getKPI(),
-        vendorFinanceApi.getBalance().catch(() => ({ availableBalance: 0 }))
+        vendorFinanceApi.getBalance().catch(() => ({ availableBalance: 0 })),
+        vendorFinanceApi.getCurrentSubscription().catch(() => null),
       ]);
 
       setAds(adsData);
@@ -56,6 +59,8 @@ export const AdsDashboardPage: React.FC = () => {
       setPackages(packagesData);
       setKpi(kpiData?.summary);
       setAvailableBalance(Number(financeData?.availableBalance || 0));
+      setAdDiscountPercent(Number(subData?.entitlements?.adDiscountPercent || 0));
+      setPlanName(subData?.planName || '');
     } catch (err) {
       console.error('Reklam məlumatlarının yüklənməsində xəta:', err);
     } finally {
@@ -296,6 +301,8 @@ export const AdsDashboardPage: React.FC = () => {
           packages={packages}
           loading={loading}
           onSelectPackage={handleSelectPackageFromGrid}
+          adDiscountPercent={adDiscountPercent}
+          planName={planName}
         />
       )}
 
@@ -307,6 +314,8 @@ export const AdsDashboardPage: React.FC = () => {
         packages={packages}
         preselectedPackageId={preselectedPackageId}
         availableBalance={availableBalance}
+        adDiscountPercent={adDiscountPercent}
+        planName={planName}
       />
 
       <CreatePromoModal

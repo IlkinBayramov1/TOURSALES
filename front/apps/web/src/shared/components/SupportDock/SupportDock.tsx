@@ -2,12 +2,65 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Headset, X, MessageSquare, Sparkles, MessageCircle, ChevronUp } from 'lucide-react';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';
 import { AiTravelConciergeModal } from '@/modules/ai-concierge/components/AiTravelConciergeModal/AiTravelConciergeModal';
+import { useAuth } from '@/shared/context/AuthContext';
+import { useSocket } from '@/shared/context/SocketContext';
+import { chatApi } from '@/modules/chat/api/chatApi';
 import './SupportDock.css';
 
 export const SupportDock: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  const { socketService } = useSocket();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const dockRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnreadChatCount(0);
+      return;
+    }
+
+    let isMounted = true;
+    const refreshUnread = async () => {
+      try {
+        const convs = await chatApi.getMyConversations();
+        if (!isMounted) return;
+        const total = convs.reduce((sum, c) => sum + (c.unreadCountUser || 0), 0);
+        setUnreadChatCount(total);
+      } catch {
+        // silent
+      }
+    };
+
+    refreshUnread();
+
+    const unsubNewMsg = socketService.onNewMessage((msg: any) => {
+      if (msg?.senderRole !== 'USER') {
+        refreshUnread();
+      }
+    });
+    const unsubConvUpdated = socketService.onConversationUpdated(() => {
+      refreshUnread();
+    });
+    const unsubChatRead = socketService.onChatRead((data) => {
+      if (data?.readerRole === 'USER') {
+        refreshUnread();
+      }
+    });
+    const handleChatUpdated = () => {
+      refreshUnread();
+    };
+    window.addEventListener('chat:updated', handleChatUpdated);
+
+    return () => {
+      isMounted = false;
+      unsubNewMsg();
+      unsubConvUpdated();
+      unsubChatRead();
+      window.removeEventListener('chat:updated', handleChatUpdated);
+    };
+  }, [isAuthenticated, socketService]);
 
   useEffect(() => {
     const handleGlobalAiOpen = () => {
@@ -66,6 +119,11 @@ export const SupportDock: React.FC = () => {
                 <strong>Canlı Çat</strong>
                 <small>Operatorla birbaşa yazışma</small>
               </span>
+              {unreadChatCount > 0 && (
+                <span className="web-support-dock-unread-badge">
+                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -120,6 +178,11 @@ export const SupportDock: React.FC = () => {
             strokeWidth={1.75}
             className={`web-support-dock-chevron ${isExpanded ? 'rotated' : ''}`}
           />
+          {unreadChatCount > 0 && (
+            <span className="web-support-dock-trigger-badge">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
         </button>
       </div>
 

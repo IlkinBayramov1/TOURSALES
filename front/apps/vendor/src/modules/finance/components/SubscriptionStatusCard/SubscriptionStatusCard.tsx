@@ -28,9 +28,10 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({ 
     }
   }, [subscription]);
 
-  const planName = data?.planName || 'Peşəkar (Pro)';
-  const commissionRate = data?.commissionRate ?? 5;
-  const maxTours = data?.maxTours ?? 50;
+  const planName = data?.planName || 'Başlanğıc (Starter)';
+  const domesticCommission = data?.domesticCommission ?? data?.commissionRate ?? 10;
+  const foreignCommission = data?.foreignCommission ?? data?.commissionRate ?? 10;
+  const maxTours = data?.maxTours ?? 5;
   const activeToursCount = data?.activeToursCount ?? 0;
 
   return (
@@ -40,7 +41,7 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({ 
         <h3 className="sub-title">{planName}</h3>
         <div className="sub-details">
           <div className="sub-detail-item">
-            Platform Komissiyası: <strong>{commissionRate}%</strong>
+            Platform Komissiyası: <strong>Daxili: {domesticCommission}% / Xarici: {foreignCommission}%</strong>
           </div>
           <div className="sub-detail-item">
             Aktiv Turlar: <strong>{activeToursCount} / {maxTours === -1 ? 'Limitsiz' : maxTours}</strong>

@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Spinner, Badge } from '@toursales/ui';
-import { SubscriptionPlan } from '@toursales/types';
-import { vendorFinanceApi, CurrentSubscriptionInfo } from '../../vendorFinanceApi';
+import { Button, Spinner } from '@toursales/ui';
+import { vendorFinanceApi, CurrentSubscriptionInfo, VendorSubscriptionPlan } from '../../vendorFinanceApi';
 import { SubscriptionUsageCard } from '../../components/SubscriptionUsageCard/SubscriptionUsageCard';
 import { PlanUpgradeModal } from '../../components/PlanUpgradeModal/PlanUpgradeModal';
 import { PlanComparisonMatrix } from '../../components/PlanComparisonMatrix/PlanComparisonMatrix';
 import { BillingInvoicesTable } from '../../components/BillingInvoicesTable/BillingInvoicesTable';
 import { InvoicePrintModal } from '../../components/InvoicePrintModal/InvoicePrintModal';
 import { SubscriptionFaq } from '../../components/SubscriptionFaq/SubscriptionFaq';
-import { CheckCircle2, ArrowLeft, Sparkles, Check } from 'lucide-react';
+import { CheckCircle2, ArrowLeft, Sparkles, Check, AlertCircle, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './SubscriptionPage.css';
@@ -16,16 +15,17 @@ import './SubscriptionPage.css';
 export const SubscriptionPage: React.FC = () => {
   const { activeAgencyRole } = useVendorAuth();
   const canManageSubscription = activeAgencyRole === 'OWNER';
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [plans, setPlans] = useState<VendorSubscriptionPlan[]>([]);
   const [currentSub, setCurrentSub] = useState<CurrentSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Billing Cycle Toggle
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
 
   // Modals state
-  const [selectedTargetPlan, setSelectedTargetPlan] = useState<SubscriptionPlan | null>(null);
+  const [selectedTargetPlan, setSelectedTargetPlan] = useState<VendorSubscriptionPlan | null>(null);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [refreshCounter, setRefreshCounter] = useState(0);
@@ -33,6 +33,7 @@ export const SubscriptionPage: React.FC = () => {
   const loadData = async () => {
     try {
       setLoading(true);
+      setError(null);
       const [plansData, subData] = await Promise.all([
         vendorFinanceApi.getSubscriptions(),
         vendorFinanceApi.getCurrentSubscription(),
@@ -41,6 +42,7 @@ export const SubscriptionPage: React.FC = () => {
       setCurrentSub(subData);
     } catch (err) {
       console.error('Abunəlik planları yüklənmədi:', err);
+      setError('Abunəlik məlumatları yüklənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.');
     } finally {
       setLoading(false);
     }
@@ -50,7 +52,7 @@ export const SubscriptionPage: React.FC = () => {
     loadData();
   }, []);
 
-  const handleOpenUpgradeModal = (plan: SubscriptionPlan) => {
+  const handleOpenUpgradeModal = (plan: VendorSubscriptionPlan) => {
     setSelectedTargetPlan(plan);
     setIsUpgradeModalOpen(true);
   };
@@ -92,12 +94,24 @@ export const SubscriptionPage: React.FC = () => {
           <Spinner size="lg" />
           <p>Məlumatlar hazırlanır...</p>
         </div>
+      ) : error ? (
+        <div className="sub-error-banner">
+          <div className="sub-error-content">
+            <AlertCircle size={20} />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadData}>
+            <RefreshCw size={14} />
+            <span>Yenidən cəhd et</span>
+          </Button>
+        </div>
       ) : (
         <>
           {/* 1. Current Subscription & Usage Widget */}
           {currentSub && (
             <SubscriptionUsageCard
               subscription={currentSub}
+              canManageSubscription={canManageSubscription}
               onRefresh={() => {
                 loadData();
                 setRefreshCounter((c) => c + 1);
@@ -142,8 +156,10 @@ export const SubscriptionPage: React.FC = () => {
                   key={plan.id}
                   className={`plan-card ${plan.isPopular ? 'featured' : ''} ${isCurrent ? 'active-plan' : ''}`}
                 >
-                  {plan.isPopular && <div className="popular-badge">Ən Çox Seçilən</div>}
-                  {isCurrent && <div className="current-badge">Hazırkı Planınız</div>}
+                  <div className="plan-card-badges">
+                    {plan.isPopular && <span className="popular-badge">Ən Çox Seçilən</span>}
+                    {isCurrent && <span className="current-badge">Hazırkı Planınız</span>}
+                  </div>
 
                   <h2 className="plan-name">{plan.name}</h2>
                   <div className="plan-price">
@@ -158,13 +174,24 @@ export const SubscriptionPage: React.FC = () => {
                   )}
 
                   <div className="plan-comm-tag">
-                    Daxili Komissiya: <strong>{plan.commissionRate ?? 5}%</strong>
+                    Komissiya: <strong>Daxili: {plan.domesticCommission ?? plan.commissionRate ?? 10}% / Xarici: {plan.foreignCommission ?? plan.commissionRate ?? 10}%</strong>
                   </div>
 
                   <ul className="plan-features">
-                    {plan.features?.map((feat, idx) => (
+                    {(plan.features && plan.features.length > 0
+                      ? plan.features
+                      : [
+                          plan.maxTours === -1 ? 'Limitsiz aktiv tur elanı' : `${plan.maxTours ?? 5} aktiv tur elanı`,
+                          plan.maxMembers === -1 ? 'Limitsiz komanda üzvü' : `${plan.maxMembers ?? 1} komanda üzvü`,
+                          plan.maxApiKeys === -1
+                            ? 'Limitsiz API açarı'
+                            : plan.maxApiKeys && plan.maxApiKeys > 0
+                            ? `${plan.maxApiKeys} API açarı`
+                            : 'Standart platforma dəstəyi',
+                        ]
+                    ).map((feat, idx) => (
                       <li key={idx}>
-                        <Check size={16} className="check" />
+                        <Check size={14} className="check" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -187,6 +214,7 @@ export const SubscriptionPage: React.FC = () => {
           <PlanComparisonMatrix
             plans={plans}
             currentPlanId={currentPlanId}
+            billingCycle={billingCycle}
             canManageSubscription={canManageSubscription}
             onSelectPlan={(planId) => {
               const target = plans.find((p) => p.id === planId);

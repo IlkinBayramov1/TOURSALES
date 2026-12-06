@@ -182,7 +182,7 @@ class SeatService {
       this.seatLocks.set(lockKey, { userId, expiresAt: expiresAt.getTime() });
     }
 
-    notificationsService.broadcastSeatLocked(tourId, parsedSeats, 'LOCKED', expiresAt);
+    notificationsService.broadcastSeatLocked(tourId, parsedSeats, userId, expiresAt);
 
     return {
       tourId,
@@ -270,7 +270,7 @@ class SeatService {
     }
 
     if (extendedSeats.length > 0) {
-      notificationsService.broadcastSeatLocked(tourId, extendedSeats, 'LOCKED', newExpiresAt);
+      notificationsService.broadcastSeatLocked(tourId, extendedSeats, userId, newExpiresAt);
     }
 
     return {
@@ -346,7 +346,10 @@ class SeatService {
       reason
     });
 
-    notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt);
+    notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt, {
+      isVendorHold: true,
+      holdReason: reason
+    });
     return {
       tourId,
       seatNumber: parsedSeat,

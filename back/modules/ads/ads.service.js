@@ -1,6 +1,7 @@
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
+import { resolveCompanyPlan, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 function parseFirstTourImage(imagesField) {
   if (!imagesField) return null;
@@ -59,13 +60,20 @@ class AdsService {
     const adPackage = await prisma.adPackage.findUnique({ where: { id: packageId } });
     if (!adPackage) throw ApiError.notFound('Reklam paketi tapılmadı.');
 
-    const company = await prisma.company.findUnique({ where: { id: companyId } });
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      include: { plan: true }
+    });
     if (!company) throw ApiError.notFound('Şirkət tapılmadı.');
 
-    const price = Number(adPackage.price);
-    if (!Number.isFinite(price) || price < 0) {
+    const plan = await resolveCompanyPlan(company);
+    const { adDiscountPercent } = getPlanEntitlements(plan);
+
+    const originalPrice = Number(adPackage.price);
+    if (!Number.isFinite(originalPrice) || originalPrice < 0) {
       throw ApiError.badRequest('Reklam paketi qiyməti etibarsızdır.');
     }
+    const price = Math.round(originalPrice * (1 - adDiscountPercent / 100) * 100) / 100;
 
     let tour = null;
     let finalTitle = title;
@@ -189,7 +197,12 @@ class AdsService {
       }
     }).catch((err) => console.error('[AuditLog] PURCHASE_AD xətası:', err));
 
-    return ad;
+    return {
+      ...ad,
+      originalPrice,
+      discountPercent: adDiscountPercent,
+      finalPrice: price
+    };
   }
 
   // Reklamların siyahısı

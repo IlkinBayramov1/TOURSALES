@@ -3,6 +3,7 @@ import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { resolveCompanyPlan, getPlanQuotas, getPlanEntitlements } from './plan.helper.js';
 
 const parsePlanFeatures = (features) => {
   if (Array.isArray(features)) return features;
@@ -21,6 +22,7 @@ const formatPlan = (plan) => {
   const name = plan.name || '';
   const domestic = Number(plan.domesticCommission || 0);
   const foreign = Number(plan.foreignCommission || 0);
+  const { maxTours, maxMembers, maxApiKeys } = getPlanQuotas(plan);
   return {
     id: plan.id,
     name,
@@ -29,9 +31,12 @@ const formatPlan = (plan) => {
     domesticCommission: domestic,
     foreignCommission: foreign,
     commissionRate: domestic,
-    maxTours: name.includes('Starter') ? 5 : name.includes('Pro') ? 50 : -1,
+    maxTours,
+    maxMembers,
+    maxApiKeys,
     isPopular: name.includes('Pro') || name.includes('Peşəkar'),
     features: parsePlanFeatures(plan.features),
+    entitlements: getPlanEntitlements(plan),
     createdAt: plan.createdAt,
     updatedAt: plan.updatedAt
   };
@@ -210,23 +215,16 @@ class SubscriptionsService {
     if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
 
     const [activeToursCount, activeMembersCount, activeApiKeysCount] = await Promise.all([
-      prisma.tour.count({ where: { companyId, deletedAt: null } }),
+      prisma.tour.count({ where: { companyId, status: 'Active', deletedAt: null } }),
       prisma.user.count({ where: { companyId, deletedAt: null } }),
       prisma.apiKey.count({ where: { companyId, status: 'Active' } })
     ]);
 
-    let plan = company.plan;
-    if (!plan) {
-      plan =
-        (await prisma.subscriptionPlan.findFirst({ where: { name: { contains: 'Pro' } } })) ||
-        (await prisma.subscriptionPlan.findFirst());
-    }
+    const plan = await resolveCompanyPlan(company);
 
     const parsedFeatures = parsePlanFeatures(plan?.features);
-    const planName = plan ? plan.name : 'Peşəkar (Pro)';
-    const maxTours = planName.includes('Starter') ? 5 : planName.includes('Pro') ? 50 : -1;
-    const maxMembers = planName.includes('Starter') ? 1 : planName.includes('Pro') ? 5 : -1;
-    const maxApiKeys = planName.includes('Starter') ? 0 : planName.includes('Pro') ? 2 : -1;
+    const planName = plan.name || 'Başlanğıc (Starter)';
+    const { maxTours, maxMembers, maxApiKeys } = getPlanQuotas(plan);
 
     const now = new Date();
     let daysLeft = 0;
@@ -238,13 +236,14 @@ class SubscriptionsService {
     return {
       companyId: company.id,
       companyName: company.name,
-      planId: plan ? plan.id : null,
+      planId: plan.id || null,
       planName,
-      monthlyPrice: plan ? Number(plan.monthlyPrice) : 49,
-      domesticCommission: plan ? Number(plan.domesticCommission) : 5.0,
-      foreignCommission: plan ? Number(plan.foreignCommission) : 7.0,
-      commissionRate: plan ? Number(plan.domesticCommission) : 5.0,
+      monthlyPrice: Number(plan.monthlyPrice ?? 0),
+      domesticCommission: Number(plan.domesticCommission ?? 10.0),
+      foreignCommission: Number(plan.foreignCommission ?? 10.0),
+      commissionRate: Number(plan.domesticCommission ?? 10.0),
       features: parsedFeatures,
+      entitlements: getPlanEntitlements(plan),
       maxTours,
       activeToursCount,
       maxMembers,
@@ -252,6 +251,7 @@ class SubscriptionsService {
       maxApiKeys,
       activeApiKeysCount,
       daysLeft,
+      billingCycle: company.billingCycle || 'MONTHLY',
       autoRenewSubscription: company.autoRenewSubscription ?? true,
       nextBillingDate: company.nextBillingDate || null,
       availableBalance: Number(company.availableBalance || 0)
@@ -275,7 +275,9 @@ class SubscriptionsService {
       paymentDate: p.paymentDate,
       dueDate: p.dueDate,
       status: p.status,
-      paymentMethod: p.status === 'Pending' ? 'Ödəniş gözlənilir' : 'Platforma Hesablaşma Balansı'
+      paymentMethod: p.paymentMethod || (p.status === 'Pending' ? 'BANK_TRANSFER' : 'BALANCE'),
+      billingCycle: p.billingCycle || 'MONTHLY',
+      period: p.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay'
     }));
   }
 
@@ -318,7 +320,7 @@ class SubscriptionsService {
       items: [
         {
           description: `${plan?.name || 'Abunəlik Planı'} xidməti üzrə lisenziya haqqı`,
-          period: '1 Ay',
+          period: payment.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay',
           quantity: 1,
           unitPrice: amount,
           total: amount
@@ -327,7 +329,8 @@ class SubscriptionsService {
       subtotal: amount,
       tax: 0.0,
       total: amount,
-      paymentMethod: payment.status === 'Pending' ? 'Bank Köçürməsi / Onlayn Ödəniş Gözlənilir' : 'Platforma Hesablaşma Balansı'
+      paymentMethod: payment.paymentMethod || (payment.status === 'Pending' ? 'BANK_TRANSFER' : 'BALANCE'),
+      billingCycle: payment.billingCycle || 'MONTHLY'
     };
   }
 
@@ -353,6 +356,10 @@ class SubscriptionsService {
     ).toUpperCase(); // 'BALANCE' | 'CARD' | 'BANK_TRANSFER'
     const isSuperAdmin = actorRole === ROLES.SUPERADMIN;
 
+    if (!['MONTHLY', 'YEARLY'].includes(billingCycle)) {
+      throw ApiError.badRequest('Keçərsiz ödəniş dövrü.');
+    }
+
     if (!['BALANCE', 'CARD', 'BANK_TRANSFER'].includes(paymentMethod)) {
       throw ApiError.badRequest('Keçərsiz ödəniş üsulu.');
     }
@@ -360,17 +367,36 @@ class SubscriptionsService {
     const plan = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
     if (!plan) throw ApiError.notFound('Abunəlik planı tapılmadı.');
 
-    // 1. Ağıllı Downgrade Guard (Aktiv turlar limiti yoxlanışı)
-    const targetMaxTours = plan.name?.includes('Starter') ? 5 : plan.name?.includes('Pro') ? 50 : -1;
-    if (targetMaxTours !== -1) {
-      const activeToursCount = await prisma.tour.count({
-        where: { companyId, status: 'Active', deletedAt: null }
-      });
-      if (activeToursCount > targetMaxTours) {
-        throw ApiError.badRequest(
-          `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activeToursCount} aktiv turunuz var, lakin bu plan yalnız maksimum ${targetMaxTours} aktiv tura icazə verir. Zəhmət olmasa, əvvəlcə ən azı ${activeToursCount - targetMaxTours} turu arxivləşdirin və ya deaktiv edin.`
-        );
-      }
+    // 1. Ağıllı Downgrade Guard (Aktiv turlar, komanda üzvləri və API açarları limiti yoxlanışı)
+    const targetQuotas = getPlanQuotas(plan);
+    const [activeToursCount, activeMembersCount, activeApiKeysCount] = await Promise.all([
+      targetQuotas.maxTours !== -1
+        ? prisma.tour.count({ where: { companyId, status: 'Active', deletedAt: null } })
+        : Promise.resolve(0),
+      targetQuotas.maxMembers !== -1
+        ? prisma.user.count({ where: { companyId, deletedAt: null } })
+        : Promise.resolve(0),
+      targetQuotas.maxApiKeys !== -1
+        ? prisma.apiKey.count({ where: { companyId, status: 'Active' } })
+        : Promise.resolve(0)
+    ]);
+
+    if (targetQuotas.maxTours !== -1 && activeToursCount > targetQuotas.maxTours) {
+      throw ApiError.badRequest(
+        `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activeToursCount} aktiv turunuz var, lakin bu plan yalnız maksimum ${targetQuotas.maxTours} aktiv tura icazə verir. Zəhmət olmasa, əvvəlcə ən azı ${activeToursCount - targetQuotas.maxTours} turu arxivləşdirin və ya deaktiv edin.`
+      );
+    }
+
+    if (targetQuotas.maxMembers !== -1 && activeMembersCount > targetQuotas.maxMembers) {
+      throw ApiError.badRequest(
+        `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activeMembersCount} komanda üzvünüz var, lakin bu plan yalnız maksimum ${targetQuotas.maxMembers} komanda üzvünə icazə verir. Zəhmət olmasa, əvvəlcə ən azı ${activeMembersCount - targetQuotas.maxMembers} üzvü deaktiv edin.`
+      );
+    }
+
+    if (targetQuotas.maxApiKeys !== -1 && activeApiKeysCount > targetQuotas.maxApiKeys) {
+      throw ApiError.badRequest(
+        `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activeApiKeysCount} aktiv API açarınız var, lakin bu plan yalnız maksimum ${targetQuotas.maxApiKeys} aktiv API açarına icazə verir. Zəhmət olmasa, əvvəlcə ən azı ${activeApiKeysCount - targetQuotas.maxApiKeys} API açarını deaktiv edin.`
+      );
     }
 
     // 2. Qiymət hesablanması
@@ -405,7 +431,7 @@ class SubscriptionsService {
         // Pulsuz plan (Starter) - dərhal aktivləşir
         updatedCompany = await tx.company.update({
           where: { id: companyId },
-          data: { planId, nextBillingDate },
+          data: { planId, billingCycle, nextBillingDate },
           include: { plan: true }
         });
       } else if (paymentMethod === 'BALANCE') {
@@ -419,6 +445,7 @@ class SubscriptionsService {
           data: {
             availableBalance: { decrement: chargeAmount },
             planId,
+            billingCycle,
             nextBillingDate
           }
         });
@@ -451,7 +478,7 @@ class SubscriptionsService {
         // Yalnız SuperAdmin ödənişli planı birbaşa aktivləşdirə bilər
         updatedCompany = await tx.company.update({
           where: { id: companyId },
-          data: { planId, nextBillingDate },
+          data: { planId, billingCycle, nextBillingDate },
           include: { plan: true }
         });
 
@@ -492,6 +519,8 @@ class SubscriptionsService {
           companyId,
           planId,
           amount: chargeAmount,
+          paymentMethod,
+          billingCycle,
           status: paymentStatus,
           paymentDate: new Date(),
           dueDate: nextBillingDate
@@ -550,11 +579,15 @@ class SubscriptionsService {
         const plan = company.plan;
         if (!plan) continue;
 
+        const billingCycle = (company.billingCycle || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
         const monthlyPrice = Number(plan.monthlyPrice || 0);
+        const chargeAmount = billingCycle === 'YEARLY'
+          ? Math.round(monthlyPrice * 12 * 0.8)
+          : monthlyPrice;
         const nextDate = new Date(Math.max(now.getTime(), new Date(company.nextBillingDate || now).getTime()));
-        nextDate.setDate(nextDate.getDate() + 30);
+        nextDate.setDate(nextDate.getDate() + (billingCycle === 'YEARLY' ? 365 : 30));
 
-        if (monthlyPrice === 0) {
+        if (chargeAmount === 0) {
           await prisma.company.update({
             where: { id: company.id },
             data: { nextBillingDate: nextDate }
@@ -573,10 +606,10 @@ class SubscriptionsService {
               id: company.id,
               deletedAt: null,
               autoRenewSubscription: true,
-              availableBalance: { gte: monthlyPrice }
+              availableBalance: { gte: chargeAmount }
             },
             data: {
-              availableBalance: { decrement: monthlyPrice },
+              availableBalance: { decrement: chargeAmount },
               nextBillingDate: nextDate
             }
           });
@@ -587,11 +620,11 @@ class SubscriptionsService {
                 id: txId,
                 companyId: company.id,
                 type: 'SUBSCRIPTION',
-                amount: monthlyPrice,
+                amount: chargeAmount,
                 commission: 0,
-                netAmount: -monthlyPrice,
+                netAmount: -chargeAmount,
                 status: 'Completed',
-                description: `${plan.name} abunəlik haqqı (Avtomatik aylıq yenilənmə)`
+                description: `${plan.name} abunəlik haqqı (Avtomatik ${billingCycle === 'YEARLY' ? 'illik' : 'aylıq'} yenilənmə)`
               }
             });
 
@@ -600,7 +633,9 @@ class SubscriptionsService {
                 id: paymentId,
                 companyId: company.id,
                 planId: plan.id,
-                amount: monthlyPrice,
+                amount: chargeAmount,
+                paymentMethod: 'BALANCE',
+                billingCycle,
                 status: 'Paid',
                 paymentDate: new Date(),
                 dueDate: nextDate
@@ -622,7 +657,9 @@ class SubscriptionsService {
               id: paymentId,
               companyId: company.id,
               planId: plan.id,
-              amount: monthlyPrice,
+              amount: chargeAmount,
+              paymentMethod: 'BALANCE',
+              billingCycle,
               status: 'Overdue',
               paymentDate: new Date(),
               dueDate: company.nextBillingDate || now
@@ -643,6 +680,103 @@ class SubscriptionsService {
     }
 
     return results;
+  }
+
+  async confirmPendingPayment(paymentId, adminUser) {
+    const payment = await prisma.subscriptionPayment.findUnique({
+      where: { id: paymentId },
+      include: { plan: true, company: true }
+    });
+
+    if (!payment) {
+      throw ApiError.notFound('Abunəlik ödənişi tapılmadı.');
+    }
+
+    if (!['Pending', 'Overdue'].includes(payment.status)) {
+      throw ApiError.badRequest('Yalnız gözləmədə və ya gecikmiş statuslu ödənişlər təsdiqlənə bilər.');
+    }
+
+    const billingCycle = (payment.billingCycle || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+    const nextBillingDate = new Date();
+    nextBillingDate.setDate(nextBillingDate.getDate() + (billingCycle === 'YEARLY' ? 365 : 30));
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedPayment = await tx.subscriptionPayment.update({
+        where: { id: paymentId },
+        data: {
+          status: 'Paid',
+          paymentDate: new Date(),
+          dueDate: nextBillingDate
+        }
+      });
+
+      const updatedCompany = await tx.company.update({
+        where: { id: payment.companyId },
+        data: {
+          planId: payment.planId,
+          billingCycle,
+          nextBillingDate
+        },
+        include: { plan: true }
+      });
+
+      const existingPendingTx = await tx.transaction.findFirst({
+        where: {
+          companyId: payment.companyId,
+          type: 'SUBSCRIPTION',
+          amount: payment.amount,
+          status: 'Pending'
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (existingPendingTx) {
+        await tx.transaction.update({
+          where: { id: existingPendingTx.id },
+          data: {
+            status: 'Completed',
+            description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${paymentId}, Admin təsdiqi: ${adminUser?.email || adminUser?.id || 'SuperAdmin'})`
+          }
+        });
+      } else {
+        const existingCompletedTx = await tx.transaction.findFirst({
+          where: {
+            companyId: payment.companyId,
+            type: 'SUBSCRIPTION',
+            amount: payment.amount,
+            status: 'Completed',
+            description: { contains: paymentId }
+          }
+        });
+
+        if (!existingCompletedTx) {
+          const txId = await generateUniqueId('TX', 'transaction');
+          await tx.transaction.create({
+            data: {
+              id: txId,
+              companyId: payment.companyId,
+              type: 'SUBSCRIPTION',
+              amount: Number(payment.amount),
+              commission: 0,
+              netAmount: 0,
+              status: 'Completed',
+              description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${paymentId}, Admin təsdiqi: ${adminUser?.email || adminUser?.id || 'SuperAdmin'})`
+            }
+          });
+        }
+      }
+
+      return { payment: updatedPayment, company: updatedCompany };
+    });
+
+    return {
+      success: true,
+      paymentId: result.payment.id,
+      status: result.payment.status,
+      billingCycle,
+      nextBillingDate,
+      company: result.company
+    };
   }
 }
 

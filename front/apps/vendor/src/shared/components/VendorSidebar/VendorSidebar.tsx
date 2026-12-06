@@ -22,8 +22,9 @@ import {
   ExternalLink,
   X
 } from 'lucide-react';
-import { Badge } from '@toursales/ui';
+import { Badge, resolveMediaUrl } from '@toursales/ui';
 import { useVendorAuth, AgencyRole } from '../../context/VendorAuthContext';
+import { useVendorNotifications } from '../../context/VendorNotificationContext';
 import './VendorSidebar.css';
 
 interface NavItem {
@@ -32,6 +33,7 @@ interface NavItem {
   icon: React.ReactNode;
   end?: boolean;
   allowedRoles: AgencyRole[];
+  badge?: number;
 }
 
 interface VendorSidebarProps {
@@ -46,6 +48,7 @@ export const VendorSidebar: React.FC<VendorSidebarProps> = ({
   onCloseMobile,
 }) => {
   const { company, logout, activeAgencyRole, simulationRole } = useVendorAuth();
+  const { unreadChatCount } = useVendorNotifications();
 
   const navItems: NavItem[] = [
     { to: '/', label: 'İdarə Paneli', icon: <LayoutDashboard size={18} strokeWidth={1.75} />, end: true, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
@@ -55,7 +58,7 @@ export const VendorSidebar: React.FC<VendorSidebarProps> = ({
     { to: '/tenders', label: 'Tender Masası (Fərdi)', icon: <Briefcase size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
     { to: '/hotels', label: 'Otellər & Otaqlar', icon: <Building size={18} strokeWidth={1.75} />, end: true, allowedRoles: ['OWNER', 'MANAGER'] },
     { to: '/hotels/bookings', label: 'Otel Qonaqları', icon: <BedDouble size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
-    { to: '/chat', label: 'Müştəri Çatı', icon: <MessageSquare size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
+    { to: '/chat', label: 'Müştəri Çatı', icon: <MessageSquare size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'], badge: unreadChatCount },
     { to: '/tickets', label: 'Dəstək Biletləri', icon: <LifeBuoy size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
     { to: '/analytics', label: 'Dərin Analitika & Yield', icon: <BarChart3 size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
     { to: '/finance', label: 'Maliyyə & Balans', icon: <Wallet size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'ACCOUNTANT'] },
@@ -117,7 +120,7 @@ export const VendorSidebar: React.FC<VendorSidebarProps> = ({
         <div className="vendor-company-card">
           <div className="vendor-company-avatar">
             {company?.logoUrl ? (
-              <img src={company.logoUrl} alt={company.name} />
+              <img src={resolveMediaUrl(company.logoUrl)} alt={company.name} />
             ) : (
               <Building2 size={22} strokeWidth={1.75} />
             )}
@@ -149,6 +152,11 @@ export const VendorSidebar: React.FC<VendorSidebarProps> = ({
             >
               <span className="vendor-nav-icon">{item.icon}</span>
               <span className="vendor-nav-text">{item.label}</span>
+              {item.badge && item.badge > 0 ? (
+                <span className="vendor-nav-badge">
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              ) : null}
               <ChevronRight size={15} strokeWidth={1.75} className="vendor-nav-arrow" />
             </NavLink>
           ))}

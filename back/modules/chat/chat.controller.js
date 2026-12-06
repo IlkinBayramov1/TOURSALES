@@ -11,7 +11,16 @@ const deriveChatRole = (user) => {
 
 class ChatController {
   startOrGet = asyncHandler(async (req, res) => {
-    const { companyId, userId: targetUserId, contextType, contextTourId, contextHotelId, contextBookingId } = req.body || {};
+    const {
+      companyId,
+      userId: targetUserId,
+      contextType,
+      contextTourId,
+      contextHotelId,
+      contextBookingId,
+      contextCustomTourRequestId,
+      contextCustomTourBidId,
+    } = req.body || {};
 
     let resolvedUserId = req.user.id;
     let resolvedCompanyId = companyId;
@@ -32,6 +41,9 @@ class ChatController {
       contextTourId,
       contextHotelId,
       contextBookingId,
+      contextCustomTourRequestId,
+      contextCustomTourBidId,
+      callerRole: req.user.role,
     });
 
     return res.status(200).json({
@@ -55,7 +67,12 @@ class ChatController {
 
   getMessages = asyncHandler(async (req, res) => {
     const { conversationId } = req.params;
-    const messages = await chatService.getMessages(conversationId, req.user);
+    const messages = await chatService.getMessages(
+      conversationId,
+      req.user.id,
+      req.user.companyId,
+      req.user.role
+    );
 
     return res.status(200).json({
       success: true,
@@ -166,6 +183,18 @@ class ChatController {
       success: true,
       data: updated,
     });
+  });
+
+  deleteConversation = asyncHandler(async (req, res) => {
+    const { conversationId } = req.params;
+    const result = await chatService.deleteConversation(
+      conversationId,
+      req.user.id,
+      req.user.companyId,
+      req.user.role
+    );
+
+    return res.status(200).json(result);
   });
 }
 

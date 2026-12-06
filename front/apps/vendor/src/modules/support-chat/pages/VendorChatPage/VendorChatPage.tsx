@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
   Search,
@@ -33,8 +34,11 @@ import {
   ShieldCheck,
   Percent
 } from 'lucide-react';
+import { resolveMediaUrl } from '@toursales/ui';
 import { vendorSupportApi } from '../../api/vendorSupportApi';
 import { vendorSocketService, playNotificationSound } from '../../../../shared/services/vendorSocketService';
+import { useVendorNotifications } from '../../../../shared/context/VendorNotificationContext';
+import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import { Conversation, ChatMessage, CannedResponse, PinnedContextMeta } from '@toursales/types';
 import './VendorChatPage.css';
 
@@ -64,13 +68,21 @@ interface CustomerCrmData {
 }
 
 export const VendorChatPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const targetConversationId = searchParams.get('conversationId');
+  const handledTargetConvIdRef = useRef<string | null>(null);
+  const { markConversationRead, refreshNotifications } = useVendorNotifications();
+  const { error: toastError, success: toastSuccess } = useVendorToast();
+
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
+  const selectedConvIdRef = useRef<string | null>(null);
+  const conversationsRef = useRef<Conversation[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [cannedResponses, setCannedResponses] = useState<CannedResponse[]>([]);
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterContext, setFilterContext] = useState<'ALL' | 'TOUR' | 'HOTEL' | 'BOOKING' | 'GENERAL'>('ALL');
+  const [filterContext, setFilterContext] = useState<'ALL' | 'TOUR' | 'HOTEL' | 'BOOKING' | 'CUSTOM_TOUR' | 'GENERAL'>('ALL');
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -101,20 +113,64 @@ export const VendorChatPage: React.FC = () => {
   const [newCannedContent, setNewCannedContent] = useState('');
   const [savingCanned, setSavingCanned] = useState(false);
 
+  // Delete conversation confirmation modal
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingConv, setDeletingConv] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConv?.id || null;
+  }, [selectedConv?.id]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   // Load conversations and canned responses
   const fetchConversations = useCallback(async () => {
     try {
       const data = await vendorSupportApi.getConversations();
-      setConversations(data);
-      setSelectedConv((prev) => prev || (data.length > 0 ? data[0] : null));
+      const sorted = [...data].sort(
+        (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+      );
+      setConversations(sorted);
+      setSelectedConv((prev) => {
+        if (targetConversationId) {
+          const matched = sorted.find((c) => c.id === targetConversationId);
+          if (matched) {
+            handledTargetConvIdRef.current = targetConversationId;
+            return matched;
+          }
+          return prev && prev.id === targetConversationId ? prev : null;
+        }
+        if (prev) {
+          const updatedPrev = sorted.find((c) => c.id === prev.id);
+          return updatedPrev || (sorted.length > 0 ? sorted[0] : null);
+        }
+        return sorted.length > 0 ? sorted[0] : null;
+      });
     } catch (err) {
       console.error('Failed to load conversations:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [targetConversationId]);
+
+  useEffect(() => {
+    if (!targetConversationId) {
+      handledTargetConvIdRef.current = null;
+      return;
+    }
+    if (handledTargetConvIdRef.current === targetConversationId) return;
+    const matched = conversations.find((c) => c.id === targetConversationId);
+    if (matched) {
+      handledTargetConvIdRef.current = targetConversationId;
+      setSelectedConv(matched);
+    } else if (!loading) {
+      fetchConversations();
+    }
+  }, [targetConversationId, conversations, loading, fetchConversations]);
 
   const fetchCanned = async () => {
     try {
@@ -137,24 +193,26 @@ export const VendorChatPage: React.FC = () => {
 
   // Load messages and manage Socket room when selectedConv changes
   useEffect(() => {
-    if (!selectedConv) return;
+    const convId = selectedConv?.id;
+    if (!convId) return;
 
     let isMounted = true;
     setMessagesLoading(true);
     setCustomerTyping(false);
 
     // Join room
-    vendorSocketService.joinChat(selectedConv.id);
+    vendorSocketService.joinChat(convId);
 
     const loadMsgs = async () => {
       try {
-        const msgs = await vendorSupportApi.getMessages(selectedConv.id);
+        const msgs = await vendorSupportApi.getMessages(convId);
         if (isMounted) {
           setMessages(msgs);
-          if (selectedConv.unreadCountVendor > 0) {
-            await vendorSupportApi.markAsRead(selectedConv.id);
+          if ((selectedConv?.unreadCountVendor || 0) > 0) {
+            await vendorSupportApi.markAsRead(convId);
+            markConversationRead(convId);
             setConversations(prev =>
-              prev.map(c => (c.id === selectedConv.id ? { ...c, unreadCountVendor: 0 } : c))
+              prev.map(c => (c.id === convId ? { ...c, unreadCountVendor: 0 } : c))
             );
           }
         }
@@ -170,7 +228,7 @@ export const VendorChatPage: React.FC = () => {
     // Fallback sync polling every 12 seconds
     const interval = setInterval(async () => {
       try {
-        const fresh = await vendorSupportApi.getMessages(selectedConv.id);
+        const fresh = await vendorSupportApi.getMessages(convId);
         if (isMounted) setMessages(fresh);
       } catch (e) {
         // silent
@@ -180,9 +238,10 @@ export const VendorChatPage: React.FC = () => {
     return () => {
       isMounted = false;
       clearInterval(interval);
-      vendorSocketService.leaveChat(selectedConv.id);
+      vendorSocketService.leaveChat(convId);
     };
-  }, [selectedConv]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedConv?.id]);
 
   // Load Customer CRM Profile when selectedConv changes (Stage 4)
   useEffect(() => {
@@ -216,30 +275,59 @@ export const VendorChatPage: React.FC = () => {
   useEffect(() => {
     // 1. Listen for new incoming chat message
     const unsubMsg = vendorSocketService.onNewMessage((newMsg) => {
-      if (selectedConv && newMsg.conversationId === selectedConv.id) {
+      const activeConvId = selectedConvIdRef.current;
+      const lastText = newMsg.content || '[Fayl]';
+
+      if (activeConvId && newMsg.conversationId === activeConvId) {
         setMessages(prev => {
           if (prev.some(m => m.id === newMsg.id)) return prev;
           return [...prev, newMsg];
         });
+        setConversations(prev =>
+          prev
+            .map(c =>
+              c.id === activeConvId
+                ? {
+                    ...c,
+                    unreadCountVendor: 0,
+                    lastMessageText: lastText,
+                    lastMessage: lastText,
+                    lastMessageAt: newMsg.createdAt,
+                  }
+                : c
+            )
+            .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+        );
         if (newMsg.senderRole === 'USER') {
           playNotificationSound();
-          vendorSupportApi.markAsRead(selectedConv.id);
+          vendorSupportApi.markAsRead(activeConvId).catch(() => {});
+          markConversationRead(activeConvId);
         }
       } else {
         // Message arrived in another conversation
         playNotificationSound();
+        const exists = conversationsRef.current.some(c => c.id === newMsg.conversationId);
+        if (!exists) {
+          fetchConversations();
+          return;
+        }
         setConversations(prev =>
-          prev.map(c =>
-            c.id === newMsg.conversationId
-              ? {
-                  ...c,
-                  unreadCountVendor: (c.unreadCountVendor || 0) + 1,
-                  lastMessageText: newMsg.content || '[Fayl]',
-                  lastMessage: newMsg.content || '[Fayl]',
-                  lastMessageAt: newMsg.createdAt,
-                }
-              : c
-          )
+          prev
+            .map(c =>
+              c.id === newMsg.conversationId
+                ? {
+                    ...c,
+                    unreadCountVendor:
+                      newMsg.senderRole === 'USER'
+                        ? (c.unreadCountVendor || 0) + 1
+                        : c.unreadCountVendor,
+                    lastMessageText: lastText,
+                    lastMessage: lastText,
+                    lastMessageAt: newMsg.createdAt,
+                  }
+                : c
+            )
+            .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
         );
       }
     });
@@ -247,7 +335,7 @@ export const VendorChatPage: React.FC = () => {
     // 2. Listen for customer typing indicator
     let typingTimer: any = null;
     const unsubTyping = vendorSocketService.onTyping(({ conversationId, senderRole, isTyping }) => {
-      if (selectedConv && selectedConv.id === conversationId && senderRole === 'USER') {
+      if (selectedConvIdRef.current === conversationId && senderRole === 'USER') {
         setCustomerTyping(isTyping);
         clearTimeout(typingTimer);
         if (isTyping) {
@@ -258,19 +346,26 @@ export const VendorChatPage: React.FC = () => {
 
     // 3. Listen for read status
     const unsubRead = vendorSocketService.onChatRead(({ conversationId, readerRole }) => {
-      if (selectedConv && selectedConv.id === conversationId && readerRole === 'USER') {
+      if (selectedConvIdRef.current === conversationId && readerRole === 'USER') {
         setMessages(prev => prev.map(m => ({ ...m, isRead: true })));
       }
     });
 
     // 4. Listen for conversation updates
     const unsubUpdate = vendorSocketService.onConversationUpdated(({ conversationId, lastMessageText, lastMessageAt }) => {
+      const exists = conversationsRef.current.some(c => c.id === conversationId);
+      if (!exists) {
+        fetchConversations();
+        return;
+      }
       setConversations(prev =>
-        prev.map(c =>
-          c.id === conversationId
-            ? { ...c, lastMessageText, lastMessage: lastMessageText, lastMessageAt }
-            : c
-        )
+        prev
+          .map(c =>
+            c.id === conversationId
+              ? { ...c, lastMessageText, lastMessage: lastMessageText, lastMessageAt }
+              : c
+          )
+          .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
       );
     });
 
@@ -281,7 +376,7 @@ export const VendorChatPage: React.FC = () => {
       unsubUpdate();
       clearTimeout(typingTimer);
     };
-  }, [selectedConv]);
+  }, [fetchConversations, markConversationRead]);
 
   // Scroll to bottom on messages update
   useEffect(() => {
@@ -347,6 +442,9 @@ export const VendorChatPage: React.FC = () => {
         for (const item of pendingFiles) {
           try {
             const uploaded = await vendorSupportApi.uploadFile(item.file);
+            if (!uploaded?.url) {
+              throw new Error('Fayl URL-i alınmadı');
+            }
             uploadedAttachments.push({
               url: uploaded.url,
               name: uploaded.originalName || item.file.name,
@@ -355,6 +453,9 @@ export const VendorChatPage: React.FC = () => {
             });
           } catch (uploadErr) {
             console.error('File upload failed for', item.file.name, uploadErr);
+            toastError(`"${item.file.name}" faylı yüklənə bilmədi. Zəhmət olmasa yenidən cəhd edin.`);
+            setInputText(content);
+            return;
           }
         }
         setPendingFiles([]);
@@ -365,7 +466,7 @@ export const VendorChatPage: React.FC = () => {
         content,
         uploadedAttachments
       );
-      setMessages(prev => [...prev, sent]);
+      setMessages(prev => (prev.some(m => m.id === sent.id) ? prev : [...prev, sent]));
 
       const displayLastMsg = content || (uploadedAttachments.length > 0 ? `[Fayl: ${uploadedAttachments[0].name}]` : '[Fayl göndərildi]');
       // Update last message in conversation list
@@ -454,6 +555,27 @@ export const VendorChatPage: React.FC = () => {
       console.error('Failed to update conversation status:', err);
     } finally {
       setStatusUpdating(false);
+    }
+  };
+
+  // Delete conversation (soft-delete)
+  const handleDeleteConversation = async () => {
+    if (!selectedConv || deletingConv) return;
+    const targetId = selectedConv.id;
+    setDeletingConv(true);
+    try {
+      await vendorSupportApi.deleteConversation(targetId);
+      setConversations(prev => prev.filter(c => c.id !== targetId));
+      setSelectedConv(null);
+      setMessages([]);
+      setShowDeleteModal(false);
+      toastSuccess('Söhbət silindi.');
+      refreshNotifications();
+    } catch (err) {
+      console.error('Failed to delete conversation:', err);
+      toastError('Söhbət silinərkən xəta baş verdi.');
+    } finally {
+      setDeletingConv(false);
     }
   };
 
@@ -621,7 +743,7 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
           </div>
 
           <div className="vendor-chat-filters">
-            {(['ALL', 'TOUR', 'HOTEL', 'BOOKING', 'GENERAL'] as const).map(ctx => (
+            {(['ALL', 'TOUR', 'HOTEL', 'BOOKING', 'CUSTOM_TOUR', 'GENERAL'] as const).map(ctx => (
               <button
                 key={ctx}
                 type="button"
@@ -636,6 +758,8 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                   ? 'Otellər'
                   : ctx === 'BOOKING'
                   ? 'Rezervasiya'
+                  : ctx === 'CUSTOM_TOUR'
+                  ? 'Fərdi Turlar'
                   : 'Ümumi'}
               </button>
             ))}
@@ -686,6 +810,8 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                         ? 'Otel Sorğusu'
                         : conv.contextType === 'BOOKING'
                         ? 'Bron Sorğusu'
+                        : conv.contextType === 'CUSTOM_TOUR'
+                        ? 'Fərdi Tur Tenderi'
                         : 'Ümumi Sual'}
                     </span>
 
@@ -765,6 +891,16 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                 <UserCheck size={14} />
                 <span>CRM Kartı</span>
               </button>
+
+              <button
+                type="button"
+                className="vendor-header-action-btn danger"
+                onClick={() => setShowDeleteModal(true)}
+                title="Söhbəti Sil"
+              >
+                <Trash2 size={14} />
+                <span>Söhbəti Sil</span>
+              </button>
             </div>
           </div>
 
@@ -773,7 +909,7 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
             <div className="vendor-chat-pinned-banner">
               <div className="vendor-chat-pinned-info">
                 {(pinned.imageUrl || pinned.image) ? (
-                  <img src={pinned.imageUrl || pinned.image || ''} alt={pinned.title} className="vendor-chat-pinned-thumb" />
+                  <img src={resolveMediaUrl(pinned.imageUrl || pinned.image)} alt={pinned.title} className="vendor-chat-pinned-thumb" />
                 ) : (
                   <div className="vendor-chat-avatar" style={{ borderRadius: 8 }}>
                     <Compass size={20} />
@@ -839,10 +975,7 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                           <div className="vendor-msg-attachments-wrap">
                             {msgAttachments.map((att, idx) => {
                               const isImg = att.type?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(att.url || att.name);
-                              const apiOrigin = import.meta.env.VITE_API_URL
-                                ? import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '')
-                                : '';
-                              const fullFileUrl = att.url?.startsWith('http') ? att.url : `${apiOrigin}${att.url}`;
+                              const fullFileUrl = resolveMediaUrl(att.url);
 
                               if (isImg) {
                                 return (
@@ -1532,6 +1665,70 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Conversation Confirmation Modal */}
+      {showDeleteModal && selectedConv && (
+        <div
+          className="vendor-offer-modal-overlay"
+          onClick={() => !deletingConv && setShowDeleteModal(false)}
+        >
+          <div
+            className="vendor-offer-modal-card vendor-delete-modal-card"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="vendor-offer-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="vendor-delete-modal-icon-badge">
+                  <Trash2 size={20} color="#dc2626" />
+                </div>
+                <div>
+                  <h3 className="vendor-offer-modal-title">Söhbəti silmək istəyirsiniz?</h3>
+                  <p className="vendor-offer-modal-sub">
+                    {selectedConv.user?.name || 'Müştəri'} ilə olan söhbət siyahınızdan silinəcək.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="vendor-offer-modal-close"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deletingConv}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="vendor-delete-modal-actions">
+              <button
+                type="button"
+                className="vendor-offer-btn-cancel"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deletingConv}
+              >
+                Ləğv et
+              </button>
+              <button
+                type="button"
+                className="vendor-delete-modal-confirm-btn"
+                onClick={handleDeleteConversation}
+                disabled={deletingConv}
+              >
+                {deletingConv ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Silinir...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={15} />
+                    <span>Bəli, Sil</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

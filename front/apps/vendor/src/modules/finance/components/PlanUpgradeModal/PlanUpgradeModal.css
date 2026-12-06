@@ -212,7 +212,7 @@
 
 .upgrade-methods-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
   background: #f1f5f9;
   padding: 4px;
@@ -315,53 +315,6 @@
 
 .upgrade-balance-hint.success {
   color: #15803d;
-}
-
-/* Card tab */
-.upgrade-card-desc {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: #475569;
-  margin-bottom: 12px;
-}
-
-.upgrade-card-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.upgrade-form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-
-.upgrade-form-group label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #64748b;
-}
-
-.upgrade-form-group input {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  font-size: 13px;
-  outline: none;
-  transition: border-color 0.15s ease;
-}
-
-.upgrade-form-group input:focus {
-  border-color: #2563eb;
-}
-
-.upgrade-form-row {
-  display: flex;
-  gap: 10px;
 }
 
 /* Transfer tab */

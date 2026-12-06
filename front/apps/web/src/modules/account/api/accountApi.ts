@@ -71,18 +71,26 @@ export const accountApi = {
     return res.data;
   },
 
-  setup2FA: async (): Promise<ApiResponse<{ secret: string; qrCodeUrl?: string; otpauthUrl?: string }>> => {
-    const res = await axiosClient.post('/auth/2fa/setup');
+  setup2FA: async (): Promise<
+    ApiResponse<{
+      secret: string;
+      qrCode?: string;
+      qrCodeUrl?: string;
+      otpauth?: string;
+      otpauthUrl?: string;
+    }>
+  > => {
+    const res = await axiosClient.get('/auth/2fa/setup');
     return res.data;
   },
 
-  enable2FA: async (token: string): Promise<ApiResponse<{ enabled: boolean }>> => {
-    const res = await axiosClient.post('/auth/2fa/enable', { token });
+  enable2FA: async (code: string): Promise<ApiResponse<{ enabled: boolean }>> => {
+    const res = await axiosClient.post('/auth/2fa/enable', { code });
     return res.data;
   },
 
-  disable2FA: async (token?: string): Promise<ApiResponse<{ enabled: boolean }>> => {
-    const res = await axiosClient.post('/auth/2fa/disable', token ? { token } : {});
+  disable2FA: async (password: string): Promise<ApiResponse<{ enabled: boolean }>> => {
+    const res = await axiosClient.post('/auth/2fa/disable', { password });
     return res.data;
   },
 };

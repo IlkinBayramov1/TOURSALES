@@ -1,4 +1,4 @@
-export type ConversationContextType = 'GENERAL' | 'TOUR' | 'HOTEL' | 'BOOKING';
+export type ConversationContextType = 'GENERAL' | 'TOUR' | 'HOTEL' | 'BOOKING' | 'CUSTOM_TOUR';
 export type MessageSenderRole = 'USER' | 'VENDOR' | 'ADMIN' | 'SYSTEM';
 
 export type TicketCategory =
@@ -44,6 +44,8 @@ export interface Conversation {
   contextTourId?: string | null;
   contextHotelId?: string | null;
   contextBookingId?: string | null;
+  contextCustomTourRequestId?: string | null;
+  contextCustomTourBidId?: string | null;
   pinnedMeta?: string | null | any; // JSON string or parsed object
   status: string;
   lastMessageText?: string | null;
@@ -51,6 +53,8 @@ export interface Conversation {
   lastMessageAt: string;
   unreadCountUser: number;
   unreadCountVendor: number;
+  deletedByUserAt?: string | null;
+  deletedByVendorAt?: string | null;
   createdAt: string;
   updatedAt: string;
   company?: {
@@ -178,6 +182,8 @@ export interface StartConversationPayload {
   contextTourId?: string;
   contextHotelId?: string;
   contextBookingId?: string;
+  contextCustomTourRequestId?: string;
+  contextCustomTourBidId?: string;
 }
 
 export interface SendChatMessagePayload {

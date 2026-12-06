@@ -4,14 +4,16 @@ import { DollarSign, TrendingUp, Scale, CheckCircle2, AlertTriangle, ArrowUpRigh
 import { StatCard } from '../../../../shared/components/StatCard/StatCard';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { ProcessPayoutModal } from '../../components/ProcessPayoutModal/ProcessPayoutModal';
-import { AdminPayoutItem, financeAuditApi } from '../../financeAuditApi';
+import { AdminPayoutItem, AdminTransactionItem, financeAuditApi } from '../../financeAuditApi';
 import { PlatformFinancialSummary, LedgerEntry } from '@toursales/types';
 import { formatAzDate, formatAzDateTime, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './FinanceAuditPage.css';
 
 export const FinanceAuditPage: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'payouts' | 'transactions' | 'ledger'>('payouts');
   const [summary, setSummary] = useState<PlatformFinancialSummary | null>(null);
   const [payouts, setPayouts] = useState<AdminPayoutItem[]>([]);
+  const [transactions, setTransactions] = useState<AdminTransactionItem[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -21,13 +23,15 @@ export const FinanceAuditPage: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const [sumData, payData, ledData] = await Promise.all([
+      const [sumData, payData, txData, ledData] = await Promise.all([
         financeAuditApi.getSummary(),
         financeAuditApi.getPayouts(),
+        financeAuditApi.getTransactions(),
         financeAuditApi.getLedger(),
       ]);
       setSummary(sumData);
       setPayouts(payData);
+      setTransactions(txData);
       setLedger(ledData);
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, 'Maliyyə audit məlumatları yüklənmədi.'));
@@ -103,6 +107,31 @@ export const FinanceAuditPage: React.FC = () => {
         />
       </div>
 
+      <div className="audit-tabs">
+        <button
+          type="button"
+          className={`audit-tab-btn ${activeTab === 'payouts' ? 'active' : ''}`}
+          onClick={() => setActiveTab('payouts')}
+        >
+          Pul Çıxarışı Sorğuları ({payouts.length})
+        </button>
+        <button
+          type="button"
+          className={`audit-tab-btn ${activeTab === 'transactions' ? 'active' : ''}`}
+          onClick={() => setActiveTab('transactions')}
+        >
+          Ödəniş Əməliyyatları (Transactions) ({transactions.length})
+        </button>
+        <button
+          type="button"
+          className={`audit-tab-btn ${activeTab === 'ledger' ? 'active' : ''}`}
+          onClick={() => setActiveTab('ledger')}
+        >
+          Baş Mühasibat (Ledger) ({ledger.length})
+        </button>
+      </div>
+
+      {activeTab === 'payouts' && (
       <div className="audit-section-card">
         <h3>Agentliklərin Pul Çıxarışı Sorğuları</h3>
         <DataTable
@@ -168,7 +197,116 @@ export const FinanceAuditPage: React.FC = () => {
           ]}
         />
       </div>
+      )}
 
+      {activeTab === 'transactions' && (
+      <div className="audit-section-card">
+        <h3>Ödəniş Əməliyyatları (Transactions)</h3>
+        <DataTable
+          data={transactions}
+          isLoading={loading}
+          searchPlaceholder="Tranzaksiya ID, rezervasiya ID, şirkət və ya təsvir ilə axtarın..."
+          searchField={(t: AdminTransactionItem) =>
+            `${t.id} ${t.bookingId || ''} ${t.company?.name || ''} ${t.booking?.passengerName || ''} ${t.booking?.passengerSurname || ''} ${t.type} ${t.provider || ''} ${t.paymentMethod || ''} ${t.description || ''}`
+          }
+          emptyMessage="Ödəniş əməliyyatı tapılmadı."
+          columns={[
+            {
+              header: 'ID',
+              accessor: (t: AdminTransactionItem) => (
+                <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{t.id}</span>
+              ),
+            },
+            {
+              header: 'Rezervasiya ID',
+              accessor: (t: AdminTransactionItem) =>
+                t.bookingId ? (
+                  <div>
+                    <div style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--brand-primary)' }}>
+                      #{t.bookingId}
+                    </div>
+                    {t.booking && (t.booking.passengerName || t.booking.passengerSurname) && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {[t.booking.passengerName, t.booking.passengerSurname].filter(Boolean).join(' ')}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                ),
+            },
+            {
+              header: 'Şirkət',
+              accessor: (t: AdminTransactionItem) => t.company?.name || t.companyId || '—',
+            },
+            {
+              header: 'Məbləğ',
+              accessor: (t: AdminTransactionItem) => (
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {Number(t.amount ?? 0).toFixed(2)} {t.currency || 'AZN'}
+                </span>
+              ),
+            },
+            {
+              header: 'Komissiya',
+              accessor: (t: AdminTransactionItem) => (
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  {Number(t.commission ?? 0).toFixed(2)} {t.currency || 'AZN'}
+                </span>
+              ),
+            },
+            {
+              header: 'Xalis Məbləğ',
+              accessor: (t: AdminTransactionItem) => (
+                <span style={{ fontWeight: 600, color: 'var(--success-600)' }}>
+                  {Number(t.netAmount ?? 0).toFixed(2)} {t.currency || 'AZN'}
+                </span>
+              ),
+            },
+            {
+              header: 'Növ / Metod',
+              accessor: (t: AdminTransactionItem) => (
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.8125rem' }}>
+                    {t.provider || t.paymentMethod || t.type}
+                  </div>
+                  {(t.provider || t.paymentMethod) && (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.type}</div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              header: 'Status',
+              accessor: (t: AdminTransactionItem) => {
+                const st = String(t.status || '').toLowerCase();
+                const variant =
+                  st === 'completed' || st === 'paid'
+                    ? 'success'
+                    : st === 'pending'
+                    ? 'warning'
+                    : 'error';
+                const label =
+                  st === 'completed' || st === 'paid'
+                    ? 'Tamamlanıb'
+                    : st === 'pending'
+                    ? 'Gözləmədə'
+                    : st === 'cancelled'
+                    ? 'Ləğv Edilib'
+                    : t.status;
+                return <Badge variant={variant}>{label}</Badge>;
+              },
+            },
+            {
+              header: 'Tarix',
+              accessor: (t: AdminTransactionItem) => formatAzDateTime(t.createdAt),
+            },
+          ]}
+        />
+      </div>
+      )}
+
+      {activeTab === 'ledger' && (
       <div className="audit-section-card">
         <h3>Baş Mühasibat Ledger Qeydləri (Double-Entry Audit)</h3>
         <DataTable
@@ -207,6 +345,7 @@ export const FinanceAuditPage: React.FC = () => {
           ]}
         />
       </div>
+      )}
 
       <ProcessPayoutModal
         payout={selectedPayout}

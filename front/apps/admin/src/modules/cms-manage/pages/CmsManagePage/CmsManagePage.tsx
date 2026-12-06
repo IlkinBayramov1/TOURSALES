@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Badge, Modal, ConfirmModal } from '@toursales/ui';
+import { Button, Badge, Modal, ConfirmModal, resolveMediaUrl } from '@toursales/ui';
 import { Plus, Trash2, Edit3, PauseCircle, PlayCircle, AlertCircle, RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { cmsManageApi } from '../../cmsManageApi';
@@ -268,7 +268,7 @@ export const CmsManagePage: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   {b.coverImage && (
                     <img
-                      src={b.coverImage}
+                      src={resolveMediaUrl(b.coverImage)}
                       alt={b.title}
                       style={{ width: '60px', height: '40px', objectFit: 'cover', borderRadius: '4px' }}
                     />
@@ -375,7 +375,7 @@ export const CmsManagePage: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   {bn.imageUrl && (
                     <img
-                      src={bn.imageUrl}
+                      src={resolveMediaUrl(bn.imageUrl)}
                       alt={bn.title}
                       style={{ width: '80px', height: '45px', objectFit: 'cover', borderRadius: '4px' }}
                     />

@@ -237,6 +237,7 @@
 /* Actions */
 .custom-bid-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   border-top: 1px solid #f1f5f9;
   padding-top: 16px;
@@ -269,10 +270,13 @@
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   color: #475569;
+  font-weight: 600;
+  font-size: 0.85rem;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   transition: all 0.2s;
 }
 
@@ -652,6 +656,90 @@
 .custom-checkout-pay-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+.custom-bids-top-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.custom-bids-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.custom-bids-cancel-btn:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.custom-bids-cancel-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.custom-checkout-card-form {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+
+.custom-checkout-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #0f172a;
+  margin-bottom: 12px;
+}
+
+.custom-checkout-card-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.custom-checkout-card-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.custom-checkout-field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.custom-checkout-field-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 0.9rem;
+  color: #0f172a;
+}
+
+.custom-checkout-field-input:focus {
+  outline: none;
+  border-color: var(--brand-primary, #1d4ed8);
 }
 
 @media (max-width: 768px) {

@@ -67,3 +67,36 @@
   color: #0f172a;
   margin: 0 0 1rem 0;
 }
+
+.audit-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 2px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.audit-tab-btn {
+  background: transparent;
+  border: none;
+  padding: 0.4375rem 0.9375rem;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.audit-tab-btn:hover {
+  color: #0f172a;
+}
+
+.audit-tab-btn.active {
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}

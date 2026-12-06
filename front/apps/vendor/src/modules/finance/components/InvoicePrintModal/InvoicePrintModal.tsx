@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Spinner } from '@toursales/ui';
 import { SubscriptionInvoice, vendorFinanceApi } from '../../vendorFinanceApi';
-import { Printer, Download, CheckCircle2, Building2 } from 'lucide-react';
+import { Printer, CheckCircle2, Clock, AlertCircle, RefreshCw } from 'lucide-react';
 import './InvoicePrintModal.css';
 
 interface InvoicePrintModalProps {
@@ -17,23 +17,28 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 }) => {
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchDetails = useCallback(async () => {
+    if (!paymentId) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await vendorFinanceApi.getInvoiceDetails(paymentId);
+      setInvoice(data);
+    } catch (err) {
+      console.error('Faktura detalları yüklənmədi:', err);
+      setError('Faktura sənədi yüklənərkən xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.');
+    } finally {
+      setLoading(false);
+    }
+  }, [paymentId]);
 
   useEffect(() => {
     if (isOpen && paymentId) {
-      const fetchDetails = async () => {
-        try {
-          setLoading(true);
-          const data = await vendorFinanceApi.getInvoiceDetails(paymentId);
-          setInvoice(data);
-        } catch (err) {
-          console.error('Faktura detalları yüklənmədi:', err);
-        } finally {
-          setLoading(false);
-        }
-      };
       fetchDetails();
     }
-  }, [isOpen, paymentId]);
+  }, [isOpen, paymentId, fetchDetails]);
 
   if (!isOpen) return null;
 
@@ -54,12 +59,21 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
   const mapPaymentMethod = (method: string | null | undefined): string => {
     if (!method) return '—';
-    const upper = method.toUpperCase();
-    if (upper === 'BALANCE') return 'Platforma Balansı';
-    if (upper === 'CARD') return 'Bank Kartı (Onlayn)';
-    if (upper === 'BANK_TRANSFER') return 'B2B Bank Köçürməsi';
-    return method;
+    const trimmed = method.trim();
+    const upper = trimmed.toUpperCase();
+    if (upper === 'BALANCE' || upper.includes('BALANS')) return 'Platforma Balansı';
+    if (upper === 'CARD' || upper.includes('KART')) return 'Bank Kartı (Onlayn)';
+    if (upper === 'BANK_TRANSFER' || upper.includes('KÖÇÜRMƏ') || upper.includes('KOCURME') || upper.includes('TRANSFER')) {
+      return 'B2B Bank Köçürməsi';
+    }
+    return trimmed;
   };
+
+  const upperStatus = invoice?.status?.toUpperCase() || '';
+  const isPaid = upperStatus === 'PAID';
+  const isOverdue = upperStatus === 'OVERDUE';
+  const statusClass = isPaid ? 'paid' : isOverdue ? 'overdue' : 'pending';
+  const statusLabel = isPaid ? 'ÖDƏNİLİB' : isOverdue ? 'VAXTI KEÇİB' : 'GÖZLƏMƏDƏ';
 
   return (
     <div className="invoice-modal-overlay" onClick={onClose}>
@@ -70,7 +84,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             <Button variant="outline" size="sm" onClick={onClose}>
               Bağla
             </Button>
-            <Button variant="primary" size="sm" onClick={handlePrint}>
+            <Button variant="primary" size="sm" onClick={handlePrint} disabled={loading || !!error || !invoice}>
               <Printer size={15} />
               <span>Çap Et / PDF Saxla</span>
             </Button>
@@ -81,6 +95,15 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
           <div className="invoice-loading-box">
             <Spinner size="lg" />
             <p>Faktura sənədi hazırlanır...</p>
+          </div>
+        ) : error ? (
+          <div className="invoice-error-box">
+            <AlertCircle size={32} className="invoice-error-icon" />
+            <p>{error}</p>
+            <Button variant="outline" size="sm" onClick={fetchDetails}>
+              <RefreshCw size={14} />
+              <span>Yenidən cəhd et</span>
+            </Button>
           </div>
         ) : invoice ? (
           <div className="printable-invoice-paper" id="printable-invoice">
@@ -94,9 +117,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               <div className="invoice-number-box">
                 <div className="invoice-number-label">Faktura Nömrəsi:</div>
                 <div className="invoice-number-val">{invoice.invoiceNumber}</div>
-                <div className="invoice-status-tag">
-                  <CheckCircle2 size={13} />
-                  <span>{invoice.status === 'Paid' ? 'ÖDƏNİLİB' : 'GÖZLƏMƏDƏ'}</span>
+                <div className={`invoice-status-tag ${statusClass}`}>
+                  {isPaid ? <CheckCircle2 size={13} /> : isOverdue ? <AlertCircle size={13} /> : <Clock size={13} />}
+                  <span>{statusLabel}</span>
                 </div>
               </div>
             </div>
@@ -164,13 +187,17 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
             {/* Totals */}
             <div className="invoice-totals-row">
-              <div className="invoice-stamp-box">
-                <div className="invoice-stamp-inner">
-                  <span>TOURSALES BILLING</span>
-                  <span>TƏSDİQ EDİLDİ</span>
-                  <span className="stamp-date">{new Date().toISOString().slice(0, 10)}</span>
+              {isPaid ? (
+                <div className="invoice-stamp-box">
+                  <div className="invoice-stamp-inner">
+                    <span>TOURSALES BILLING</span>
+                    <span>TƏSDİQ EDİLDİ</span>
+                    <span className="stamp-date">{new Date().toISOString().slice(0, 10)}</span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div />
+              )}
 
               <div className="invoice-amounts-box">
                 <div className="amount-line">

@@ -16,6 +16,7 @@ import {
   X
 } from 'lucide-react';
 import { AccountLayout } from '@/modules/account/components/AccountLayout/AccountLayout';
+import { ConfirmModal } from '@toursales/ui';
 import { ticketApi } from '../api/ticketApi';
 import { getTicketCategoryLabel } from '../utils/ticketLabels';
 import { SupportTicket, TicketMessage } from '@toursales/types';
@@ -68,6 +69,10 @@ export const TicketDetailsPage: React.FC = () => {
   const [escalateCustomText, setEscalateCustomText] = useState('');
   const [escalating, setEscalating] = useState(false);
   const [escalateSuccess, setEscalateSuccess] = useState(false);
+
+  // Close Ticket Confirm Modal
+  const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -189,6 +194,21 @@ export const TicketDetailsPage: React.FC = () => {
     }
   };
 
+  const handleCloseTicket = async () => {
+    if (!ticket) return;
+    setIsClosing(true);
+    try {
+      const updated = await ticketApi.updateStatus(ticket.id, 'CLOSED');
+      setTicket((prev) => (prev ? { ...prev, status: updated?.status || 'CLOSED' } : null));
+      setIsCloseModalOpen(false);
+      success('Müraciət uğurla bağlandı.');
+    } catch (err: unknown) {
+      toastError(parseApiError(err, 'Müraciət bağlanarkən xəta baş verdi.'));
+    } finally {
+      setIsClosing(false);
+    }
+  };
+
   if (loading) {
     return (
       <AccountLayout>
@@ -229,16 +249,29 @@ export const TicketDetailsPage: React.FC = () => {
           <span>Bütün Müraciətlər</span>
         </Link>
 
-        {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && ticket.status !== 'ESCALATED_TO_ADMIN' && (
-          <button
-            type="button"
-            onClick={() => setIsEscalateModalOpen(true)}
-            className="web-ticket-btn-escalate"
-          >
-            <ShieldAlert size={16} />
-            <span>Moderatora Yönləndir (Mübahisə)</span>
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && (
+            <button
+              type="button"
+              onClick={() => setIsCloseModalOpen(true)}
+              className="web-ticket-btn-secondary"
+            >
+              <CheckCircle2 size={16} />
+              <span>Müraciəti Bağla</span>
+            </button>
+          )}
+
+          {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && ticket.status !== 'ESCALATED_TO_ADMIN' && (
+            <button
+              type="button"
+              onClick={() => setIsEscalateModalOpen(true)}
+              className="web-ticket-btn-escalate"
+            >
+              <ShieldAlert size={16} />
+              <span>Moderatora Yönləndir (Mübahisə)</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="web-ticket-details-header">
@@ -446,10 +479,12 @@ export const TicketDetailsPage: React.FC = () => {
               </div>
 
               <div className="web-ticket-field">
-                <label>Mübahisənin Təfərrüatları *</label>
+                <label>
+                  Mübahisənin Təfərrüatları {escalateReasonPreset.startsWith('Digər') ? '*' : '(İxtiyari)'}
+                </label>
                 <textarea
                   rows={4}
-                  required
+                  required={escalateReasonPreset.startsWith('Digər')}
                   placeholder="Baş verən hadisəni, ziyanı və platformadan tələbinizi detallı izah edin..."
                   value={escalateCustomText}
                   onChange={(e) => setEscalateCustomText(e.target.value)}
@@ -487,6 +522,17 @@ export const TicketDetailsPage: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmModal
+        isOpen={isCloseModalOpen}
+        title="Müraciəti Bağla"
+        message="Bu dəstək müraciətini bağlamaq istədiyinizə əminsiniz? Bağlandıqdan sonra yeni cavab əlavə edə bilməyəcəksiniz."
+        confirmText="Müraciəti Bağla"
+        cancelText="Ləğv Et"
+        variant="warning"
+        isLoading={isClosing}
+        onConfirm={handleCloseTicket}
+        onCancel={() => setIsCloseModalOpen(false)}
+      />
       </div>
     </AccountLayout>
   );

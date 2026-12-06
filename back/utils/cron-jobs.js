@@ -2,7 +2,9 @@ import cron from 'node-cron';
 import prisma from '../config/db.js';
 import env from '../config/env.js';
 import whatsappProvider from '../modules/notifications/whatsapp.provider.js';
+import notificationsService from '../modules/notifications/notifications.service.js';
 import subscriptionsService from '../modules/subscriptions/subscriptions.service.js';
+import financeService from '../modules/finance/finance.service.js';
 
 let scheduledTasks = [];
 
@@ -153,11 +155,14 @@ export const startCronJobs = () => {
     }
   });
 
-  // 3. Hər 1 saatdan bir: 30/70 Depozit Qalıq Ödəniş Xatırlatmaları, Gecikmə Monitorinqi və Müddəti Bitmiş Tenderlər
+  // 3. Hər 1 saatdan bir: Bitmiş turların Escrow azad edilməsi, 30/70 Depozit Qalıq Ödəniş Xatırlatmaları, Gecikmə Monitorinqi və Müddəti Bitmiş Tenderlər
   const hourlyTask = cron.schedule('0 * * * *', async () => {
     try {
       const now = new Date();
       const frontendUrl = (env.FRONTEND_WEB_URL || 'http://localhost:5173').replace(/\/+$/, '');
+
+      // Bitmiş turların Escrow (pendingBalance -> availableBalance) azad edilməsi
+      await financeService.releaseCompletedTourEscrow();
 
       // Müddəti bitmiş fərdi tur sorğularının statusunu yenilə
       await prisma.customTourRequest.updateMany({
@@ -249,7 +254,58 @@ export const startCronJobs = () => {
     }
   });
 
-  scheduledTasks = [dailyTask, departureReminderTask, hourlyTask];
+  // 4. Hər 5 dəqiqədən bir: 15 dəqiqədən köhnə ödənilməmiş PENDING rezervasiyaların ləğvi və oturacaqların azad edilməsi
+  const expiredPendingBookingsTask = cron.schedule('*/5 * * * *', async () => {
+    try {
+      const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+      const staleBookings = await prisma.booking.findMany({
+        where: {
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          paidAmount: 0,
+          createdAt: { lt: fifteenMinutesAgo },
+          deletedAt: null
+        },
+        select: {
+          id: true,
+          tourId: true,
+          busSeatNumber: true
+        }
+      });
+
+      if (staleBookings.length === 0) return;
+
+      const staleIds = staleBookings.map((b) => b.id);
+      await prisma.booking.updateMany({
+        where: {
+          id: { in: staleIds },
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          paidAmount: 0
+        },
+        data: {
+          status: 'CANCELLED',
+          paymentStatus: 'EXPIRED'
+        }
+      });
+
+      for (const b of staleBookings) {
+        if (b.busSeatNumber) {
+          const seatNums = b.busSeatNumber
+            .split(',')
+            .map((s) => parseInt(s.trim(), 10))
+            .filter((n) => !isNaN(n));
+          if (seatNums.length > 0) {
+            notificationsService.broadcastSeatReleased(b.tourId, seatNums);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Cron Job Expired Pending Bookings Error]', err.message);
+    }
+  });
+
+  scheduledTasks = [dailyTask, departureReminderTask, hourlyTask, expiredPendingBookingsTask];
 };
 
 export default startCronJobs;

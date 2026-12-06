@@ -1,6 +1,6 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { Compass, RotateCcw, PlusCircle } from 'lucide-react';
+// import { Link } from 'react-router-dom';
+import { Compass, RotateCcw /* , PlusCircle */ } from 'lucide-react';
 import './DomesticEmptyState.css';
 
 interface DomesticEmptyStateProps {
@@ -28,7 +28,7 @@ export const DomesticEmptyState: React.FC<DomesticEmptyStateProps> = ({
 
       <p className="web-domestic-empty-desc">
         {selectedRegion || searchQuery
-          ? `Seçdiyiniz ${selectedRegion ? `"${selectedRegion}" bölgəsi` : ''} ${searchQuery ? `və "${searchQuery}" axtarışı` : ''} üzrə hazırda aktiv tur mövcud deyil. Süzgəcləri sıfırlayaraq bütün istiqamətlərə baxa və ya istədiyiniz bölgə üçün fərdi tur sifarişi yerləşdirə bilərsiniz.`
+          ? `Seçdiyiniz ${selectedRegion ? `"${selectedRegion}" bölgəsi` : ''} ${searchQuery ? `və "${searchQuery}" axtarışı` : ''} üzrə hazırda aktiv tur mövcud deyil. Süzgəcləri sıfırlayaraq bütün istiqamətlərə baxa bilərsiniz.`
           : 'Daxili turlar vitrini yenilənir. Tezliklə yeni həftəsonu və bölgə turları əlavə olunacaq.'}
       </p>
 
@@ -42,10 +42,10 @@ export const DomesticEmptyState: React.FC<DomesticEmptyStateProps> = ({
           <span>Bütün Filtrləri Sıfırla</span>
         </button>
 
-        <Link to="/custom-tour" className="web-domestic-empty-custom-btn">
+        {/* <Link to="/custom-tour" className="web-domestic-empty-custom-btn">
           <PlusCircle size={15} />
           <span>Fərdi Tur Tələbi Yarat</span>
-        </Link>
+        </Link> */}
       </div>
     </div>
   );

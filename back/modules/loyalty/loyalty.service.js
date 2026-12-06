@@ -6,15 +6,27 @@ import ApiError from '../../core/api.error.js';
 class LoyaltyService {
   async getOffers() {
     const now = new Date();
-    return prisma.loyaltyOffer.findMany({
+    const offers = await prisma.loyaltyOffer.findMany({
       where: {
-        OR: [
-          { endDate: null },
-          { endDate: { gte: now } }
+        AND: [
+          {
+            OR: [
+              { startDate: null },
+              { startDate: { lte: now } }
+            ]
+          },
+          {
+            OR: [
+              { endDate: null },
+              { endDate: { gte: now } }
+            ]
+          }
         ]
       },
       orderBy: { requiredPoints: 'asc' }
     });
+
+    return offers.filter((offer) => offer.maxUsage === 0 || offer.usedCount < offer.maxUsage);
   }
 
   async createOffer(data) {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Star, ShieldCheck, Award, Heart, Bus, PlaneTakeoff, ArrowRight, AlertCircle } from 'lucide-react';
 import { Tour } from '@toursales/types';
+import { extractImageList } from '@toursales/ui';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import { useFavorites } from '@/shared/context/FavoritesContext';
 import { formatDate } from '@/shared/utils/formatters';
@@ -43,17 +44,8 @@ export const TourCard: React.FC<TourCardProps> = ({
   const isSprinter = tour.busType === 'SPRINTER' || (tour.capacity && tour.capacity <= 20);
   const isVip30 = tour.busType === 'VIP_30';
 
-  let tourImage = 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=600';
-  if (Array.isArray(tour.images) && tour.images.length > 0 && tour.images[0]) {
-    tourImage = tour.images[0];
-  } else if (typeof tour.images === 'string') {
-    try {
-      const parsed = JSON.parse(tour.images);
-      if (Array.isArray(parsed) && parsed.length > 0) tourImage = parsed[0];
-    } catch {
-      if ((tour.images as string).startsWith('http')) tourImage = tour.images;
-    }
-  }
+  const FALLBACK_TOUR_IMAGE = 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=600';
+  const tourImage = extractImageList(tour.images, [FALLBACK_TOUR_IMAGE])[0];
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -73,6 +65,12 @@ export const TourCard: React.FC<TourCardProps> = ({
           alt={tour.title}
           className="web-tour-img"
           loading="lazy"
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (img.src !== FALLBACK_TOUR_IMAGE) {
+              img.src = FALLBACK_TOUR_IMAGE;
+            }
+          }}
         />
 
         {/* Floating Top Left Badge */}

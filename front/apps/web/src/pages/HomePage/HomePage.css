@@ -6,8 +6,8 @@
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
-  padding: 0 32px 120px;
-  background-color: #ffffff;
+  padding: 0 32px 96px;
+  background-color: transparent;
   color: #0f172a;
 }
 
@@ -17,14 +17,14 @@
 .web-hero-section-wrapper {
   margin-top: 16px;
   position: relative;
-  margin-bottom: 105px;
+  margin-bottom: 32px;
 }
 
 .web-slider-container {
   position: relative;
   width: 100%;
-  height: 480px;
-  border-radius: 32px;
+  height: 460px;
+  border-radius: 24px;
   overflow: hidden;
   box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.12);
 }
@@ -59,7 +59,7 @@
               linear-gradient(0deg, rgba(15, 23, 42, 0.7) 0%, transparent 45%);
   display: flex;
   align-items: center;
-  padding: 0 72px;
+  padding: 40px 88px 80px 88px;
 }
 
 .web-slide-content {
@@ -269,13 +269,11 @@
 
 /* Floating Search Engine (Bento Style) */
 .web-search-engine-container {
-  position: absolute;
-  bottom: -50px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 80px);
-  max-width: 1060px;
-  z-index: 40;
+  position: relative;
+  margin: -44px auto 0;
+  width: calc(100% - 64px);
+  max-width: 1120px;
+  z-index: 20;
 }
 
 /* Multi-Tab Selector Row */
@@ -349,7 +347,7 @@
 }
 
 .web-search-icon-field {
-  color: var(--brand-primary, #635bff);
+  color: #1d4ed8;
   display: flex;
   align-items: center;
 }
@@ -421,16 +419,26 @@
 
 .web-btn-search-execute:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 24px rgba(255, 56, 92, 0.35);
+  background: #1e40af;
+  box-shadow: 0 12px 24px rgba(29, 78, 216, 0.35);
 }
 
 @media (max-width: 900px) {
   .web-hero-section-wrapper {
-    margin-bottom: 230px;
+    margin-bottom: 40px;
+  }
+  .web-slider-container {
+    height: 420px;
+  }
+  .web-slide-overlay {
+    padding: 32px 24px 64px 24px;
+  }
+  .web-hero-title {
+    font-size: 30px;
   }
   .web-search-engine-container {
-    width: calc(100% - 32px);
-    bottom: -200px;
+    margin: -24px auto 0;
+    width: calc(100% - 24px);
   }
   .web-search-inner-grid {
     flex-direction: column;
@@ -453,33 +461,103 @@
 }
 
 /* ==========================================================================
-   2. VIP CAROUSEL SECTION (Premium Gold Design)
+   1.5 TRUST & AFFORDABILITY STRIP
+   ========================================================================== */
+.web-trust-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 20px 24px;
+  margin-bottom: 56px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.web-trust-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.web-trust-strip-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.web-trust-strip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.web-trust-strip-text strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.web-trust-strip-text span {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+@media (max-width: 1024px) {
+  .web-trust-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .web-trust-strip {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+}
+
+/* ==========================================================================
+   2. VIP CAROUSEL SECTION (Corporate Featured Packages)
    ========================================================================== */
 .web-vip-carousel-section {
-  margin-bottom: 80px;
-  padding: 36px 40px;
-  background: linear-gradient(135deg, #fdfbf7 0%, #fffdf5 100%);
-  border-radius: 32px;
-  border: 1px solid #fde68a;
-  box-shadow: 0 20px 40px -10px rgba(245, 158, 11, 0.06);
+  margin-bottom: 72px;
+  padding: 32px;
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .web-vip-section-tag {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 800;
-  color: #d97706;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b45309;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 4px 12px;
+  border-radius: 999px;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin-bottom: 10px;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
 }
 
 .web-btn-view-all-links-vip {
   background: none;
   border: none;
-  color: #d97706;
+  color: #1d4ed8;
   font-size: 15px;
   font-weight: 700;
   display: flex;
@@ -587,11 +665,12 @@
 
 .web-destination-card {
   position: relative;
-  height: 340px;
-  border-radius: 24px;
+  height: 320px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 10px 20px -5px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.06);
   text-decoration: none;
 }
 
@@ -603,7 +682,7 @@
 }
 
 .web-destination-card:hover .web-dest-image {
-  transform: scale(1.08);
+  transform: scale(1.06);
 }
 
 .web-dest-overlay {
@@ -611,8 +690,8 @@
   bottom: 0;
   left: 0;
   width: 100%;
-  padding: 40px 24px 24px 24px;
-  background: linear-gradient(to top, rgba(15, 23, 42, 0.9) 0%, transparent 100%);
+  padding: 40px 24px 22px 24px;
+  background: linear-gradient(to top, rgba(15, 23, 42, 0.78) 0%, transparent 100%);
   display: flex;
   flex-direction: column;
 }
@@ -656,6 +735,7 @@
 
 .web-tours-carousel {
   display: flex;
+  align-items: stretch;
   gap: 24px;
   overflow-x: auto;
   padding-bottom: 24px;
@@ -718,34 +798,34 @@
 }
 
 /* ==========================================================================
-   5. CAMPAIGN BANNER (Bento Box Urgency)
+   5. CAMPAIGN BANNER (Corporate Navy Banner)
    ========================================================================== */
 .web-campaign-section {
-  margin-bottom: 80px;
+  margin-bottom: 72px;
 }
 
 .web-campaign-container {
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border: 1px solid #fde68a;
-  border-radius: 24px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 16px;
   padding: 32px 40px;
   display: flex;
   align-items: center;
-  gap: 32px;
-  box-shadow: 0 10px 20px -5px rgba(217, 119, 6, 0.08);
+  gap: 28px;
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.2);
 }
 
 .web-campaign-icon-box {
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
-  background-color: #ffffff;
-  color: #d97706;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background-color: rgba(29, 78, 216, 0.2);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
 }
 
 .web-campaign-body {
@@ -755,25 +835,25 @@
 .web-campaign-body h4 {
   font-size: 20px;
   font-weight: 800;
-  color: #78350f;
+  color: #ffffff;
   margin: 0 0 8px 0;
 }
 
 .web-campaign-body p {
-  font-size: 15px;
-  color: #92400e;
+  font-size: 14.5px;
+  color: #cbd5e1;
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .web-btn-campaign-action {
-  background-color: #ffffff;
-  border: 2px solid #fcd34d;
-  padding: 14px 28px;
-  border-radius: 14px;
-  font-size: 15px;
+  background-color: #1d4ed8;
+  border: 1px solid #1d4ed8;
+  padding: 13px 24px;
+  border-radius: 12px;
+  font-size: 14px;
   font-weight: 700;
-  color: #78350f;
+  color: #ffffff;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -784,21 +864,22 @@
 }
 
 .web-btn-campaign-action:hover {
-  background-color: #78350f;
+  background-color: #1e40af;
+  border-color: #1e40af;
   color: #ffffff;
-  border-color: #78350f;
   transform: translateY(-2px);
 }
 
 /* ==========================================================================
-   6. REWARDS ECOSYSTEM (Apple Wallet Style)
+   6. REWARDS ECOSYSTEM (Corporate Membership Card)
    ========================================================================== */
 .web-rewards-ecosystem-section {
-  background-color: #f8fafc;
+  background-color: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 32px;
-  padding: 80px;
-  margin-bottom: 80px;
+  border-radius: 20px;
+  padding: 64px;
+  margin-bottom: 72px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .web-rewards-layout-split {
@@ -812,19 +893,20 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background-color: #ecfdf5;
-  color: #059669;
-  padding: 6px 14px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 5px 12px;
   border-radius: 100px;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 16px;
 }
 
 .web-rewards-main-title {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.02em;
@@ -833,10 +915,10 @@
 }
 
 .web-rewards-paragraph {
-  font-size: 16px;
+  font-size: 15.5px;
   color: #475569;
   line-height: 1.6;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
 }
 
 .web-rewards-feature-grid {
@@ -851,24 +933,13 @@
   gap: 16px;
 }
 
-.web-reward-icon-wrapper {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background-color: #fef3c7;
-  color: #d97706;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
+.web-reward-icon-wrapper,
 .web-reward-icon-wrapper-blue {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background-color: #e0f2fe;
-  color: #0284c7;
+  background-color: #eff6ff;
+  color: #1d4ed8;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -900,9 +971,9 @@
   max-width: 360px;
   aspect-ratio: 1.58/1;
   border-radius: 20px;
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.28);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -936,7 +1007,7 @@
 }
 
 .web-vcard-shield {
-  color: #10b981;
+  color: #93c5fd;
 }
 
 .web-vcard-body {
@@ -971,7 +1042,7 @@
 .web-vcard-currency {
   font-size: 14px;
   font-weight: 700;
-  color: #10b981;
+  color: #d97706;
 }
 
 .web-vcard-footer {
@@ -1000,7 +1071,7 @@
   width: 200px;
   height: 200px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(99, 91, 255, 0.25) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.04) 0%, transparent 70%);
   top: -60px;
   right: -60px;
 }
@@ -1010,36 +1081,30 @@
   width: 180px;
   height: 180px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.2) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.04) 0%, transparent 70%);
   bottom: -60px;
   left: -40px;
 }
 
 .web-card-glare {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, transparent 100%);
-  pointer-events: none;
+  display: none;
 }
 
 /* ==========================================================================
    7. TRUST & ASSURANCE SECTION
    ========================================================================== */
 .web-assurance-section {
-  margin-bottom: 80px;
+  margin-bottom: 72px;
 }
 
 .web-section-header-centered {
   text-align: center;
   max-width: 650px;
-  margin: 0 auto 48px auto;
+  margin: 0 auto 40px auto;
 }
 
 .web-assurance-main-title {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.02em;
@@ -1055,57 +1120,33 @@
 .web-assurance-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 32px;
+  gap: 24px;
 }
 
 .web-assurance-item-card {
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 24px;
-  padding: 32px;
-  transition: all 0.3s;
+  border-radius: 16px;
+  padding: 28px;
+  transition: all 0.25s ease;
 }
 
 .web-assurance-item-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.08);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -8px rgba(15, 23, 42, 0.08);
   border-color: #cbd5e1;
 }
 
 .web-assurance-icon-frame {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background-color: #ecfdf5;
-  color: #059669;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
-}
-
-.web-assurance-icon-frame-blue {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background-color: #e0f2fe;
-  color: #0284c7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 20px;
-}
-
-.web-assurance-icon-frame-purple {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background-color: #eef2ff;
-  color: #635bff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .web-assurance-item-card h4 {
@@ -1137,36 +1178,6 @@
 }
 
 @media (max-width: 860px) {
-  .web-slider-container {
-    height: 480px;
-  }
-  .web-hero-title {
-    font-size: 38px;
-  }
-  .web-slide-overlay {
-    padding: 0 32px;
-  }
-  .web-search-engine-container {
-    position: static;
-    transform: none;
-    width: 100%;
-    margin-top: 24px;
-  }
-  .web-search-inner-grid {
-    flex-direction: column;
-    padding: 16px;
-    gap: 12px;
-  }
-  .web-search-divider {
-    display: none;
-  }
-  .web-btn-search-execute {
-    width: 100%;
-    justify-content: center;
-  }
-  .web-hero-section-wrapper {
-    margin-bottom: 40px;
-  }
   .web-campaign-container {
     flex-direction: column;
     text-align: center;
@@ -1235,9 +1246,9 @@
 .web-company-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 20px;
+  border-radius: 16px;
   padding: 24px;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1245,13 +1256,13 @@
   position: relative;
   text-decoration: none;
   color: inherit;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .web-company-card:hover {
-  transform: translateY(-4px);
-  border-color: #3b82f6;
-  box-shadow: 0 20px 25px -5px rgba(59, 130, 246, 0.12), 0 8px 10px -6px rgba(59, 130, 246, 0.08);
+  transform: translateY(-2px);
+  border-color: #1d4ed8;
+  box-shadow: 0 12px 24px -8px rgba(29, 78, 216, 0.12);
 }
 
 .web-company-avatar-box {
@@ -1316,9 +1327,10 @@
 }
 
 .web-company-tours-count {
-  color: #3b82f6;
+  color: #1d4ed8;
   font-weight: 600;
   background: #eff6ff;
+  border: 1px solid #bfdbfe;
   padding: 3px 10px;
   border-radius: 9999px;
   font-size: 12px;
@@ -1650,9 +1662,9 @@
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(139, 92, 246, 0.28);
-  box-shadow: 0 8px 24px -4px rgba(109, 40, 217, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
-  border-radius: 18px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  border-radius: 16px;
   padding: 8px 12px 8px 14px;
   display: flex;
   align-items: center;
@@ -1665,8 +1677,8 @@
 
 .web-hero-ai-bar:hover {
   transform: translateY(-1px);
-  box-shadow: 0 12px 30px -4px rgba(109, 40, 217, 0.22), 0 0 0 1px rgba(139, 92, 246, 0.4);
-  border-color: #8b5cf6;
+  box-shadow: 0 12px 28px -4px rgba(29, 78, 216, 0.14), 0 0 0 1px rgba(29, 78, 216, 0.25);
+  border-color: #1d4ed8;
 }
 
 .web-ai-bar-left {

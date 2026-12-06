@@ -10,8 +10,8 @@ import {
 import { AccountLayout } from '@/modules/account/components/AccountLayout/AccountLayout';
 import { ticketApi } from '../api/ticketApi';
 import { accountApi } from '../../account/api/accountApi';
-import { hotelApi } from '@/modules/hotel/api/hotelApi';
-import { TicketCategory, Booking, HotelBooking } from '@toursales/types';
+// import { hotelApi } from '@/modules/hotel/api/hotelApi';
+import { TicketCategory, Booking /* , HotelBooking */ } from '@toursales/types';
 import { useToast } from '../../../shared/context/ToastContext';
 import { parseApiError } from '@/shared/api/errorHandler';
 import './CustomerTicketsPage.css';
@@ -31,24 +31,29 @@ export const CreateTicketPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // User's bookings (tours + hotels) for 1-click association
+  // User's bookings (tours) for 1-click association
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
-  const [hotelBookings, setHotelBookings] = useState<HotelBooking[]>([]);
+  // const [hotelBookings, setHotelBookings] = useState<HotelBooking[]>([]);
 
   useEffect(() => {
     const fetchBookings = async () => {
       try {
+        const tourRes = await accountApi.getMyBookings({ limit: 50 }).catch(() => []);
+        /*
         const [tourRes, hotelRes] = await Promise.all([
           accountApi.getMyBookings({ limit: 50 }).catch(() => []),
           hotelApi.getMyHotelBookings().catch(() => []),
         ]);
+        */
         const list = (tourRes as any)?.data ?? (Array.isArray(tourRes) ? tourRes : []);
         if (Array.isArray(list)) {
           setUserBookings(list);
         }
+        /*
         if (Array.isArray(hotelRes)) {
           setHotelBookings(hotelRes);
         }
+        */
       } catch {
         // Guest or unauthenticated, ignore
       }
@@ -91,6 +96,7 @@ export const CreateTicketPage: React.FC = () => {
       return;
     }
 
+    /*
     const selectedHotel = hotelBookings.find((hb) => hb.id === bId);
     if (selectedHotel) {
       const checkIn = selectedHotel.checkInDate ? new Date(selectedHotel.checkInDate) : null;
@@ -119,6 +125,7 @@ export const CreateTicketPage: React.FC = () => {
         );
       }
     }
+    */
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -187,7 +194,7 @@ export const CreateTicketPage: React.FC = () => {
             <option value="DATE_OR_SEAT_CHANGE">Tarix və ya Oturacaq Dəyişimi</option>
             <option value="COMPLAINT">Xidmət / Bələdçi / Nəqliyyat Şikayəti</option>
             <option value="PAYMENT_ISSUE">Ödəniş və Taksit Problemi</option>
-            <option value="HOTEL_INQUIRY">Otel və Qonaqlama Sorğusu</option>
+            {/* <option value="HOTEL_INQUIRY">Otel və Qonaqlama Sorğusu</option> */}
             <option value="GENERAL_SUPPORT">Ümumi Dəstək və Suallar</option>
           </select>
         </div>
@@ -206,7 +213,7 @@ export const CreateTicketPage: React.FC = () => {
         )}
 
         {/* Booking Association */}
-        {(userBookings.length > 0 || hotelBookings.length > 0) && (
+        {userBookings.length > 0 && (
           <div className="web-ticket-field">
             <label>Mövcud Sifarişlərinizdən Seçin</label>
             <select
@@ -219,11 +226,13 @@ export const CreateTicketPage: React.FC = () => {
                   Tur: {b.bookingNumber || b.id} — {b.tour?.title || 'Sifariş'} ({b.totalAmount} AZN)
                 </option>
               ))}
+              {/*
               {hotelBookings.map((hb) => (
                 <option key={hb.id} value={hb.id}>
                   Otel: {hb.bookingNumber || hb.id} — {hb.hotel?.name || 'Otel'} ({hb.totalAmount} AZN)
                 </option>
               ))}
+              */}
             </select>
           </div>
         )}

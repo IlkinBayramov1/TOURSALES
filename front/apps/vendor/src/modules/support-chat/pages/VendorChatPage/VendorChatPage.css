@@ -353,6 +353,17 @@
   border-color: #bfdbfe;
 }
 
+.vendor-header-action-btn.danger {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.vendor-header-action-btn.danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
 /* Pinned Context Banner */
 .vendor-chat-pinned-banner {
   padding: 9px 18px;
@@ -1610,4 +1621,50 @@
 
 .vendor-offer-btn-submit:hover {
   filter: brightness(1.08);
+}
+
+.vendor-delete-modal-card {
+  width: 420px;
+}
+
+.vendor-delete-modal-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #fee2e2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vendor-delete-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.vendor-delete-modal-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 7px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.vendor-delete-modal-confirm-btn:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.vendor-delete-modal-confirm-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }

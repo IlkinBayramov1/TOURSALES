@@ -65,7 +65,7 @@ export const customTourApi = {
   checkoutBooking: async (
     requestId: string,
     bidId: string,
-    paymentPayload: { paymentType: string; installmentMonths?: number; cardLast4?: string }
+    paymentPayload: { paymentType: string; cardLast4?: string; paymentReference?: string }
   ): Promise<CustomTourBooking> => {
     const res = await axiosClient.post<{ success: boolean; data: CustomTourBooking }>(
       API_ENDPOINTS.CUSTOM_TOURS.CHECKOUT(bidId),

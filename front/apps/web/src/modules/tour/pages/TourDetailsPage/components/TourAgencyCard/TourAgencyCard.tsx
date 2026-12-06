@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Star, MapPin, Phone, MessageCircle, ArrowRight, Building2 } from 'lucide-react';
+import { resolveMediaUrl } from '@toursales/ui';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';
 import './TourAgencyCard.css';
 
@@ -67,7 +68,7 @@ export const TourAgencyCard: React.FC<TourAgencyCardProps> = ({ company, tourId 
       <div className="web-agency-header">
         <div className="web-agency-avatar-wrap">
           {company.logoUrl ? (
-            <img src={company.logoUrl} alt={company.name} className="web-agency-avatar-img" />
+            <img src={resolveMediaUrl(company.logoUrl)} alt={company.name} className="web-agency-avatar-img" />
           ) : (
             <div className="web-agency-avatar-fallback">
               {company.name.charAt(0).toUpperCase()}

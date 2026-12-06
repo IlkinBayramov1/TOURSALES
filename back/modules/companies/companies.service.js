@@ -6,6 +6,8 @@ import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
 
+const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
+
 const COMPANY_STATUS_MAP = {
   active: 'Active',
   pending: 'Pending',
@@ -376,7 +378,7 @@ class CompaniesService {
 
   // Şirkətin profil üzrə analitik göstəriciləri
   async getCompanyStats(companyId) {
-    const [company, activeTours, totalBookings, totalTurnover] = await Promise.all([
+    const [company, activeTours, totalBookings, totalTurnover, refundRows] = await Promise.all([
       prisma.company.findFirst({
         where: { id: companyId, deletedAt: null },
         include: { plan: true }
@@ -388,14 +390,22 @@ class CompaniesService {
         where: { companyId, deletedAt: null }
       }),
       prisma.transaction.aggregate({
-        where: { companyId, type: 'TICKET_SALE', status: 'Completed' },
+        where: { companyId, type: { in: SALES_TYPES }, status: 'Completed' },
         _sum: { amount: true }
+      }),
+      prisma.transaction.findMany({
+        where: { companyId, type: 'REFUND', status: 'Completed' },
+        select: { amount: true }
       })
     ]);
 
     if (!company) {
       throw ApiError.notFound('Şirkət profili tapılmadı');
     }
+
+    const grossSales = Number(totalTurnover?._sum?.amount || 0);
+    const totalRefunds = refundRows.reduce((sum, t) => sum + Math.abs(Number(t.amount || 0)), 0);
+    const netRevenue = Math.max(0, Number((grossSales - totalRefunds).toFixed(2)));
 
     return {
       companyId,
@@ -405,7 +415,7 @@ class CompaniesService {
       planName: company.plan?.name || 'Standart',
       activeTours,
       totalBookings,
-      totalRevenue: Number(totalTurnover?._sum?.amount || 0),
+      totalRevenue: netRevenue,
       memberSince: company.createdAt
     };
   }
@@ -436,8 +446,8 @@ class CompaniesService {
           select: { id: true }
         },
         transactions: {
-          where: { type: 'TICKET_SALE', status: 'Completed' },
-          select: { amount: true }
+          where: { type: { in: [...SALES_TYPES, 'REFUND'] }, status: 'Completed' },
+          select: { type: true, amount: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -445,9 +455,13 @@ class CompaniesService {
 
     return companies.map((c) => {
       const activeTourCount = c.tours.length;
-      const totalTurnover = Number(
-        c.transactions.reduce((sum, t) => sum + Number(t.amount || 0), 0).toFixed(2)
-      );
+      const salesSum = c.transactions
+        .filter((t) => SALES_TYPES.includes(t.type))
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const refundSum = c.transactions
+        .filter((t) => t.type === 'REFUND')
+        .reduce((sum, t) => sum + Math.abs(Number(t.amount || 0)), 0);
+      const totalTurnover = Math.max(0, Number((salesSum - refundSum).toFixed(2)));
 
       return {
         id: c.id,
@@ -479,25 +493,61 @@ class CompaniesService {
         },
         users: {
           where: { deletedAt: null },
-          select: { id: true, name: true, email: true, role: true, agencyRole: true, status: true }
+          select: { id: true, name: true, email: true, phoneNumber: true, role: true, agencyRole: true, status: true }
         }
       }
     });
 
     if (!company) return null;
 
-    const sales = await prisma.transaction.findMany({
-      where: { companyId: id, type: 'TICKET_SALE', status: 'Completed' },
-      select: { amount: true }
-    });
-    const totalTurnover = Number(
-      sales.reduce((sum, t) => sum + Number(t.amount || 0), 0).toFixed(2)
-    );
+    const [salesAgg, refundRows, bookings, customBids, transactions, payouts] = await Promise.all([
+      prisma.transaction.aggregate({
+        where: { companyId: id, type: { in: SALES_TYPES }, status: 'Completed' },
+        _sum: { amount: true }
+      }),
+      prisma.transaction.findMany({
+        where: { companyId: id, type: 'REFUND', status: 'Completed' },
+        select: { amount: true }
+      }),
+      prisma.booking.findMany({
+        where: { companyId: id, deletedAt: null },
+        include: { tour: { select: { id: true, title: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.customTourBid.findMany({
+        where: { companyId: id },
+        include: { request: { select: { id: true, requestNumber: true, title: true, status: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.transaction.findMany({
+        where: { companyId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 25
+      }),
+      prisma.payout.findMany({
+        where: { companyId: id },
+        orderBy: { payoutDate: 'desc' },
+        take: 25
+      })
+    ]);
+    const grossSales = Number(salesAgg._sum.amount || 0);
+    const totalRefunds = refundRows.reduce((sum, t) => sum + Math.abs(Number(t.amount || 0)), 0);
+    const totalTurnover = Math.max(0, Number((grossSales - totalRefunds).toFixed(2)));
 
     return {
       ...formatCompanyResponse(company),
+      availableBalance: Number(company.availableBalance || 0),
+      pendingBalance: Number(company.pendingBalance || 0),
       totalTurnover,
-      tours: company.tours
+      plan: company.plan,
+      users: company.users,
+      tours: company.tours,
+      bookings,
+      customBids,
+      transactions,
+      payouts
     };
   }
 
