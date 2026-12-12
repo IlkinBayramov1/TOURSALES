@@ -95,15 +95,55 @@ export interface PasswordChangePayload {
   newPassword: string;
 }
 
+export interface PlanEntitlements {
+  tier?: 'STARTER' | 'PRO' | 'BUSINESS' | 'ENTERPRISE';
+  adDiscountPercent: number;
+  yearlyDiscountPercent?: number;
+  canUseTeamRBAC: boolean;
+  canUsePromos?: boolean;
+  canUseTenderBoard: boolean;
+  canUseYieldAnalytics: boolean;
+  canExportManifest: boolean;
+  canExportEQaime: boolean;
+}
+
+export interface PlanFinancials {
+  monthlyPrice: number;
+  yearlyDiscountPercent: number;
+  yearlyPrice: number;
+  sampleTicketAmount: number;
+  domesticCommissionRate: number;
+  foreignCommissionRate: number;
+  domesticSampleCommission: number;
+  domesticSampleNet: number;
+  foreignSampleCommission: number;
+  foreignSampleNet: number;
+}
+
 export interface SubscriptionPlan {
   id: string;
   name: string;
   monthlyPrice: number;
   currency: string;
   commissionRate: number;
+  domesticCommission?: number;
+  foreignCommission?: number;
   maxTours: number;
+  maxMembers?: number;
+  maxPromos?: number;
+  maxApiKeys?: number;
+  adDiscountPercent?: number;
+  yearlyDiscountPercent?: number;
+  canUseTeamRBAC?: boolean;
+  canUsePromos?: boolean;
+  canUseTenderBoard?: boolean;
+  canUseYieldAnalytics?: boolean;
+  canExportManifest?: boolean;
+  canExportEQaime?: boolean;
   features: string[];
   isPopular?: boolean;
+  entitlements?: PlanEntitlements;
+  financials?: PlanFinancials;
 }
 
 export interface AgencyMember {

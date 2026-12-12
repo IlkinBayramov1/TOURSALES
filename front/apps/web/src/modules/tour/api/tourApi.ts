@@ -30,6 +30,28 @@ export const tourApi = {
     return res.data?.data;
   },
 
+  getReviewEligibility: async (id: string): Promise<{
+    canReview: boolean;
+    reason: string | null;
+    requiresAuth?: boolean;
+    hasBooking: boolean;
+    alreadyReviewed: boolean;
+    tourStarted: boolean;
+  }> => {
+    const res = await axiosClient.get<{
+      status?: string;
+      data: {
+        canReview: boolean;
+        reason: string | null;
+        requiresAuth?: boolean;
+        hasBooking: boolean;
+        alreadyReviewed: boolean;
+        tourStarted: boolean;
+      };
+    }>(API_ENDPOINTS.TOURS.REVIEW_ELIGIBILITY(id));
+    return res.data?.data;
+  },
+
   getSeats: async (id: string) => {
     const res = await axiosClient.get<{ success: boolean; data: SeatMatrix }>(API_ENDPOINTS.TOURS.SEATS(id));
     return res.data?.data;

@@ -40,42 +40,101 @@ class ReviewsService {
     };
   }
 
-  async createReview(tourId, userId, data) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw ApiError.notFound('İstifadəçi tapılmadı.');
-
+  async checkEligibility(tourId, userId) {
     const tour = await prisma.tour.findFirst({
-      where: { id: tourId, deletedAt: null }
+      where: { id: tourId, deletedAt: null },
+      select: { id: true, startDate: true }
     });
-    if (!tour) throw ApiError.notFound('Tur tapılmadı.');
+    if (!tour) {
+      return {
+        canReview: false,
+        reason: 'Tur tapılmadı.',
+        hasBooking: false,
+        alreadyReviewed: false,
+        tourStarted: false,
+        tourNotFound: true
+      };
+    }
 
-    // 1. Müştəri bu turun biletini alıbmı yoxlanışı
+    const tourStarted = tour.startDate ? new Date(tour.startDate) <= new Date() : true;
+
+    if (!userId) {
+      return {
+        canReview: false,
+        reason: 'Rəy yazmaq üçün hesabınıza daxil olun.',
+        requiresAuth: true,
+        hasBooking: false,
+        alreadyReviewed: false,
+        tourStarted
+      };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true }
+    });
+    if (!user) {
+      return {
+        canReview: false,
+        reason: 'İstifadəçi tapılmadı.',
+        hasBooking: false,
+        alreadyReviewed: false,
+        tourStarted,
+        userNotFound: true
+      };
+    }
+
     const confirmedBooking = await prisma.booking.findFirst({
       where: {
         tourId,
         contactEmail: user.email,
-        status: { in: ['CONFIRMED', 'COMPLETED'] },
-        deletedAt: null
-      }
+        deletedAt: null,
+        OR: [
+          { status: { in: ['CONFIRMED', 'COMPLETED', 'PARTIALLY_PAID'] } },
+          { paymentStatus: { in: ['PAID', 'PARTIALLY_PAID'] }, status: { not: 'CANCELLED' } }
+        ]
+      },
+      select: { id: true }
     });
 
-    if (!confirmedBooking) {
-      throw ApiError.badRequest('Yalnız turun biletini satın almış real müştərilər rəy yaza bilərlər.');
-    }
-
-    // 2. Turun vaxtı bitibmi yoxlanışı (real təcrübədən sonra rəy)
-    if (new Date(tour.startDate) > new Date()) {
-      throw ApiError.badRequest('Tur hələ başlamayıb. Yalnız tur başladıqdan sonra rəy yaza bilərsiniz.');
-    }
-
-    // 3. Təkrarlanmayan rəy yoxlanışı
-    const alreadyReviewed = await prisma.review.findFirst({
-      where: { tourId, userId }
+    const alreadyReviewedRecord = await prisma.review.findFirst({
+      where: { tourId, userId },
+      select: { id: true }
     });
 
-    if (alreadyReviewed) {
-      throw ApiError.badRequest('Siz artıq bu tura rəy yazmısınız.');
+    const hasBooking = Boolean(confirmedBooking);
+    const alreadyReviewed = Boolean(alreadyReviewedRecord);
+
+    let reason = null;
+    if (!hasBooking) {
+      reason = 'Yalnız turun biletini satın almış real müştərilər rəy yaza bilərlər.';
+    } else if (!tourStarted) {
+      reason = 'Tur hələ başlamayıb. Yalnız tur başladıqdan sonra rəy yaza bilərsiniz.';
+    } else if (alreadyReviewed) {
+      reason = 'Siz artıq bu tura rəy yazmısınız.';
     }
+
+    return {
+      canReview: hasBooking && tourStarted && !alreadyReviewed,
+      reason,
+      hasBooking,
+      alreadyReviewed,
+      tourStarted
+    };
+  }
+
+  async createReview(tourId, userId, data) {
+    const eligibility = await this.checkEligibility(tourId, userId);
+    if (eligibility.userNotFound) throw ApiError.notFound('İstifadəçi tapılmadı.');
+    if (eligibility.tourNotFound) throw ApiError.notFound('Tur tapılmadı.');
+    if (!eligibility.canReview) {
+      throw ApiError.badRequest(eligibility.reason || 'Bu tura rəy yazmaq üçün uyğunluq şərtləri ödənilmir.');
+    }
+
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null },
+      select: { id: true, companyId: true }
+    });
 
     // 4. Reytinq və rəy mətni validasiyası
     const rating = Number(data.rating);

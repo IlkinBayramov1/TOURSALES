@@ -40,6 +40,7 @@ export const CheckoutPage: React.FC = () => {
     sessionStorage.getItem(CHECKOUT_BOOKING_ID_KEY)
   );
   const [loading, setLoading] = useState<boolean>(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
 
   const [bookingData, setBookingData] = useState<{
     tour: Tour;
@@ -107,6 +108,55 @@ export const CheckoutPage: React.FC = () => {
   const depositDueDate = new Date(tourStartDate.getTime() - dueDays * 86400000);
 
   const chargeAmount = paymentScheme === 'DEPOSIT' ? depositAmount : totalAmount;
+
+  const updateCheckoutPromo = async (nextCode: string) => {
+    if (!bookingData) return;
+    const normalizedCode = nextCode.trim().toUpperCase();
+    try {
+      const res: any = await bookingApi.calculatePrice(bookingData.tour.id, {
+        seatsCount,
+        promoCode: normalizedCode || undefined,
+      });
+
+      if (!res) return;
+
+      const promoDiscountVal = Number(res.promoDiscount ?? res.promoDiscountAZN ?? 0);
+      if (normalizedCode && (res.promoError || promoDiscountVal <= 0)) {
+        setPromoError(res.promoError || 'Promo kod etibarsızdır və ya bu tura şamil edilmir');
+        return;
+      }
+
+      setPromoError(null);
+      const nextBreakdown: PriceCalculationResult = {
+        basePrice: Number(res.basePrice ?? res.basePriceAZN ?? tourPrice),
+        seatsCount: Number(res.seatsCount ?? res.seats ?? seatsCount),
+        subtotal: Number(res.subtotal ?? (tourPrice * seatsCount)),
+        earlyBirdDiscount: Number(res.earlyBirdDiscount ?? 0),
+        loyaltyDiscount: Number(res.loyaltyDiscount ?? 0),
+        promoDiscount: promoDiscountVal,
+        totalPrice: Number(res.totalPrice ?? res.totalAmountAZN ?? (tourPrice * seatsCount)),
+        currency: res.currency ?? res.targetCurrency ?? bookingData.tour.currency ?? 'AZN',
+      };
+
+      const updated = {
+        ...bookingData,
+        promoCode: normalizedCode || undefined,
+        priceBreakdown: nextBreakdown,
+      };
+      setBookingData(updated);
+      sessionStorage.setItem(CHECKOUT_DATA_KEY, JSON.stringify(updated));
+      sessionStorage.removeItem(CHECKOUT_BOOKING_ID_KEY);
+      setCreatedBookingId(null);
+
+      if (normalizedCode) {
+        addToast({ type: 'success', message: `"${normalizedCode}" promo kodu tətbiq edildi.` });
+      } else {
+        addToast({ type: 'info', message: 'Promo kod ləğv edildi.' });
+      }
+    } catch (err: any) {
+      setPromoError(parseApiError(err, 'Promo kod tətbiq edilərkən xəta baş verdi.'));
+    }
+  };
 
   const handlePayment = async () => {
     if (!bookingData) return;
@@ -325,7 +375,11 @@ export const CheckoutPage: React.FC = () => {
             />
 
             <div className="web-checkout-back-link">
-              <Link to={`/booking/${activeTourId || bookingData.tour.id}`}>
+              <Link
+                to={`/booking/${activeTourId || bookingData.tour.id}?pax=${seatsCount}${
+                  bookingData.promoCode ? `&promo=${encodeURIComponent(bookingData.promoCode)}` : ''
+                }`}
+              >
                 <Button variant="ghost">
                   <ArrowLeft size={16} />
                   <span>Sərnişin məlumatlarını redaktə et</span>
@@ -345,6 +399,10 @@ export const CheckoutPage: React.FC = () => {
               paymentScheme={paymentScheme}
               depositAmount={depositAmount}
               remainingAmount={remainingAmount}
+              promoCode={bookingData.promoCode}
+              promoError={promoError}
+              onApplyPromo={(code) => updateCheckoutPromo(code)}
+              onRemovePromo={() => updateCheckoutPromo('')}
             />
           </div>
         </div>

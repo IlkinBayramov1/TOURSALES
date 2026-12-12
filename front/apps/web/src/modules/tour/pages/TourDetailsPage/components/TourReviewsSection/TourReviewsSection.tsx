@@ -4,7 +4,7 @@ import { TourReview } from '@toursales/types';
 import { ReviewList } from '@/modules/tour/components/ReviewList/ReviewList';
 import { AddReviewModal } from '@/modules/tour/components/AddReviewModal/AddReviewModal';
 import { Button, StarRating } from '@toursales/ui';
-import { MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus, CheckCircle2, Info } from 'lucide-react';
 import { useTourReviews } from '@/modules/tour/hooks/useTourReviews';
 import { tourApi } from '@/modules/tour/api/tourApi';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -32,19 +32,34 @@ export const TourReviewsSection: React.FC<TourReviewsSectionProps> = ({
   const [liveReviews, setLiveReviews] = useState<TourReview[]>(reviews);
   const [liveRating, setLiveRating] = useState<number>(rating);
   const [liveTotal, setLiveTotal] = useState<number>(reviewsCount);
+  const [eligibility, setEligibility] = useState<{
+    canReview: boolean;
+    reason: string | null;
+    hasBooking: boolean;
+    alreadyReviewed: boolean;
+    tourStarted: boolean;
+  } | null>(null);
 
   const fetchReviews = useCallback(async () => {
     try {
-      const data = await tourApi.getTourReviews(tourId);
+      const [data, elig] = await Promise.all([
+        tourApi.getTourReviews(tourId),
+        isAuthenticated ? tourApi.getReviewEligibility(tourId).catch(() => null) : Promise.resolve(null),
+      ]);
       if (data) {
         if (data.reviews) setLiveReviews(data.reviews);
         if (data.averageRating !== undefined) setLiveRating(data.averageRating);
         if (data.totalReviews !== undefined) setLiveTotal(data.totalReviews);
       }
+      if (elig) {
+        setEligibility(elig);
+      } else if (!isAuthenticated) {
+        setEligibility(null);
+      }
     } catch {
       // fallback to initial props
     }
-  }, [tourId]);
+  }, [tourId, isAuthenticated]);
 
   useEffect(() => {
     fetchReviews();
@@ -73,19 +88,26 @@ export const TourReviewsSection: React.FC<TourReviewsSectionProps> = ({
           </div>
         </div>
 
-        <Button
-          variant="primary"
-          leftIcon={<MessageSquarePlus size={18} />}
-          onClick={() => {
-            if (!isAuthenticated) {
-              navigate('/login', { state: { from: location } });
-              return;
-            }
-            setModalOpen(true);
-          }}
-        >
-          Rəy Yaz
-        </Button>
+        {isAuthenticated && eligibility && !eligibility.canReview ? (
+          <div className={`web-review-eligibility-note ${eligibility.alreadyReviewed ? 'reviewed' : ''}`}>
+            {eligibility.alreadyReviewed ? <CheckCircle2 size={16} /> : <Info size={16} />}
+            <span>{eligibility.reason}</span>
+          </div>
+        ) : (
+          <Button
+            variant="primary"
+            leftIcon={<MessageSquarePlus size={18} />}
+            onClick={() => {
+              if (!isAuthenticated) {
+                navigate('/login', { state: { from: location } });
+                return;
+              }
+              setModalOpen(true);
+            }}
+          >
+            Rəy Yaz
+          </Button>
+        )}
       </div>
 
       <ReviewList reviews={liveReviews} />

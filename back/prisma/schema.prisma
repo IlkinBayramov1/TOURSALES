@@ -127,16 +127,29 @@ model Company {
 }
 
 model SubscriptionPlan {
-  id                 String                @id // SP-XXXXXX
-  name               String
-  monthlyPrice       Decimal               @db.Decimal(19, 4)
-  domesticCommission Decimal               @db.Decimal(19, 4)
-  foreignCommission  Decimal               @db.Decimal(19, 4)
-  features           String                @db.Text // JSON string of features
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-  companies          Company[]
-  payments           SubscriptionPayment[]
+  id                    String                @id // SP-XXXXXX
+  name                  String
+  monthlyPrice          Decimal               @db.Decimal(19, 4)
+  domesticCommission    Decimal               @db.Decimal(19, 4)
+  foreignCommission     Decimal               @db.Decimal(19, 4)
+  maxTours              Int                   @default(5) // -1 = limitsiz
+  maxMembers            Int                   @default(1) // -1 = limitsiz
+  maxPromos             Int                   @default(2) // -1 = limitsiz
+  maxApiKeys            Int                   @default(0) // -1 = limitsiz
+  adDiscountPercent     Int                   @default(0)
+  yearlyDiscountPercent Int                   @default(20)
+  canUseTeamRBAC        Boolean               @default(false)
+  canUsePromos          Boolean               @default(true)
+  canUseTenderBoard     Boolean               @default(false)
+  canUseYieldAnalytics  Boolean               @default(false)
+  canExportManifest     Boolean               @default(false)
+  canExportEQaime       Boolean               @default(false)
+  isPopular             Boolean               @default(false)
+  features              String                @db.Text // JSON string of features
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  companies             Company[]
+  payments              SubscriptionPayment[]
 }
 
 model SubscriptionPayment {
@@ -181,6 +194,7 @@ model Tour {
   // Domestic specific
   transportType         String?      // Bus, Mercedes Sprinter, etc.
   busCapacity           Int?
+  vendorHoldSeats       String?      @db.Text // JSON list of vendor service holds [{ seatNumber, reason, userId, lockedAt }]
   meetingPointAddress   String?
   meetingPointLat       Float?
   meetingPointLng       Float?
@@ -273,6 +287,7 @@ model Booking {
   balanceToken     String?       @unique // Link vasitəsilə birbaşa qalıq ödənişi üçün unikal token
   installmentMonths Int          @default(1) // 1 = Birdəfəlik, 2, 3, 6, 12, 18
   installmentCardType String?    // BIRKART, TAMKART, BOLKART, ALBALI, STANDARD
+  promoCode        String?       // Tətbiq edilmiş kampaniya/promokod
   depositRemindersSent Int       @default(0)
   documents        String?       @db.Text // JSON list of secure document file paths
   bookingChannel   String        @default("PLATFORM") // PLATFORM, MANUAL

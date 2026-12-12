@@ -4,7 +4,8 @@ import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
 import cacheService from '../../utils/cache.js';
-import { getPlanQuotas } from '../subscriptions/plan.helper.js';
+import { resolveCompanyPlan, getPlanQuotas } from '../subscriptions/plan.helper.js';
+import { parseVendorHoldSeats } from './seat.service.js';
 
 const REGION_SYNONYMS = {
   // Sheki / Şəki
@@ -530,8 +531,12 @@ class ToursService {
     }
 
     const primaryRegion = tour.regions?.[0]?.name || destCountry || tour.hotelName || (tour.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
-    const capacity = tour.busCapacity || tour.maxParticipants || 48;
-    const availableSeats = Math.max(0, capacity - soldSeats);
+    const busCapacity = tour.busCapacity || tour.maxParticipants || 48;
+    const vendorHoldCount = parseVendorHoldSeats(tour.vendorHoldSeats).length;
+    const sellableCapacity = tour.busCapacity
+      ? Math.max(0, busCapacity - vendorHoldCount)
+      : (tour.maxParticipants || 48);
+    const availableSeats = Math.max(0, sellableCapacity - soldSeats);
     const numericPrice = parseFloat(tour.price) || 0;
 
     // Qarabağ və Zəfər marşrutları intellektual yoxlaması
@@ -597,8 +602,10 @@ class ToursService {
       depositDueDaysBefore: tour.depositDueDaysBefore || 5,
       price: numericPrice,
       basePrice: numericPrice,
-      capacity,
-      maxParticipants: capacity,
+      busCapacity,
+      capacity: sellableCapacity,
+      maxParticipants: sellableCapacity,
+      vendorHoldCount,
       availableSeats,
       soldSeats,
       dynamicPrice: dynamicPrice || numericPrice,
@@ -645,7 +652,8 @@ class ToursService {
     });
 
     if (company) {
-      const { maxTours } = getPlanQuotas(company.plan);
+      const plan = await resolveCompanyPlan(company);
+      const { maxTours } = getPlanQuotas(plan);
 
       if (maxTours !== -1) {
         const activeToursCount = await prisma.tour.count({
@@ -823,7 +831,10 @@ class ToursService {
 
     if (tour.type === 'DOMESTIC') {
       tourData.transportType = data.transportType || data.busType || undefined;
-      tourData.busCapacity = data.busCapacity ? parseInt(data.busCapacity, 10) : (data.capacity ? parseInt(data.capacity, 10) : undefined);
+      const rawBusCap = data.busCapacity !== undefined && data.busCapacity !== ''
+        ? parseInt(data.busCapacity, 10)
+        : (data.capacity !== undefined && data.capacity !== '' ? parseInt(data.capacity, 10) : undefined);
+      tourData.busCapacity = Number.isInteger(rawBusCap) && rawBusCap > 0 ? rawBusCap : undefined;
       tourData.meetingPointAddress = meetingPointVal;
       tourData.meetingPointLat = data.meetingPointLat ? parseFloat(data.meetingPointLat) : undefined;
       tourData.meetingPointLng = data.meetingPointLng ? parseFloat(data.meetingPointLng) : undefined;
@@ -831,6 +842,20 @@ class ToursService {
       tourData.flightIncluded = flightVal !== undefined ? !!flightVal : undefined;
       tourData.passportVisaRequired = visaVal !== undefined ? !!visaVal : undefined;
       tourData.meetingPointAddress = meetingPointVal || 'Heydər Əliyev Beynəlxalq Hava Limanı';
+    }
+
+    const newBusCap = tourData.busCapacity ?? tour.busCapacity;
+    const existingHolds = parseVendorHoldSeats(tour.vendorHoldSeats);
+    const keptHolds = newBusCap
+      ? existingHolds.filter((h) => h.seatNumber <= newBusCap)
+      : existingHolds;
+
+    if (newBusCap && newBusCap !== tour.busCapacity && keptHolds.length !== existingHolds.length) {
+      tourData.vendorHoldSeats = keptHolds.length > 0 ? JSON.stringify(keptHolds) : null;
+    }
+
+    if (newBusCap) {
+      tourData.maxParticipants = Math.max(0, newBusCap - keptHolds.length);
     }
 
     await prisma.tour.update({
@@ -953,7 +978,7 @@ class ToursService {
         email: tour.email || '',
         images: tour.images,
         minParticipants: tour.minParticipants || 1,
-        maxParticipants: tour.maxParticipants || 48,
+        maxParticipants: tour.busCapacity || tour.maxParticipants || 48,
         startDate,
         endDate,
         includedServices: tour.includedServices,
@@ -962,6 +987,7 @@ class ToursService {
         status: 'Active',
         transportType: tour.transportType,
         busCapacity: tour.busCapacity,
+        vendorHoldSeats: null,
         meetingPointAddress: tour.meetingPointAddress,
         meetingPointLat: tour.meetingPointLat,
         meetingPointLng: tour.meetingPointLng,

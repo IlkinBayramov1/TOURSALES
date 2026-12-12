@@ -23,6 +23,7 @@ router.get('/', authMiddleware({ isPublic: true }), toursController.getAll);
 router.get('/trending-destinations', toursController.getTrendingDestinations);
 router.get('/:id', toursController.getById);
 router.get('/:id/reviews', reviewsController.getTourReviews);
+router.get('/:id/review-eligibility', authMiddleware({ isPublic: true }), reviewsController.getEligibility);
 router.post('/:id/reviews', authMiddleware(), reviewsController.create);
 router.post('/:id/calculate-price', authMiddleware({ isPublic: true }), toursController.calculatePrice);
 router.get('/:id/seats', authMiddleware({ isPublic: true }), toursController.getSeatMatrix);

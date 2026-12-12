@@ -18,6 +18,8 @@ router.get('/custom-tours', superAdminController.getCustomTours);
 router.get('/custom-tours/:id', superAdminController.getCustomTourById);
 router.patch('/custom-tours/:id/status', superAdminController.updateCustomTourStatus);
 router.get('/conversations', superAdminController.getConversations);
+router.get('/tours/:id', superAdminController.getTourById);
+router.get('/bookings/:id', superAdminController.getBookingById);
 router.get('/', superAdminController.getDashboardStats);
 
 export default router;

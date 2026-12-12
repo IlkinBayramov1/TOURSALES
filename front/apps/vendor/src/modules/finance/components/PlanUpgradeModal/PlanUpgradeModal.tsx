@@ -37,32 +37,39 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   if (!isOpen || !targetPlan) return null;
 
   const monthlyPrice = targetPlan.monthlyPrice;
+  const yearlyDisc = targetPlan.yearlyDiscountPercent ?? targetPlan.entitlements?.yearlyDiscountPercent ?? 20;
   const chargeAmount = monthlyPrice > 0
     ? billingCycle === 'YEARLY'
-      ? Math.round(monthlyPrice * 12 * 0.8)
+      ? Math.round(monthlyPrice * 12 * (1 - yearlyDisc / 100))
       : monthlyPrice
     : 0;
 
   const availableBalance = currentSubscription?.availableBalance || 0;
   const canAffordWithBalance = availableBalance >= chargeAmount;
 
-  // Downgrade Guard Check (tours, members, apiKeys)
+  // Downgrade Guard Check (tours, members, promos, apiKeys)
   const activeTours = currentSubscription?.activeToursCount ?? 0;
-  const targetMaxTours = targetPlan.maxTours ?? (targetPlan.name?.includes('Starter') ? 5 : targetPlan.name?.includes('Pro') ? 50 : -1);
+  const targetMaxTours = targetPlan.maxTours ?? 5;
   const toursExceeded = targetMaxTours !== -1 && activeTours > targetMaxTours;
   const excessToursCount = toursExceeded ? activeTours - targetMaxTours : 0;
 
   const activeMembers = currentSubscription?.activeMembersCount ?? 0;
-  const targetMaxMembers = targetPlan.maxMembers ?? (targetPlan.name?.includes('Starter') ? 1 : targetPlan.name?.includes('Pro') ? 5 : -1);
+  const targetMaxMembers = targetPlan.maxMembers ?? 1;
   const membersExceeded = targetMaxMembers !== -1 && activeMembers > targetMaxMembers;
   const excessMembersCount = membersExceeded ? activeMembers - targetMaxMembers : 0;
 
+  const activePromos = currentSubscription?.activePromosCount ?? 0;
+  const targetCanPromos = targetPlan.canUsePromos ?? targetPlan.entitlements?.canUsePromos ?? true;
+  const targetMaxPromos = targetCanPromos ? (targetPlan.maxPromos ?? 2) : 0;
+  const promosExceeded = targetMaxPromos !== -1 && activePromos > targetMaxPromos;
+  const excessPromosCount = promosExceeded ? activePromos - targetMaxPromos : 0;
+
   const activeApiKeys = currentSubscription?.activeApiKeysCount ?? 0;
-  const targetMaxApiKeys = targetPlan.maxApiKeys ?? (targetPlan.name?.includes('Starter') ? 0 : targetPlan.name?.includes('Pro') ? 2 : -1);
+  const targetMaxApiKeys = targetPlan.maxApiKeys ?? 0;
   const apiKeysExceeded = targetMaxApiKeys !== -1 && activeApiKeys > targetMaxApiKeys;
   const excessApiKeysCount = apiKeysExceeded ? activeApiKeys - targetMaxApiKeys : 0;
 
-  const isDowngradeBlocked = toursExceeded || membersExceeded || apiKeysExceeded;
+  const isDowngradeBlocked = toursExceeded || membersExceeded || promosExceeded || apiKeysExceeded;
 
   const handleConfirm = async () => {
     try {
@@ -133,6 +140,11 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
                   Hal-hazırda <strong>{activeMembers} komanda üzvünüz</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxMembers} üzvə</strong> icazə verir. Ən azı <strong>{excessMembersCount} üzvü</strong> çıxarmalısınız.
                 </p>
               )}
+              {promosExceeded && (
+                <p>
+                  Hal-hazırda <strong>{activePromos} aktiv promokodunuz</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxPromos} aktiv promokoda</strong> icazə verir. Ən azı <strong>{excessPromosCount} promokodu</strong> dayandırmalısınız.
+                </p>
+              )}
               {apiKeysExceeded && (
                 <p>
                   Hal-hazırda <strong>{activeApiKeys} aktiv API açarınız</strong> var, lakin '{targetPlan.name}' planı ən çox <strong>{targetMaxApiKeys} API açara</strong> icazə verir. Ən azı <strong>{excessApiKeysCount} API açarı</strong> silməlisiniz.
@@ -169,7 +181,7 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
         <div className="upgrade-price-summary">
           <div className="upgrade-price-row">
             <span>Hesablaşma Dövrü:</span>
-            <strong>{billingCycle === 'YEARLY' ? 'İllik (20% Qənaətlə)' : 'Aylıq'}</strong>
+            <strong>{billingCycle === 'YEARLY' ? `İllik (${yearlyDisc}% Qənaətlə)` : 'Aylıq'}</strong>
           </div>
           <div className="upgrade-price-row total">
             <span>Ödəniləcək Məbləğ:</span>

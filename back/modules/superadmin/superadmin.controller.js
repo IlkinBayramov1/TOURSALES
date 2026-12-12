@@ -61,6 +61,24 @@ class SuperAdminController {
       data: result
     });
   });
+
+  getTourById = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getTourById(req.params.id);
+    return res.json({
+      status: 'success',
+      msg: 'Tur detalı və rezervasiyaları gətirildi',
+      data: result
+    });
+  });
+
+  getBookingById = asyncHandler(async (req, res) => {
+    const result = await superAdminService.getBookingById(req.params.id);
+    return res.json({
+      status: 'success',
+      msg: 'Rezervasiya detalı gətirildi',
+      data: result
+    });
+  });
 }
 
 export const superAdminController = new SuperAdminController();

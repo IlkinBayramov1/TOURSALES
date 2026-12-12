@@ -44,6 +44,9 @@ export interface BusSeat {
 export interface SeatMatrix {
   tourId: string;
   busType: 'SPRINTER' | 'STANDARD_48' | 'VIP_30';
+  busCapacity?: number;
+  sellableCapacity?: number;
+  vendorHoldCount?: number;
   totalSeats: number;
   availableSeats: number;
   seats: BusSeat[];
@@ -86,6 +89,9 @@ export interface Tour {
   meetingLng?: number;
   images: string[];
   capacity: number;
+  maxParticipants?: number;
+  busCapacity?: number;
+  vendorHoldCount?: number;
   availableSeats: number;
   status: TourStatus;
   inclusions: string[];

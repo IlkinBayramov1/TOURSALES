@@ -49,6 +49,7 @@ export const BookingHistoryPage: React.FC = () => {
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>('');
+  const [reviewError, setReviewError] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
 
   const { formatPrice } = useCurrency();
@@ -137,12 +138,15 @@ export const BookingHistoryPage: React.FC = () => {
     e.preventDefault();
     if (!reviewingBooking) return;
     if (!reviewComment.trim()) {
-      addToast({ type: 'error', message: 'Zəhmət olmasa rəyinizi qeyd edin.' });
+      const msg = 'Zəhmət olmasa rəyinizi qeyd edin.';
+      setReviewError(msg);
+      addToast({ type: 'error', message: msg });
       return;
     }
 
     try {
       setIsSubmittingReview(true);
+      setReviewError('');
       await tourApi.addReview(reviewingBooking.tourId, {
         rating,
         comment: reviewComment.trim()
@@ -150,11 +154,14 @@ export const BookingHistoryPage: React.FC = () => {
       addToast({ type: 'success', message: 'Təşəkkür edirik! Rəyiniz uğurla əlavə edildi.' });
       setReviewingBooking(null);
       setReviewComment('');
+      setReviewError('');
       setRating(5);
     } catch (err: unknown) {
+      const msg = parseApiError(err, 'Rəy göndərilərkən xəta baş verdi.');
+      setReviewError(msg);
       addToast({
         type: 'error',
-        message: parseApiError(err, 'Rəy göndərilərkən xəta baş verdi.'),
+        message: msg,
       });
     } finally {
       setIsSubmittingReview(false);
@@ -419,7 +426,13 @@ export const BookingHistoryPage: React.FC = () => {
                 const isCancellable =
                   isFutureTour &&
                   (booking.status === 'CONFIRMED' || booking.status === 'PENDING' || booking.status === 'PARTIALLY_PAID');
-                const isCompletedOrConfirmed = booking.status === 'COMPLETED' || booking.status === 'CONFIRMED';
+                const isCompletedOrConfirmed =
+                  booking.status === 'COMPLETED' ||
+                  booking.status === 'CONFIRMED' ||
+                  booking.status === 'PARTIALLY_PAID' ||
+                  ((booking.paymentStatus === 'PAID' || booking.paymentStatus === 'PARTIALLY_PAID') &&
+                    booking.status !== 'CANCELLED');
+                const tourStarted = !(booking.tour?.startDate && new Date(booking.tour.startDate).getTime() > Date.now());
                 const totalAmount = Number(booking.totalAmount ?? booking.totalPrice ?? 0);
                 const paidAmount = Number(booking.paidAmount ?? 0);
                 const isPartiallyPaid = booking.paymentStatus === 'PARTIALLY_PAID' || booking.status === 'PARTIALLY_PAID';
@@ -559,11 +572,14 @@ export const BookingHistoryPage: React.FC = () => {
                           </Button>
 
                           {/* Write Review Button */}
-                          {isCompletedOrConfirmed && (
+                          {isCompletedOrConfirmed && tourStarted && (
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => setReviewingBooking(booking)}
+                              onClick={() => {
+                                setReviewError('');
+                                setReviewingBooking(booking);
+                              }}
                               className="web-btn-review"
                               title="Təəssüratlarınızı bölüşün"
                             >
@@ -733,6 +749,21 @@ export const BookingHistoryPage: React.FC = () => {
                 required
               />
             </div>
+
+            {reviewError && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#dc2626',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  fontSize: '0.875rem',
+                }}
+              >
+                {reviewError}
+              </div>
+            )}
 
             <div className="web-modal-footer-actions">
               <Button

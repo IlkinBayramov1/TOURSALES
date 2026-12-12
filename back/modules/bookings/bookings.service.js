@@ -11,7 +11,7 @@ import ledgerService from '../finance/ledger.service.js';
 import riskEngine from '../security/risk.engine.js';
 import { campaignsService } from '../campaigns/campaigns.service.js';
 import pricingEngine from '../tours/pricing.engine.js';
-import seatService from '../tours/seat.service.js';
+import seatService, { parseVendorHoldSeats } from '../tours/seat.service.js';
 import { resolveCompanyPlan, getCommissionRateForTour, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 function timingSafeTokenMatch(a, b) {
@@ -20,6 +20,128 @@ function timingSafeTokenMatch(a, b) {
   const bufB = Buffer.from(b, 'utf8');
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function safeJsonArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseBookingPassengers(b) {
+  let passList = [];
+  if (b?.passengersData) {
+    try {
+      const parsed = typeof b.passengersData === 'string' ? JSON.parse(b.passengersData) : b.passengersData;
+      if (Array.isArray(parsed)) passList = parsed;
+    } catch {
+      passList = [];
+    }
+  }
+
+  if (passList.length === 0) {
+    const fullNameBase = [b?.passengerName, b?.passengerSurname].filter(Boolean).join(' ').trim() || 'Sərnişin';
+    const seatNums = b?.busSeatNumber
+      ? String(b.busSeatNumber)
+          .split(',')
+          .map((s) => parseInt(s.trim(), 10))
+          .filter((n) => !isNaN(n))
+      : [];
+
+    if (seatNums.length > 0) {
+      passList = seatNums.map((seatNum, idx) => ({
+        seatNumber: seatNum,
+        fullName: idx === 0 ? fullNameBase : `${fullNameBase} (${idx + 1})`,
+        phone: b?.contactNumber || '',
+        finCode: b?.passengerPassport || '',
+        isCheckedIn: Boolean(b?.isCheckedIn),
+      }));
+    } else {
+      const seatsCount = Math.max(1, Number(b?.seats || 1));
+      passList = Array.from({ length: seatsCount }, (_, idx) => ({
+        seatNumber: idx + 1,
+        fullName: idx === 0 ? fullNameBase : `${fullNameBase} (${idx + 1})`,
+        phone: b?.contactNumber || '',
+        finCode: b?.passengerPassport || '',
+        isCheckedIn: Boolean(b?.isCheckedIn),
+      }));
+    }
+  }
+
+  return passList.map((p, idx) => ({
+    seatNumber: p?.seatNumber !== undefined && p?.seatNumber !== null ? Number(p.seatNumber) : idx + 1,
+    fullName: p?.fullName || [b?.passengerName, b?.passengerSurname].filter(Boolean).join(' ').trim() || `Sərnişin ${idx + 1}`,
+    phone: p?.phone || b?.contactNumber || '',
+    finCode: p?.finCode || b?.passengerPassport || '',
+    isCheckedIn: p?.isCheckedIn !== undefined ? Boolean(p.isCheckedIn) : Boolean(b?.isCheckedIn),
+  }));
+}
+
+export async function attachUsersToBookings(bookings = []) {
+  if (!Array.isArray(bookings) || bookings.length === 0) return [];
+
+  const emails = [
+    ...new Set(
+      bookings
+        .map((b) => (b?.contactEmail ? String(b.contactEmail).trim().toLowerCase() : ''))
+        .filter(Boolean)
+    ),
+  ];
+
+  let userMap = new Map();
+  if (emails.length > 0) {
+    const users = await prisma.user.findMany({
+      where: {
+        email: { in: emails },
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phoneNumber: true,
+      },
+    });
+    userMap = new Map(users.map((u) => [String(u.email).toLowerCase(), u]));
+  }
+
+  return bookings.map((b) => {
+    const emailKey = b?.contactEmail ? String(b.contactEmail).trim().toLowerCase() : '';
+    const totalAmount = Number(b.totalAmount || 0);
+    const paidAmount = Number(b.paidAmount || 0);
+    const remainingAmount = Number(
+      b.remainingAmount !== null && b.remainingAmount !== undefined
+        ? b.remainingAmount
+        : Math.max(0, totalAmount - paidAmount)
+    );
+    const passengers = parseBookingPassengers(b);
+
+    return {
+      ...b,
+      bookingCode: b.id,
+      bookingNumber: b.id,
+      totalAmount,
+      totalPrice: totalAmount,
+      paidAmount,
+      remainingAmount,
+      passengers,
+      documents: safeJsonArray(b.documents),
+      user: emailKey ? userMap.get(emailKey) || null : null,
+      transactions: Array.isArray(b.transactions)
+        ? b.transactions.map((tx) => ({
+            ...tx,
+            amount: Number(tx.amount || 0),
+            commission: tx.commission !== null && tx.commission !== undefined ? Number(tx.commission) : null,
+            netAmount: tx.netAmount !== null && tx.netAmount !== undefined ? Number(tx.netAmount) : null,
+          }))
+        : [],
+    };
+  });
 }
 
 class BookingsService {
@@ -52,11 +174,14 @@ class BookingsService {
         { id: { contains: search } },
         { passengerName: { contains: search } },
         { passengerSurname: { contains: search } },
-        { contactEmail: { contains: search } }
+        { contactEmail: { contains: search } },
+        { contactNumber: { contains: search } },
+        { busSeatNumber: { contains: search } },
+        { passengersData: { contains: search } }
       ];
     }
 
-    return prisma.booking.findMany({
+    const bookings = await prisma.booking.findMany({
       where,
       include: {
         tour: {
@@ -81,6 +206,8 @@ class BookingsService {
       },
       orderBy: { bookingDate: 'desc' }
     });
+
+    return attachUsersToBookings(bookings);
   }
 
   async getById(id, optionsOrCompanyId = null) {
@@ -353,11 +480,34 @@ class BookingsService {
         ? activeBookings.filter((b) => b.id !== reusablePendingBooking.id)
         : activeBookings;
 
+      const liveTour = tx.tour
+        ? await tx.tour.findUnique({
+            where: { id: data.tourId },
+            select: { maxParticipants: true, vendorHoldSeats: true }
+          })
+        : null;
+      const effectiveMaxParticipants = liveTour?.maxParticipants ?? tour.maxParticipants;
+      const vendorHoldMap = new Map(
+        parseVendorHoldSeats(liveTour?.vendorHoldSeats ?? tour.vendorHoldSeats).map((h) => [h.seatNumber, h])
+      );
+
       const currentSoldSeats = otherActiveBookings.reduce((sum, b) => sum + b.seats, 0);
 
-      if (currentSoldSeats + requestedSeats > tour.maxParticipants) {
-        const available = Math.max(0, tour.maxParticipants - currentSoldSeats);
+      if (currentSoldSeats + requestedSeats > effectiveMaxParticipants) {
+        const available = Math.max(0, effectiveMaxParticipants - currentSoldSeats);
         throw ApiError.badRequest(`Kifayət qədər boş yer yoxdur (Paralel sifariş). Qalan yer sayı: ${available}`);
+      }
+
+      if (tour.type === 'DOMESTIC' && requestedSeatList.length > 0) {
+        for (const rawSeat of requestedSeatList) {
+          const parsedSeatNum = parseInt(rawSeat, 10);
+          if (!isNaN(parsedSeatNum) && vendorHoldMap.has(parsedSeatNum)) {
+            const hold = vendorHoldMap.get(parsedSeatNum);
+            throw ApiError.badRequest(
+              `Seçilmiş oturacaq (#${parsedSeatNum}) xidməti yer kimi bloklanıb (${hold.reason || 'Xidməti Yer'}).`
+            );
+          }
+        }
       }
 
       if (tour.type === 'DOMESTIC' && busSeatNumber) {
@@ -397,6 +547,7 @@ class BookingsService {
         balanceToken,
         installmentMonths: parseInt(data.installmentMonths, 10) || 1,
         installmentCardType: data.installmentCardType || null,
+        promoCode: validatedCampaign ? validatedCampaign.promoCode : null,
         passengersData,
         documents: JSON.stringify(documentPaths),
         bookingChannel
@@ -977,34 +1128,7 @@ class BookingsService {
 
     if (!b) return null;
 
-    let passList = [];
-    if (b.passengersData) {
-      try { passList = JSON.parse(b.passengersData); } catch (e) {}
-    }
-
-    if (!passList || passList.length === 0) {
-      const seatNums = b.busSeatNumber
-        ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
-        : [];
-      if (seatNums.length > 0) {
-        passList = seatNums.map((seatNum, idx) => ({
-          seatNumber: seatNum,
-          fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
-          phone: b.contactNumber,
-          finCode: b.passengerPassport || '',
-          isCheckedIn: b.isCheckedIn
-        }));
-      } else {
-        const seatsCount = b.seats || 1;
-        passList = Array.from({ length: seatsCount }, (_, idx) => ({
-          seatNumber: idx + 1,
-          fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
-          phone: b.contactNumber,
-          finCode: b.passengerPassport || '',
-          isCheckedIn: b.isCheckedIn
-        }));
-      }
-    }
+    const passList = parseBookingPassengers(b);
 
     const totalAmount = Number(b.totalAmount || 0);
     const paidAmount = Number(b.paidAmount || 0);
@@ -1470,6 +1594,12 @@ class BookingsService {
     });
 
     const capacity = tour.busCapacity || tour.maxParticipants || 48;
+    const vendorHoldSeats = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
+      (h) => h.seatNumber >= 1 && h.seatNumber <= capacity
+    );
+    const vendorHoldMap = new Map(vendorHoldSeats.map((h) => [h.seatNumber, h]));
+    const vendorHoldCount = vendorHoldSeats.length;
+    const sellableCapacity = Math.max(0, capacity - vendorHoldCount);
     const seatMap = [];
     const passengers = [];
     const seatAllocation = new Map();
@@ -1571,6 +1701,14 @@ class BookingsService {
           status: p.isCheckedIn ? 'CHECKED_IN' : 'RESERVED',
           passenger: p
         });
+      } else if (vendorHoldMap.has(s)) {
+        const hold = vendorHoldMap.get(s);
+        seatMap.push({
+          seatNumber: s,
+          status: 'VENDOR_HOLD',
+          holdReason: hold.reason || 'Xidməti Yer',
+          passenger: null
+        });
       } else {
         seatMap.push({
           seatNumber: s,
@@ -1604,6 +1742,8 @@ class BookingsService {
       },
       stats: {
         totalCapacity: capacity,
+        sellableCapacity,
+        vendorHoldCount,
         totalBookedSeats,
         checkedInCount,
         pendingCount,

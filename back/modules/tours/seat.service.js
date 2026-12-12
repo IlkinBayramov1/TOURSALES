@@ -1,6 +1,50 @@
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
+import cacheService from '../../utils/cache.js';
 import notificationsService from '../notifications/notifications.service.js';
+
+export function parseVendorHoldSeats(raw) {
+  if (!raw) return [];
+
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+
+  if (!Array.isArray(parsed)) return [];
+
+  const deduped = new Map();
+  for (const item of parsed) {
+    const rawSeat = typeof item === 'object' && item !== null ? item.seatNumber : item;
+    const seatNumber = parseInt(rawSeat, 10);
+    if (!Number.isInteger(seatNumber) || seatNumber <= 0) continue;
+
+    const reason =
+      (typeof item === 'object' && item !== null && item.reason
+        ? String(item.reason).trim()
+        : '') || 'Xidməti Yer';
+
+    const entry = { seatNumber, reason };
+    if (typeof item === 'object' && item !== null) {
+      if (item.userId !== undefined && item.userId !== null && String(item.userId).trim() !== '') {
+        entry.userId = String(item.userId);
+      }
+      if (item.lockedAt !== undefined && item.lockedAt !== null && String(item.lockedAt).trim() !== '') {
+        entry.lockedAt = String(item.lockedAt);
+      }
+    }
+
+    deduped.set(seatNumber, entry);
+  }
+
+  return Array.from(deduped.values());
+}
 
 function clampDuration(seconds, fallback = 600) {
   const num = Number(seconds);
@@ -59,6 +103,11 @@ class SeatService {
 
     const totalSeats = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
 
+    const vendorHoldSeats = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
+      (h) => h.seatNumber >= 1 && h.seatNumber <= totalSeats
+    );
+    const vendorHoldMap = new Map(vendorHoldSeats.map((h) => [h.seatNumber, h]));
+
     const bookedSeats = new Set();
     tour.bookings.forEach((b) => {
       if (b.busSeatNumber) {
@@ -84,13 +133,26 @@ class SeatService {
 
       if (bookedSeats.has(i)) {
         status = 'BOOKED';
-      } else if (lock && lock.expiresAt > now) {
+        if (lock && !lock.isVendorHold && lock.expiresAt <= now) {
+          this.seatLocks.delete(lockKey);
+        }
+      } else if (vendorHoldMap.has(i)) {
+        const hold = vendorHoldMap.get(i);
+        status = 'LOCKED';
+        isMine = false;
+        lockedBy = 'VENDOR';
+        isVendorHold = true;
+        holdReason = hold.reason || 'Xidməti Yer';
+        if (lock && lock.expiresAt <= now) {
+          this.seatLocks.delete(lockKey);
+        }
+      } else if (lock && !lock.isVendorHold && lock.expiresAt > now) {
         status = 'LOCKED';
         isMine = Boolean(currentUserId && lock.userId === currentUserId);
-        isVendorHold = !!lock.isVendorHold;
-        lockedBy = isMine ? 'ME' : (isVendorHold ? 'VENDOR' : 'OTHER');
+        isVendorHold = false;
+        lockedBy = isMine ? 'ME' : 'OTHER';
         holdReason = lock.reason || null;
-      } else if (lock && lock.expiresAt <= now) {
+      } else if (lock && (lock.isVendorHold || lock.expiresAt <= now)) {
         this.seatLocks.delete(lockKey);
       }
 
@@ -106,6 +168,8 @@ class SeatService {
       });
     }
 
+    const vendorHoldCount = vendorHoldSeats.length;
+    const sellableCapacity = Math.max(0, totalSeats - vendorHoldCount);
     const availableSeats = matrix.filter((s) => s.status === 'AVAILABLE').length;
     const busType = totalSeats <= 20 ? 'SPRINTER' : 'STANDARD_48';
 
@@ -113,6 +177,9 @@ class SeatService {
       tourId,
       busCapacity: totalSeats,
       totalSeats,
+      sellableCapacity,
+      maxParticipants: sellableCapacity,
+      vendorHoldCount,
       availableSeats,
       busType,
       seats: matrix,
@@ -130,10 +197,22 @@ class SeatService {
     }
 
     const safeDuration = clampDuration(durationSeconds, 600);
-    const parsedSeats = seatNumbers.map((s) => parseInt(s, 10)).filter((n) => !isNaN(n) && n > 0);
+    const parsedSeats = [...new Set(
+      seatNumbers.map((s) => parseInt(s, 10)).filter((n) => !isNaN(n) && n > 0)
+    )];
     if (parsedSeats.length === 0) {
       throw ApiError.badRequest('Etibarlı oturacaq nömrəsi tapılmadı.');
     }
+
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null },
+      select: { id: true, vendorHoldSeats: true }
+    });
+    if (!tour) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+
+    const vendorHoldSet = new Set(parseVendorHoldSeats(tour.vendorHoldSeats).map((h) => h.seatNumber));
 
     const existingBookings = await prisma.booking.findMany({
       where: {
@@ -163,9 +242,14 @@ class SeatService {
         continue;
       }
 
+      if (vendorHoldSet.has(seatNum)) {
+        conflictedSeats.push({ seatNumber: seatNum, reason: 'VENDOR_HOLD' });
+        continue;
+      }
+
       const lockKey = `${tourId}:${seatNum}`;
       const lock = this.seatLocks.get(lockKey);
-      if (lock && lock.expiresAt > now && lock.userId !== userId) {
+      if (lock && !lock.isVendorHold && lock.expiresAt > now && lock.userId !== userId) {
         conflictedSeats.push({ seatNumber: seatNum, reason: 'LOCKED_BY_OTHER_USER' });
       }
     }
@@ -288,7 +372,14 @@ class SeatService {
   async toggleVendorSeatLock(tourId, seatNumber, reason = 'Xidməti Yer', user = {}) {
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
-      select: { id: true, companyId: true }
+      select: {
+        id: true,
+        companyId: true,
+        type: true,
+        busCapacity: true,
+        maxParticipants: true,
+        vendorHoldSeats: true
+      }
     });
 
     if (!tour) {
@@ -299,26 +390,13 @@ class SeatService {
       throw ApiError.forbidden('Bu turun oturacaqlarını kilidləmək üçün icazəniz yoxdur.');
     }
 
+    const physicalBusCapacity = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
     const parsedSeat = parseInt(seatNumber, 10);
-    if (isNaN(parsedSeat) || parsedSeat <= 0) {
-      throw ApiError.badRequest('Etibarlı oturacaq nömrəsi daxil edilməlidir.');
+    if (isNaN(parsedSeat) || parsedSeat < 1 || parsedSeat > physicalBusCapacity) {
+      throw ApiError.badRequest(`Oturacaq nömrəsi 1 ilə ${physicalBusCapacity} arasında olmalıdır.`);
     }
 
-    const lockKey = `${tourId}:${parsedSeat}`;
-    const lock = this.seatLocks.get(lockKey);
-    const now = Date.now();
-
-    if (lock && lock.expiresAt > now && lock.isVendorHold) {
-      this.seatLocks.delete(lockKey);
-      notificationsService.broadcastSeatReleased(tourId, [parsedSeat]);
-      return {
-        tourId,
-        seatNumber: parsedSeat,
-        status: 'AVAILABLE',
-        isVendorHold: false,
-        message: `#${parsedSeat} nömrəli yer kiliddən azad edildi.`
-      };
-    }
+    const cleanReason = (reason && String(reason).trim()) || 'Xidməti Yer';
 
     const existingBookings = await prisma.booking.findMany({
       where: {
@@ -329,34 +407,87 @@ class SeatService {
       select: { busSeatNumber: true }
     });
 
-    const isBooked = existingBookings.some((b) => {
-      if (!b.busSeatNumber) return false;
-      return b.busSeatNumber.split(',').some((s) => parseInt(s.trim(), 10) === parsedSeat);
+    const bookedSeats = new Set();
+    existingBookings.forEach((b) => {
+      if (b.busSeatNumber) {
+        b.busSeatNumber.split(',').forEach((s) => {
+          const parsed = parseInt(s.trim(), 10);
+          if (!isNaN(parsed)) bookedSeats.add(parsed);
+        });
+      }
     });
 
-    if (isBooked) {
-      throw ApiError.conflict(`#${parsedSeat} nömrəli yer artıq sərnişin tərəfindən bron edilib, xidməti kilidləmə mümkün deyil.`);
+    const currentHolds = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
+      (h) => h.seatNumber >= 1 && h.seatNumber <= physicalBusCapacity
+    );
+    const isCurrentlyHeld = currentHolds.some((h) => h.seatNumber === parsedSeat);
+    const isNowHold = !isCurrentlyHeld;
+
+    let updatedHolds;
+    if (!isNowHold) {
+      updatedHolds = currentHolds.filter((h) => h.seatNumber !== parsedSeat);
+    } else {
+      if (bookedSeats.has(parsedSeat)) {
+        throw ApiError.conflict(`#${parsedSeat} nömrəli yer artıq sərnişin tərəfindən bron edilib, xidməti kilidləmə mümkün deyil.`);
+      }
+
+      updatedHolds = [
+        ...currentHolds,
+        {
+          seatNumber: parsedSeat,
+          reason: cleanReason,
+          userId: user.id || 'vendor',
+          lockedAt: new Date().toISOString()
+        }
+      ];
     }
 
-    const expiresAt = new Date(now + 30 * 24 * 60 * 60 * 1000);
-    this.seatLocks.set(lockKey, {
-      userId: user.id || 'vendor',
-      expiresAt: expiresAt.getTime(),
-      isVendorHold: true,
-      reason
+    const vendorHoldCount = updatedHolds.length;
+    const sellableCapacity = Math.max(0, physicalBusCapacity - vendorHoldCount);
+
+    await prisma.tour.update({
+      where: { id: tourId },
+      data: {
+        vendorHoldSeats: updatedHolds.length > 0 ? JSON.stringify(updatedHolds) : null,
+        busCapacity: physicalBusCapacity,
+        maxParticipants: sellableCapacity
+      }
     });
 
-    notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt, {
-      isVendorHold: true,
-      holdReason: reason
-    });
+    cacheService.clear();
+
+    const lockKey = `${tourId}:${parsedSeat}`;
+    this.seatLocks.delete(lockKey);
+
+    if (isNowHold) {
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt, {
+        isVendorHold: true,
+        holdReason: cleanReason
+      });
+    } else {
+      notificationsService.broadcastSeatReleased(tourId, [parsedSeat]);
+    }
+
+    const bookedCount = bookedSeats.size;
+    const availableSeats = Math.max(0, sellableCapacity - bookedCount);
+    const message = isNowHold
+      ? `#${parsedSeat} nömrəli yer xidməti kilidləndi (${cleanReason}).`
+      : `#${parsedSeat} nömrəli yer kiliddən azad edildi.`;
+
     return {
       tourId,
       seatNumber: parsedSeat,
-      status: 'LOCKED',
-      isVendorHold: true,
-      reason,
-      message: `#${parsedSeat} nömrəli yer xidməti kilidləndi (${reason}).`
+      status: isNowHold ? 'LOCKED' : 'AVAILABLE',
+      isVendorHold: isNowHold,
+      reason: isNowHold ? cleanReason : null,
+      busCapacity: physicalBusCapacity,
+      maxParticipants: sellableCapacity,
+      capacity: sellableCapacity,
+      availableSeats,
+      vendorHoldCount,
+      bookedCount,
+      message
     };
   }
 }

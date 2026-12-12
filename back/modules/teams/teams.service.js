@@ -4,7 +4,7 @@ import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
-import { getPlanQuotas } from '../subscriptions/plan.helper.js';
+import { resolveCompanyPlan, getPlanQuotas, getPlanEntitlements } from '../subscriptions/plan.helper.js';
 
 const generateSecureTempPassword = () => crypto.randomBytes(8).toString('base64url');
 
@@ -87,7 +87,15 @@ class TeamsService {
     });
 
     if (company) {
-      const { maxMembers } = getPlanQuotas(company.plan);
+      const plan = await resolveCompanyPlan(company);
+      const { maxMembers } = getPlanQuotas(plan);
+      const { canUseTeamRBAC } = getPlanEntitlements(plan);
+
+      if (!canUseTeamRBAC && maxMembers <= 1) {
+        throw ApiError.forbidden(
+          `'${plan?.name || 'Hazırkı'}' planınız yeni işçi hesabı və RBAC icazəsini dəstəkləmir. Əməkdaş əlavə etmək üçün abunəlik planınızı yüksəldin.`
+        );
+      }
 
       if (maxMembers !== -1) {
         const activeMembersCount = await prisma.user.count({

@@ -108,6 +108,36 @@ export const SubscriptionPlansPage: React.FC = () => {
                 <div>Xarici Komissiya: <strong>{plan.foreignCommission}%</strong></div>
               </div>
 
+              <div className="admin-plan-quotas-grid">
+                <div className="admin-plan-quota-chip">
+                  <span>Tur</span>
+                  <strong>{plan.maxTours === -1 ? 'Limitsiz' : plan.maxTours}</strong>
+                </div>
+                <div className="admin-plan-quota-chip">
+                  <span>İşçi</span>
+                  <strong>{plan.maxMembers === -1 ? 'Limitsiz' : plan.maxMembers}</strong>
+                </div>
+                <div className="admin-plan-quota-chip">
+                  <span>Promokod</span>
+                  <strong>{!plan.canUsePromos || plan.maxPromos === 0 ? 'Bağlı' : plan.maxPromos === -1 ? 'Limitsiz' : plan.maxPromos}</strong>
+                </div>
+                <div className="admin-plan-quota-chip">
+                  <span>API / Reklam</span>
+                  <strong>
+                    {plan.maxApiKeys === -1 ? '∞' : plan.maxApiKeys} / -{plan.adDiscountPercent}%
+                  </strong>
+                </div>
+              </div>
+
+              <div className="admin-plan-perms-row">
+                <span className={`admin-perm-pill ${plan.canUseTeamRBAC ? 'on' : 'off'}`}>RBAC</span>
+                <span className={`admin-perm-pill ${plan.canUsePromos ? 'on' : 'off'}`}>Promokod</span>
+                <span className={`admin-perm-pill ${plan.canUseTenderBoard ? 'on' : 'off'}`}>Tender</span>
+                <span className={`admin-perm-pill ${plan.canUseYieldAnalytics ? 'on' : 'off'}`}>Yield</span>
+                <span className={`admin-perm-pill ${plan.canExportManifest ? 'on' : 'off'}`}>Manifest</span>
+                <span className={`admin-perm-pill ${plan.canExportEQaime ? 'on' : 'off'}`}>e-Qaimə</span>
+              </div>
+
               <ul className="admin-plan-feats">
                 {plan.features.map((f, i) => (
                   <li key={i}>

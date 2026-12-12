@@ -45,22 +45,26 @@ export const AdsDashboardPage: React.FC = () => {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [adsData, promosData, packagesData, kpiData, financeData, subData] = await Promise.all([
+      const [adsRes, promosRes, packagesRes, kpiRes, financeRes, subRes] = await Promise.allSettled([
         vendorAdsApi.getAds(),
         vendorAdsApi.getPromoCodes(),
         vendorAdsApi.getPackages(),
         vendorAdsApi.getKPI(),
-        vendorFinanceApi.getBalance().catch(() => ({ availableBalance: 0 })),
-        vendorFinanceApi.getCurrentSubscription().catch(() => null),
+        vendorFinanceApi.getBalance(),
+        vendorFinanceApi.getCurrentSubscription(),
       ]);
 
-      setAds(adsData);
-      setPromos(promosData);
-      setPackages(packagesData);
-      setKpi(kpiData?.summary);
-      setAvailableBalance(Number(financeData?.availableBalance || 0));
-      setAdDiscountPercent(Number(subData?.entitlements?.adDiscountPercent || 0));
-      setPlanName(subData?.planName || '');
+      if (adsRes.status === 'fulfilled') setAds(adsRes.value || []);
+      if (promosRes.status === 'fulfilled') setPromos(promosRes.value || []);
+      if (packagesRes.status === 'fulfilled') setPackages(packagesRes.value || []);
+      if (kpiRes.status === 'fulfilled') setKpi(kpiRes.value?.summary);
+      if (financeRes.status === 'fulfilled') {
+        setAvailableBalance(Number(financeRes.value?.availableBalance || 0));
+      }
+      if (subRes.status === 'fulfilled' && subRes.value) {
+        setAdDiscountPercent(Number(subRes.value?.entitlements?.adDiscountPercent || 0));
+        setPlanName(subRes.value?.planName || '');
+      }
     } catch (err) {
       console.error('Reklam məlumatlarının yüklənməsində xəta:', err);
     } finally {
@@ -255,6 +259,7 @@ export const AdsDashboardPage: React.FC = () => {
             >
               <option value="ALL">Bütün Statuslar</option>
               <option value="Active">Aktiv</option>
+              <option value="PendingPayment">Ödəniş gözləyir</option>
               <option value="Paused">Dayandırılıb</option>
               <option value="Expired">Müddəti bitib</option>
             </select>

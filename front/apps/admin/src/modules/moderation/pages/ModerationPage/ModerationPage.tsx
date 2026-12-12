@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Badge, Button } from '@toursales/ui';
-import { AlertCircle, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Badge, Button, extractImageList, resolveMediaUrl } from '@toursales/ui';
+import { AlertCircle, Eye, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { AdminBookingItem, AdminTourItem, moderationApi } from '../../moderationApi';
+import { AdminBookingDetailModal } from '../../components/AdminBookingDetailModal/AdminBookingDetailModal';
 import { useAdminToast } from '../../../../shared/context/AdminToastContext';
 import { formatAzDate, formatCurrency, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './ModerationPage.css';
@@ -16,6 +18,9 @@ export const ModerationPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<AdminBookingItem | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -56,16 +61,21 @@ export const ModerationPage: React.FC = () => {
   const filteredBookings =
     bookingStatusFilter === 'ALL'
       ? bookings
-      : bookings.filter(
-          (b) => String(b.status || '').toLowerCase() === bookingStatusFilter.toLowerCase()
-        );
+      : bookings.filter((b) => {
+          const st = String(b.status || '').toUpperCase();
+          const ps = String(b.paymentStatus || '').toUpperCase();
+          if (bookingStatusFilter === 'PARTIALLY_PAID') {
+            return st === 'PARTIALLY_PAID' || ps === 'PARTIALLY_PAID' || ps === 'PARTIAL';
+          }
+          return st === bookingStatusFilter.toUpperCase();
+        });
 
   return (
     <div className="moderation-page">
       <div className="moderation-header">
         <div>
           <h1>Turlar & Rezervasiya Moderasiyası</h1>
-          <p>Bütün turların vitrin statusuna nəzarət və qlobal rezervasiya əməliyyatları</p>
+          <p>Bütün turların detallı təhlili, oturacaq planları, sərnişin siyahısı və qlobal rezervasiya nəzarəti</p>
         </div>
 
         {activeTab === 'bookings' && (
@@ -76,10 +86,11 @@ export const ModerationPage: React.FC = () => {
             aria-label="Rezervasiya status filtri"
           >
             <option value="ALL">Bütün Statuslar</option>
-            <option value="Confirmed">Təsdiqlənib</option>
-            <option value="Pending">Gözləmədə</option>
-            <option value="Cancelled">Ləğv Edilib</option>
-            <option value="Completed">Tamamlanıb</option>
+            <option value="CONFIRMED">Təsdiqlənib</option>
+            <option value="PARTIALLY_PAID">Qismən (30% Depozit)</option>
+            <option value="PENDING">Gözləmədə</option>
+            <option value="CANCELLED">Ləğv Edilib</option>
+            <option value="EXPIRED">Müddəti Bitib</option>
           </select>
         )}
       </div>
@@ -118,31 +129,78 @@ export const ModerationPage: React.FC = () => {
         <DataTable
           data={tours}
           isLoading={loading}
-          searchPlaceholder="Tur adı, şəhər və ya agentlik ilə axtarın..."
+          searchPlaceholder="Tur adı, şəhər, kod və ya agentlik ilə axtarın..."
           searchField={(t: AdminTourItem) =>
-            `${t.title} ${t.destination || t.city || ''} ${t.company?.name || t.companyName || ''}`
+            `${t.id} ${t.title} ${t.destinationCountry || t.region || t.destination || t.city || ''} ${t.company?.name || t.companyName || ''}`
           }
           emptyMessage="Platformada tur tapılmadı."
           columns={[
             {
               header: 'Tur',
-              accessor: (t: AdminTourItem) => (
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{t.title}</div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                    {t.destination || t.city || '-'}
+              accessor: (t: AdminTourItem) => {
+                const thumb = resolveMediaUrl(extractImageList(t.images)[0] || '');
+                return (
+                  <div className="mod-tour-cell">
+                    {thumb ? (
+                      <img src={thumb} alt={t.title} className="mod-tour-thumb" />
+                    ) : (
+                      <div className="mod-tour-thumb placeholder">Tur</div>
+                    )}
+                    <div>
+                      <Link to={`/moderation/tours/${t.id}`} className="mod-tour-link">
+                        {t.title}
+                      </Link>
+                      <div className="mod-tour-sub">
+                        {t.type === 'FOREIGN' ? 'Xarici' : 'Daxili'} · {t.destinationCountry || t.region || t.destination || t.city || '-'}
+                      </div>
+                    </div>
                   </div>
+                );
+              },
+            },
+            {
+              header: 'Agentlik',
+              accessor: (t: AdminTourItem) =>
+                t.company?.id ? (
+                  <Link to={`/companies/${t.company.id}`} className="mod-entity-link">
+                    {t.company.name}
+                  </Link>
+                ) : (
+                  t.companyName || '-'
+                ),
+            },
+            {
+              header: 'Tarix',
+              accessor: (t: AdminTourItem) => (
+                <div style={{ fontSize: '0.8125rem' }}>
+                  <div>{formatAzDate(t.startDate)}</div>
+                  {t.durationDays && (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.durationDays} gün</div>
+                  )}
                 </div>
               ),
             },
             {
-              header: 'Agentlik',
-              accessor: (t: AdminTourItem) => t.company?.name || t.companyName || '-',
+              header: 'Tutum & Satış',
+              accessor: (t: AdminTourItem) => {
+                const sold = t.soldSeats ?? 0;
+                const cap = t.capacity ?? t.maxParticipants ?? 0;
+                return (
+                  <div style={{ fontSize: '0.8125rem' }}>
+                    <strong>{sold} / {cap}</strong>
+                    {(t.vendorHoldCount || 0) > 0 && (
+                      <div style={{ fontSize: '0.72rem', color: '#b45309' }}>
+                        +{t.vendorHoldCount} xidməti yer
+                      </div>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               header: 'Qiymət',
               accessor: (t: AdminTourItem) => (
-                <strong>{formatCurrency(t.price, t.currency || 'AZN')}</strong>
+                <strong>{formatCurrency(t.dynamicPrice ?? t.price, t.currency || 'AZN')}</strong>
               ),
             },
             {
@@ -157,15 +215,21 @@ export const ModerationPage: React.FC = () => {
               accessor: (t: AdminTourItem) => {
                 const active = String(t.status || '').toLowerCase() === 'active';
                 return (
-                  <Button
-                    variant={active ? 'secondary' : 'primary'}
-                    size="sm"
-                    isLoading={togglingId === t.id}
-                    onClick={() => handleToggleTourStatus(t)}
-                  >
-                    {active ? <PauseCircle size={14} strokeWidth={1.75} /> : <PlayCircle size={14} strokeWidth={1.75} />}
-                    <span>{active ? 'Deaktiv Et' : 'Aktiv Et'}</span>
-                  </Button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Link to={`/moderation/tours/${t.id}`} className="mod-detail-btn">
+                      <Eye size={14} strokeWidth={1.75} />
+                      <span>Detal</span>
+                    </Link>
+                    <Button
+                      variant={active ? 'secondary' : 'primary'}
+                      size="sm"
+                      isLoading={togglingId === t.id}
+                      onClick={() => handleToggleTourStatus(t)}
+                    >
+                      {active ? <PauseCircle size={14} strokeWidth={1.75} /> : <PlayCircle size={14} strokeWidth={1.75} />}
+                      <span>{active ? 'Deaktiv' : 'Aktiv'}</span>
+                    </Button>
+                  </div>
                 );
               },
             },
@@ -177,46 +241,83 @@ export const ModerationPage: React.FC = () => {
         <DataTable
           data={filteredBookings}
           isLoading={loading}
-          searchPlaceholder="Rezervasiya kodu, müştəri, oturacaq və ya tur adı ilə axtarın..."
-          searchField={(b: AdminBookingItem) =>
-            `${b.bookingCode || b.bookingNumber || b.id} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.contactEmail || ''} ${b.contactNumber || ''} ${b.user?.name || ''} ${b.user?.email || ''} ${b.tour?.title || ''} ${b.busSeatNumber || ''}`
-          }
+          searchPlaceholder="Kod, alıcı, sərnişin adları, FİN, oturacaq, tur və ya agentlik..."
+          searchField={(b: AdminBookingItem) => {
+            const passengerSearch = (b.passengers || [])
+              .map((p) => `${p.fullName} ${p.finCode || ''} ${p.phone || ''}`)
+              .join(' ');
+            return `${b.bookingCode || b.bookingNumber || b.id} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.passengerPassport || ''} ${b.contactEmail || ''} ${b.contactNumber || ''} ${b.user?.name || ''} ${b.user?.email || ''} ${passengerSearch} ${b.tour?.title || ''} ${b.company?.name || ''} ${b.busSeatNumber || ''}`;
+          }}
           emptyMessage="Seçilmiş filtr üzrə rezervasiya tapılmadı."
           columns={[
             {
               header: 'Kod',
               accessor: (b: AdminBookingItem) => (
-                <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--brand-primary)' }}>
+                <button
+                  type="button"
+                  className="mod-code-btn"
+                  onClick={() => {
+                    setSelectedBooking(b);
+                    setSelectedBookingId(b.id);
+                  }}
+                >
                   {b.bookingCode || b.bookingNumber || `#${String(b.id).slice(0, 8)}`}
-                </span>
+                </button>
               ),
             },
             {
-              header: 'Müştəri',
+              header: 'Alıcı & Sərnişinlər',
               accessor: (b: AdminBookingItem) => {
                 const fullName =
                   [b.passengerName, b.passengerSurname].filter(Boolean).join(' ').trim() ||
                   b.user?.name ||
                   'Müştəri';
                 const contact = b.contactEmail || b.user?.email || b.contactNumber || '-';
+                const passNames = (b.passengers || []).map((p) => p.fullName).filter(Boolean);
                 return (
                   <div>
-                    <div style={{ fontWeight: 600 }}>{fullName}</div>
+                    <div style={{ fontWeight: 600 }}>
+                      {b.user?.id ? (
+                        <Link to={`/users/${b.user.id}`} className="mod-entity-link">
+                          {fullName}
+                        </Link>
+                      ) : (
+                        fullName
+                      )}
+                    </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{contact}</div>
                     {b.contactEmail && b.contactNumber && (
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{b.contactNumber}</div>
+                    )}
+                    {passNames.length > 0 && (
+                      <div className="mod-passengers-inline">
+                        Sərnişinlər ({passNames.length}): {passNames.join(', ')}
+                      </div>
                     )}
                   </div>
                 );
               },
             },
             {
-              header: 'Tur',
-              accessor: (b: AdminBookingItem) => b.tour?.title || '-',
-            },
-            {
-              header: 'Sərnişin',
-              accessor: (b: AdminBookingItem) => b.seats ?? b.guestsCount ?? b.passengerCount ?? 1,
+              header: 'Tur & Agentlik',
+              accessor: (b: AdminBookingItem) => (
+                <div>
+                  {b.tour?.id ? (
+                    <Link to={`/moderation/tours/${b.tour.id}`} className="mod-tour-link">
+                      {b.tour.title || 'Tur'}
+                    </Link>
+                  ) : (
+                    <span>{b.tour?.title || '-'}</span>
+                  )}
+                  {b.company?.id && (
+                    <div>
+                      <Link to={`/companies/${b.company.id}`} className="mod-company-sub">
+                        {b.company.name}
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              ),
             },
             {
               header: 'Oturacaqlar',
@@ -227,63 +328,62 @@ export const ModerationPage: React.FC = () => {
                       .map((s) => s.trim())
                       .filter(Boolean)
                   : [];
-                if (seatsList.length === 0) {
-                  return <span style={{ color: 'var(--text-secondary)' }}>—</span>;
-                }
                 return (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-                    {seatsList.map((seat) => (
-                      <Badge key={seat} variant="neutral">
-                        #{seat.replace(/^#/, '')}
-                      </Badge>
-                    ))}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      {b.seats ?? b.guestsCount ?? b.passengerCount ?? 1} yer
+                    </span>
+                    {seatsList.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                        {seatsList.map((seat) => (
+                          <Badge key={seat} variant="neutral">
+                            #{seat.replace(/^#/, '')}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               },
             },
             {
-              header: 'Məbləğ',
-              accessor: (b: AdminBookingItem) => (
-                <strong>{formatCurrency(b.totalPrice, b.currency || 'AZN')}</strong>
-              ),
-            },
-            {
-              header: 'Ödəniş',
+              header: 'Məbləğ & Ödəniş',
               accessor: (b: AdminBookingItem) => {
                 const ps = String(b.paymentStatus || 'PENDING').toUpperCase();
                 const psVariant =
                   ps === 'PAID' || ps === 'COMPLETED'
                     ? 'success'
                     : ps === 'PARTIAL' || ps === 'PARTIALLY_PAID'
-                    ? 'warning'
-                    : ps === 'FAILED' || ps === 'REFUNDED'
-                    ? 'error'
-                    : 'neutral';
+                      ? 'warning'
+                      : ps === 'FAILED' || ps === 'REFUNDED'
+                        ? 'error'
+                        : 'neutral';
                 const psLabel =
                   ps === 'PAID' || ps === 'COMPLETED'
                     ? 'Ödənilib'
                     : ps === 'PARTIAL' || ps === 'PARTIALLY_PAID'
-                    ? 'Qismən Ödənilib'
-                    : ps === 'FAILED'
-                    ? 'Uğursuz'
-                    : ps === 'REFUNDED'
-                    ? 'Geri Qaytarılıb'
-                    : 'Gözləmədə';
+                      ? 'Qismən Ödənilib'
+                      : ps === 'FAILED'
+                        ? 'Uğursuz'
+                        : ps === 'REFUNDED'
+                          ? 'Geri Qaytarılıb'
+                          : 'Gözləmədə';
                 const pt = String(b.paymentType || 'FULL').toUpperCase();
                 const ptLabel = pt === 'DEPOSIT' ? 'Depozit' : pt === 'FULL' ? 'Tam' : pt;
                 const currency = b.currency || 'AZN';
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', flexWrap: 'wrap' }}>
+                    <strong>{formatCurrency(b.totalPrice, currency)}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                       <Badge variant={psVariant}>{psLabel}</Badge>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                         ({ptLabel})
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                       Ödənilib: <strong style={{ color: 'var(--text-primary)' }}>{formatCurrency(b.paidAmount, currency)}</strong>
                       {b.remainingAmount > 0 && (
-                        <> · Qalıq: <strong style={{ color: 'var(--warning-600, #d97706)' }}>{formatCurrency(b.remainingAmount, currency)}</strong></>
+                        <> · Qalıq: <strong style={{ color: '#d97706' }}>{formatCurrency(b.remainingAmount, currency)}</strong></>
                       )}
                     </div>
                   </div>
@@ -299,17 +399,62 @@ export const ModerationPage: React.FC = () => {
               accessor: (b: AdminBookingItem) => {
                 const st = String(b.status || '').toLowerCase();
                 const variant =
-                  st === 'confirmed' || st === 'completed' || st === 'paid'
+                  st === 'confirmed' || st === 'completed'
                     ? 'success'
-                    : st === 'pending'
-                    ? 'warning'
-                    : 'error';
-                return <Badge variant={variant}>{b.status}</Badge>;
+                    : st === 'cancelled' || st === 'failed'
+                      ? 'error'
+                      : 'warning';
+                const label =
+                  st === 'confirmed'
+                    ? 'Təsdiqlənib'
+                    : st === 'completed'
+                      ? 'Tamamlanıb'
+                      : st === 'cancelled'
+                        ? 'Ləğv edilib'
+                        : st === 'partially_paid'
+                          ? 'Depozit'
+                          : st === 'expired'
+                            ? 'Müddəti bitib'
+                            : 'Gözləmədə';
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    <Badge variant={variant}>{label}</Badge>
+                    <span style={{ fontSize: '0.72rem', color: b.isCheckedIn ? '#059669' : '#64748b' }}>
+                      {b.isCheckedIn ? 'Minik: Bəli' : 'Minik: Gözləyir'}
+                    </span>
+                  </div>
+                );
               },
+            },
+            {
+              header: 'Əməliyyat',
+              accessor: (b: AdminBookingItem) => (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedBooking(b);
+                    setSelectedBookingId(b.id);
+                  }}
+                >
+                  <Eye size={14} strokeWidth={1.75} />
+                  <span>Detal</span>
+                </Button>
+              ),
             },
           ]}
         />
       )}
+
+      <AdminBookingDetailModal
+        isOpen={!!selectedBookingId}
+        bookingId={selectedBookingId}
+        initialBooking={selectedBooking}
+        onClose={() => {
+          setSelectedBookingId(null);
+          setSelectedBooking(null);
+        }}
+      />
     </div>
   );
 };

@@ -225,7 +225,9 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
   
   // Domestic Transport
   const [busType, setBusType] = useState<BusType>(initialData?.busType || 'STANDARD_48');
-  const [capacity, setCapacity] = useState<number>(initialData?.capacity || (initialData?.type === 'FOREIGN' ? 25 : 48));
+  const [capacity, setCapacity] = useState<number>(
+    initialData?.busCapacity ?? initialData?.capacity ?? (initialData?.type === 'FOREIGN' ? 25 : 48)
+  );
 
   // Foreign Tour Specifics
   const [hotelName, setHotelName] = useState(initialData?.hotelName || '');
@@ -292,7 +294,9 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
       if (initialData.endDate) setEndDate(initialData.endDate.split('T')[0]);
       if (initialData.meetingPoint !== undefined) setMeetingPoint(initialData.meetingPoint);
       if (initialData.busType !== undefined) setBusType(initialData.busType as any);
-      if (initialData.capacity !== undefined) setCapacity(initialData.capacity);
+      if (initialData.busCapacity !== undefined || initialData.capacity !== undefined) {
+        setCapacity(initialData.busCapacity ?? initialData.capacity ?? 48);
+      }
       if (initialData.hotelName !== undefined) setHotelName(initialData.hotelName);
       if (initialData.hotelCategory !== undefined) setHotelCategory(initialData.hotelCategory);
       if (initialData.mealPlan !== undefined) setMealPlan(initialData.mealPlan);
@@ -477,6 +481,7 @@ export const TourFormWizard: React.FC<TourFormWizardProps> = ({
       meetingPoint,
       images: [imageUrl],
       capacity: parseInt(capacity.toString(), 10) || (isForeign ? 20 : 48),
+      busCapacity: isForeign ? undefined : (parseInt(capacity.toString(), 10) || 48),
       busType: isForeign ? undefined : busType,
       hotelName: isForeign ? (hotelName || destinationCountry || 'Standart Otel') : undefined,
       hotelCategory: isForeign ? hotelCategory : undefined,

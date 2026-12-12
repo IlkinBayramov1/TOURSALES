@@ -1,6 +1,9 @@
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
+import { toursService } from '../tours/tours.service.js';
+import seatService, { parseVendorHoldSeats } from '../tours/seat.service.js';
+import { attachUsersToBookings } from '../bookings/bookings.service.js';
 
 const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
 const ALLOWED_CUSTOM_TOUR_STATUSES = [
@@ -614,6 +617,200 @@ class SuperAdminService {
         totalPages: Math.max(1, Math.ceil(total / take)),
       },
     };
+  }
+
+  async getTourById(id) {
+    const tour = await prisma.tour.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        regions: true,
+        reviews: { select: { rating: true } },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            legalName: true,
+            logoUrl: true,
+            rating: true,
+            phoneNumber: true,
+            email: true,
+            city: true,
+            voen: true,
+            status: true,
+          },
+        },
+        guide: {
+          select: { id: true, name: true, email: true, phoneNumber: true, agencyRole: true },
+        },
+        bookings: {
+          where: { deletedAt: null },
+          include: {
+            transactions: { orderBy: { createdAt: 'desc' } },
+          },
+          orderBy: { bookingDate: 'desc' },
+        },
+      },
+    });
+
+    if (!tour) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+
+    const confirmedBookings = tour.bookings.filter(
+      (b) => String(b.status || '').toUpperCase() === 'CONFIRMED'
+    );
+    const soldSeats = confirmedBookings.reduce((sum, b) => sum + (b.seats || 1), 0);
+    const dynamicPrice = toursService.calculateDynamicPrice(tour, soldSeats);
+    const formattedTour = toursService._formatTourForClient(
+      { ...tour, bookings: confirmedBookings },
+      soldSeats,
+      dynamicPrice
+    );
+
+    const [enrichedBookings, seatMatrix] = await Promise.all([
+      attachUsersToBookings(tour.bookings),
+      seatService.getSeatMatrix(id),
+    ]);
+
+    const seatPassengerMap = new Map();
+    const manifest = [];
+    const activeStatuses = new Set(['CONFIRMED', 'PARTIALLY_PAID', 'PENDING']);
+
+    for (const b of enrichedBookings) {
+      const bStatus = String(b.status || '').toUpperCase();
+      for (const p of b.passengers || []) {
+        if (bStatus === 'CONFIRMED' || bStatus === 'PENDING') {
+          seatPassengerMap.set(Number(p.seatNumber), {
+            bookingId: b.id,
+            bookingStatus: b.status,
+            paymentStatus: b.paymentStatus,
+            fullName: p.fullName,
+            phone: p.phone,
+            finCode: p.finCode,
+            isCheckedIn: p.isCheckedIn,
+          });
+        }
+        manifest.push({
+          seatNumber: p.seatNumber,
+          fullName: p.fullName,
+          phone: p.phone,
+          finCode: p.finCode,
+          isCheckedIn: p.isCheckedIn,
+          bookingId: b.id,
+          bookingStatus: b.status,
+          paymentStatus: b.paymentStatus,
+          userId: b.user?.id || null,
+          isVendorHold: false,
+        });
+      }
+    }
+
+    const holds = parseVendorHoldSeats(tour.vendorHoldSeats);
+    for (const h of holds) {
+      manifest.push({
+        seatNumber: h.seatNumber,
+        fullName: `Xidməti Yer (${h.reason || 'Agentlik'})`,
+        phone: '',
+        finCode: '',
+        isCheckedIn: false,
+        bookingId: null,
+        bookingStatus: 'VENDOR_HOLD',
+        paymentStatus: null,
+        userId: null,
+        isVendorHold: true,
+        holdReason: h.reason || 'Xidməti Yer',
+      });
+    }
+
+    manifest.sort((a, b) => Number(a.seatNumber || 0) - Number(b.seatNumber || 0));
+
+    const enrichedSeatMatrix = seatMatrix
+      ? {
+          ...seatMatrix,
+          seats: (seatMatrix.seats || []).map((s) => {
+            const occupant = seatPassengerMap.get(s.seatNumber);
+            return occupant ? { ...s, occupant } : s;
+          }),
+        }
+      : null;
+
+    const totalRevenue = confirmedBookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+    const paidTotal = tour.bookings
+      .filter((b) => String(b.status || '').toUpperCase() !== 'CANCELLED')
+      .reduce((sum, b) => sum + Number(b.paidAmount || 0), 0);
+    const remainingTotal = tour.bookings
+      .filter((b) => String(b.status || '').toUpperCase() !== 'CANCELLED')
+      .reduce(
+        (sum, b) =>
+          sum +
+          Number(
+            b.remainingAmount !== null && b.remainingAmount !== undefined
+              ? b.remainingAmount
+              : Math.max(0, Number(b.totalAmount || 0) - Number(b.paidAmount || 0))
+          ),
+        0
+      );
+    const confirmedPassengers = enrichedBookings
+      .filter((b) => String(b.status || '').toUpperCase() === 'CONFIRMED')
+      .flatMap((b) => b.passengers || []);
+
+    return {
+      tour: {
+        ...formattedTour,
+        company: tour.company || formattedTour.company,
+      },
+      bookings: enrichedBookings,
+      manifest,
+      seatMatrix: enrichedSeatMatrix,
+      stats: {
+        totalBookingsCount: enrichedBookings.length,
+        confirmedCount: confirmedBookings.length,
+        partialCount: enrichedBookings.filter(
+          (b) => b.paymentStatus === 'PARTIALLY_PAID' || b.status === 'PARTIALLY_PAID'
+        ).length,
+        pendingCount: enrichedBookings.filter((b) => b.status === 'PENDING').length,
+        cancelledCount: enrichedBookings.filter((b) => b.status === 'CANCELLED').length,
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        paidTotal: Math.round(paidTotal * 100) / 100,
+        remainingTotal: Math.round(remainingTotal * 100) / 100,
+        checkedInPassengers: confirmedPassengers.filter((p) => p.isCheckedIn).length,
+        totalConfirmedPassengers: confirmedPassengers.length,
+      },
+    };
+  }
+
+  async getBookingById(id) {
+    const booking = await prisma.booking.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        tour: {
+          include: {
+            guide: {
+              select: { id: true, name: true, email: true, phoneNumber: true },
+            },
+          },
+        },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            legalName: true,
+            logoUrl: true,
+            phoneNumber: true,
+            email: true,
+            voen: true,
+          },
+        },
+        transactions: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+
+    if (!booking) {
+      throw ApiError.notFound('Rezervasiya tapılmadı.');
+    }
+
+    const [enriched] = await attachUsersToBookings([booking]);
+    return enriched;
   }
 }
 

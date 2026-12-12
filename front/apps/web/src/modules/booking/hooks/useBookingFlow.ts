@@ -106,8 +106,14 @@ export const useBookingFlow = (
         const subtotal = Number(data.subtotal ?? (tourPrice * seatsCount));
         const totalPrice = Number(data.totalPrice ?? data.totalAmountAZN ?? data.totalAmountConverted ?? subtotal);
         const promoDiscountVal = Number(data.promoDiscount ?? data.promoDiscountAZN ?? 0);
-        if (promoCode && promoDiscountVal <= 0) {
-          setPromoError('Promo kod etibarsızdır və ya bu tura şamil edilmir');
+        if (promoCode) {
+          if (data.promoError) {
+            setPromoError(data.promoError);
+          } else if (promoDiscountVal <= 0) {
+            setPromoError('Promo kod etibarsızdır və ya bu tura şamil edilmir');
+          } else {
+            setPromoError(null);
+          }
         } else {
           setPromoError(null);
         }

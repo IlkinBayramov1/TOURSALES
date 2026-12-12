@@ -8,6 +8,7 @@ const router = express.Router();
 
 // Tura aid rəyləri görmək hər kəsə açıqdır
 router.get('/tour/:tourId', reviewsController.getTourReviews);
+router.get('/tour/:tourId/eligibility', authMiddleware({ isPublic: true }), reviewsController.getEligibility);
 
 // Aşağıdakı marşrutlar üçün autentifikasiya vacibdir
 router.use(authMiddleware());

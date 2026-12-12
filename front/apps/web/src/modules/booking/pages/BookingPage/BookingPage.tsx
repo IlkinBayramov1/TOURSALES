@@ -144,6 +144,7 @@ export const BookingPage: React.FC = () => {
     }));
 
     // Save booking state in sessionStorage for CheckoutPage
+    sessionStorage.removeItem('toursales_checkout_booking_id');
     sessionStorage.setItem(
       'toursales_checkout_data',
       JSON.stringify({
@@ -252,6 +253,16 @@ export const BookingPage: React.FC = () => {
                       onCopyDetailsToAll={copyPassengerDetailsToAll}
                       isForeignTour={false}
                     />
+
+                    <div className="web-seat-step-promo-box" style={{ marginTop: 16 }}>
+                      <PromoInput
+                        onApplyPromo={setPromoCode}
+                        onRemovePromo={clearPromo}
+                        appliedPromo={promoCode}
+                        discountAmount={priceBreakdown?.promoDiscount}
+                        promoError={promoError}
+                      />
+                    </div>
 
                     <div className="web-booking-step-actions">
                       <Button

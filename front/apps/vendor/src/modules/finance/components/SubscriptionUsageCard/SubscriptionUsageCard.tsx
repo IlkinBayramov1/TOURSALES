@@ -9,6 +9,7 @@ import {
   Users,
   Key,
   Compass,
+  Ticket,
   Lock,
   Infinity as InfinityIcon,
 } from 'lucide-react';
@@ -59,6 +60,16 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
     ? 10
     : maxApiKeys > 0
       ? Math.min(100, Math.round((activeApiKeys / maxApiKeys) * 100))
+      : 0;
+
+  const canUsePromos = subscription.entitlements?.canUsePromos ?? true;
+  const maxPromos = canUsePromos ? (subscription.maxPromos ?? 2) : 0;
+  const activePromos = subscription.activePromosCount ?? 0;
+  const isUnlimitedPromos = maxPromos === -1;
+  const promosPercentage = isUnlimitedPromos
+    ? 15
+    : maxPromos > 0
+      ? Math.min(100, Math.round((activePromos / maxPromos) * 100))
       : 0;
 
   const handleToggleAutoRenew = async () => {
@@ -258,6 +269,44 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
                 </div>
                 <div className="sub-quota-footer">
                   <small>{isUnlimitedApiKeys ? 'Limitsiz açar' : `${apiKeysPercentage}% istifadə`}</small>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Quota 4: Promo Codes */}
+          <div className={`sub-quota-box ${maxPromos === 0 ? 'locked' : ''}`}>
+            <div className="sub-quota-title-row">
+              <span className="sub-quota-title">
+                <Ticket size={14} className="text-primary-600" />
+                <span>Promokod Kvotası</span>
+              </span>
+              {maxPromos === 0 ? (
+                <span className="sub-quota-locked-badge">
+                  <Lock size={12} />
+                  <span>Kilidli</span>
+                </span>
+              ) : (
+                <span className="sub-quota-numbers">
+                  <strong>{activePromos}</strong> / {isUnlimitedPromos ? 'Limitsiz' : maxPromos}
+                </span>
+              )}
+            </div>
+            {maxPromos === 0 ? (
+              <div className="sub-quota-locked-state">
+                <Lock size={15} />
+                <span>Bu planda promokod bağlıdır</span>
+              </div>
+            ) : (
+              <>
+                <div className="sub-progress-track">
+                  <div
+                    className={`sub-progress-bar ${promosPercentage >= 90 ? 'warning' : ''}`}
+                    style={{ width: `${promosPercentage}%` }}
+                  />
+                </div>
+                <div className="sub-quota-footer">
+                  <small>{isUnlimitedPromos ? 'Limitsiz promokod' : `${promosPercentage}% istifadə olunub`}</small>
                 </div>
               </>
             )}

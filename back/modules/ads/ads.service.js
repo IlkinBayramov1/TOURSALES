@@ -18,12 +18,70 @@ function parseFirstTourImage(imagesField) {
   return null;
 }
 
+const DEFAULT_AD_PACKAGES = [
+  {
+    id: 'ADP-7D',
+    name: '7 Günlük Standart Vitrin',
+    durationDays: 7,
+    price: 35.0,
+    features: JSON.stringify([
+      'Turlar siyahısında "Önə Çıxan" nişanı',
+      'Axtarış nəticələrində ön sıralar',
+      'Həftəlik baxış və klik analitikası',
+      'Bütün mobil və desktop cihazlarda göstərilmə'
+    ])
+  },
+  {
+    id: 'ADP-14D',
+    name: '14 Günlük VIP Qızıl Nişan',
+    durationDays: 14,
+    price: 65.0,
+    features: JSON.stringify([
+      'Qızıl "VIP Sponsor" nişanı',
+      'Axtarışda 1-ci sırada prioritet',
+      'Yan panel və bənzər turlarda tövsiyə',
+      '2 həftəlik ətraflı konversiya hesabatı',
+      'Təkanverici xüsusi rəng vurğusu'
+    ])
+  },
+  {
+    id: 'ADP-30D',
+    name: '30 Günlük Platin Hərtərəfli',
+    durationDays: 30,
+    price: 120.0,
+    features: JSON.stringify([
+      'Ana səhifə Hero Banner rotasiyası',
+      'Kataloqda ən üst mövqe (1-ci yer)',
+      'VIP qızıl çərçivə və vizual vurğu',
+      'Müştəri rezervasiya zəmanəti dəstəyi',
+      '30 günlük tam ROI & gəlir analitikası'
+    ])
+  }
+];
+
 class AdsService {
+  async ensureDefaultPackages() {
+    for (const pkg of DEFAULT_AD_PACKAGES) {
+      await prisma.adPackage.upsert({
+        where: { id: pkg.id },
+        update: {},
+        create: pkg
+      });
+    }
+  }
+
   // Reklam paketləri
   async getPackages() {
-    const packages = await prisma.adPackage.findMany({
+    let packages = await prisma.adPackage.findMany({
       orderBy: { price: 'asc' }
     });
+
+    if (packages.length === 0) {
+      await this.ensureDefaultPackages();
+      packages = await prisma.adPackage.findMany({
+        orderBy: { price: 'asc' }
+      });
+    }
 
     return packages.map((pkg) => {
       let parsedFeatures = [];
@@ -34,6 +92,7 @@ class AdsService {
       }
       return {
         ...pkg,
+        price: Number(pkg.price),
         features: parsedFeatures
       };
     });
@@ -57,7 +116,11 @@ class AdsService {
     const { tourId, packageId, position, title, imageUrl, linkUrl, paymentMethod = 'BALANCE' } = data;
     const normalizedMethod = String(paymentMethod || 'BALANCE').toUpperCase();
 
-    const adPackage = await prisma.adPackage.findUnique({ where: { id: packageId } });
+    let adPackage = await prisma.adPackage.findUnique({ where: { id: packageId } });
+    if (!adPackage && DEFAULT_AD_PACKAGES.some((p) => p.id === packageId)) {
+      await this.ensureDefaultPackages();
+      adPackage = await prisma.adPackage.findUnique({ where: { id: packageId } });
+    }
     if (!adPackage) throw ApiError.notFound('Reklam paketi tapılmadı.');
 
     const company = await prisma.company.findUnique({

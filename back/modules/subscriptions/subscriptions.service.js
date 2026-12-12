@@ -3,7 +3,14 @@ import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
-import { resolveCompanyPlan, getPlanQuotas, getPlanEntitlements } from './plan.helper.js';
+import {
+  resolveCompanyPlan,
+  getPlanQuotas,
+  getPlanEntitlements,
+  DEFAULT_SUBSCRIPTION_PLANS,
+  calculatePlanFinancials,
+  generateFeaturesFromPlanRules
+} from './plan.helper.js';
 
 const parsePlanFeatures = (features) => {
   if (Array.isArray(features)) return features;
@@ -22,7 +29,10 @@ const formatPlan = (plan) => {
   const name = plan.name || '';
   const domestic = Number(plan.domesticCommission || 0);
   const foreign = Number(plan.foreignCommission || 0);
-  const { maxTours, maxMembers, maxApiKeys } = getPlanQuotas(plan);
+  const quotas = getPlanQuotas(plan);
+  const entitlements = getPlanEntitlements(plan);
+  const financials = calculatePlanFinancials(plan);
+
   return {
     id: plan.id,
     name,
@@ -31,12 +41,25 @@ const formatPlan = (plan) => {
     domesticCommission: domestic,
     foreignCommission: foreign,
     commissionRate: domestic,
-    maxTours,
-    maxMembers,
-    maxApiKeys,
-    isPopular: name.includes('Pro') || name.includes('Peşəkar'),
+    maxTours: quotas.maxTours,
+    maxMembers: quotas.maxMembers,
+    maxPromos: quotas.maxPromos,
+    maxApiKeys: quotas.maxApiKeys,
+    adDiscountPercent: entitlements.adDiscountPercent,
+    yearlyDiscountPercent: entitlements.yearlyDiscountPercent,
+    canUseTeamRBAC: entitlements.canUseTeamRBAC,
+    canUsePromos: entitlements.canUsePromos,
+    canUseTenderBoard: entitlements.canUseTenderBoard,
+    canUseYieldAnalytics: entitlements.canUseYieldAnalytics,
+    canExportManifest: entitlements.canExportManifest,
+    canExportEQaime: entitlements.canExportEQaime,
+    isPopular:
+      typeof plan.isPopular === 'boolean'
+        ? plan.isPopular
+        : name.includes('Pro') || name.includes('Peşəkar'),
     features: parsePlanFeatures(plan.features),
-    entitlements: getPlanEntitlements(plan),
+    entitlements,
+    financials,
     createdAt: plan.createdAt,
     updatedAt: plan.updatedAt
   };
@@ -48,11 +71,50 @@ const parseSafeFloat = (val, fallback = undefined) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
+const parseQuotaInt = (val, label, fallback = undefined) => {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  if (!Number.isInteger(num) || num < -1) {
+    throw ApiError.badRequest(`${label} -1 (limitsiz) və ya 0-dan böyük/bərabər tam ədəd olmalıdır.`);
+  }
+  return num;
+};
+
+const parsePercentInt = (val, label, fallback = undefined) => {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 100) {
+    throw ApiError.badRequest(`${label} 0 ilə 100 arasında olmalıdır.`);
+  }
+  return Math.round(num);
+};
+
+const parseOptionalBool = (val, fallback = undefined) => {
+  if (val === undefined || val === null) return fallback;
+  return Boolean(val);
+};
+
 class SubscriptionsService {
+  async ensureDefaultPlans() {
+    for (const p of DEFAULT_SUBSCRIPTION_PLANS) {
+      await prisma.subscriptionPlan.upsert({
+        where: { id: p.id },
+        update: {},
+        create: p
+      });
+    }
+  }
+
   async getAllPlans() {
-    const plans = await prisma.subscriptionPlan.findMany({
+    let plans = await prisma.subscriptionPlan.findMany({
       orderBy: { monthlyPrice: 'asc' }
     });
+    if (plans.length === 0) {
+      await this.ensureDefaultPlans();
+      plans = await prisma.subscriptionPlan.findMany({
+        orderBy: { monthlyPrice: 'asc' }
+      });
+    }
     return plans.map(formatPlan);
   }
 
@@ -69,16 +131,56 @@ class SubscriptionsService {
     if (monthlyPrice < 0 || domesticCommission < 0 || foreignCommission < 0) {
       throw ApiError.badRequest('Qiymət və komissiya faizləri mənfi ola bilməz.');
     }
+    if (domesticCommission > 100 || foreignCommission > 100) {
+      throw ApiError.badRequest('Komissiya faizi 100%-dən böyük ola bilməz.');
+    }
+
+    const maxTours = parseQuotaInt(data.maxTours, 'Aktiv tur limiti', 5);
+    const maxMembers = parseQuotaInt(data.maxMembers, 'İşçi hesabı limiti', 1);
+    const maxPromos = parseQuotaInt(data.maxPromos, 'Promokod limiti', 2);
+    const maxApiKeys = parseQuotaInt(data.maxApiKeys, 'API açar limiti', 0);
+    const adDiscountPercent = parsePercentInt(data.adDiscountPercent, 'Reklam endirimi', 0);
+    const yearlyDiscountPercent = parsePercentInt(data.yearlyDiscountPercent, 'İllik endirim', 20);
+
+    const canUsePromos = parseOptionalBool(data.canUsePromos, maxPromos !== 0);
+    const canUseTeamRBAC = parseOptionalBool(data.canUseTeamRBAC, maxMembers === -1 || maxMembers > 1);
+    const canUseTenderBoard = parseOptionalBool(data.canUseTenderBoard, false);
+    const canUseYieldAnalytics = parseOptionalBool(data.canUseYieldAnalytics, false);
+    const canExportManifest = parseOptionalBool(data.canExportManifest, false);
+    const canExportEQaime = parseOptionalBool(data.canExportEQaime, false);
+    const isPopular = parseOptionalBool(data.isPopular, false);
+
+    const ruleSnapshot = {
+      monthlyPrice,
+      domesticCommission,
+      foreignCommission,
+      maxTours,
+      maxMembers,
+      maxPromos,
+      maxApiKeys,
+      adDiscountPercent,
+      yearlyDiscountPercent,
+      canUseTeamRBAC,
+      canUsePromos,
+      canUseTenderBoard,
+      canUseYieldAnalytics,
+      canExportManifest,
+      canExportEQaime,
+      isPopular
+    };
+
+    const rawFeatures = Array.isArray(data.features)
+      ? data.features.map((f) => String(f).trim()).filter(Boolean)
+      : [];
+    const features = rawFeatures.length > 0 ? rawFeatures : generateFeaturesFromPlanRules(ruleSnapshot);
 
     const id = await generateUniqueId('SP', 'subscriptionPlan');
     const created = await prisma.subscriptionPlan.create({
       data: {
         id,
         name: String(data.name).trim(),
-        monthlyPrice,
-        domesticCommission,
-        foreignCommission,
-        features: JSON.stringify(Array.isArray(data.features) ? data.features : [])
+        ...ruleSnapshot,
+        features: JSON.stringify(features)
       }
     });
     return formatPlan(created);
@@ -104,16 +206,51 @@ class SubscriptionsService {
     const foreignCommission = parseSafeFloat(data.foreignCommission, commissionRate);
 
     if (domesticCommission !== undefined) {
-      if (domesticCommission < 0) throw ApiError.badRequest('Komissiya faizi mənfi ola bilməz.');
+      if (domesticCommission < 0 || domesticCommission > 100) {
+        throw ApiError.badRequest('Daxili komissiya faizi 0-100 arasında olmalıdır.');
+      }
       updateData.domesticCommission = domesticCommission;
     }
     if (foreignCommission !== undefined) {
-      if (foreignCommission < 0) throw ApiError.badRequest('Xarici tur komissiya faizi mənfi ola bilməz.');
+      if (foreignCommission < 0 || foreignCommission > 100) {
+        throw ApiError.badRequest('Xarici tur komissiya faizi 0-100 arasında olmalıdır.');
+      }
       updateData.foreignCommission = foreignCommission;
     }
 
+    const maxTours = parseQuotaInt(data.maxTours, 'Aktiv tur limiti');
+    if (maxTours !== undefined) updateData.maxTours = maxTours;
+
+    const maxMembers = parseQuotaInt(data.maxMembers, 'İşçi hesabı limiti');
+    if (maxMembers !== undefined) updateData.maxMembers = maxMembers;
+
+    const maxPromos = parseQuotaInt(data.maxPromos, 'Promokod limiti');
+    if (maxPromos !== undefined) updateData.maxPromos = maxPromos;
+
+    const maxApiKeys = parseQuotaInt(data.maxApiKeys, 'API açar limiti');
+    if (maxApiKeys !== undefined) updateData.maxApiKeys = maxApiKeys;
+
+    const adDiscountPercent = parsePercentInt(data.adDiscountPercent, 'Reklam endirimi');
+    if (adDiscountPercent !== undefined) updateData.adDiscountPercent = adDiscountPercent;
+
+    const yearlyDiscountPercent = parsePercentInt(data.yearlyDiscountPercent, 'İllik endirim');
+    if (yearlyDiscountPercent !== undefined) updateData.yearlyDiscountPercent = yearlyDiscountPercent;
+
+    if (data.canUseTeamRBAC !== undefined) updateData.canUseTeamRBAC = Boolean(data.canUseTeamRBAC);
+    if (data.canUsePromos !== undefined) updateData.canUsePromos = Boolean(data.canUsePromos);
+    if (data.canUseTenderBoard !== undefined) updateData.canUseTenderBoard = Boolean(data.canUseTenderBoard);
+    if (data.canUseYieldAnalytics !== undefined) updateData.canUseYieldAnalytics = Boolean(data.canUseYieldAnalytics);
+    if (data.canExportManifest !== undefined) updateData.canExportManifest = Boolean(data.canExportManifest);
+    if (data.canExportEQaime !== undefined) updateData.canExportEQaime = Boolean(data.canExportEQaime);
+    if (data.isPopular !== undefined) updateData.isPopular = Boolean(data.isPopular);
+
     if (data.features !== undefined) {
-      updateData.features = JSON.stringify(Array.isArray(data.features) ? data.features : []);
+      const cleaned = Array.isArray(data.features)
+        ? data.features.map((f) => String(f).trim()).filter(Boolean)
+        : [];
+      updateData.features = JSON.stringify(
+        cleaned.length > 0 ? cleaned : generateFeaturesFromPlanRules({ ...existing, ...updateData })
+      );
     }
 
     const updated = await prisma.subscriptionPlan.update({
@@ -214,9 +351,10 @@ class SubscriptionsService {
 
     if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
 
-    const [activeToursCount, activeMembersCount, activeApiKeysCount] = await Promise.all([
+    const [activeToursCount, activeMembersCount, activePromosCount, activeApiKeysCount] = await Promise.all([
       prisma.tour.count({ where: { companyId, status: 'Active', deletedAt: null } }),
       prisma.user.count({ where: { companyId, deletedAt: null } }),
+      prisma.campaign.count({ where: { companyId, status: 'Active', endDate: { gte: new Date() } } }),
       prisma.apiKey.count({ where: { companyId, status: 'Active' } })
     ]);
 
@@ -224,7 +362,8 @@ class SubscriptionsService {
 
     const parsedFeatures = parsePlanFeatures(plan?.features);
     const planName = plan.name || 'Başlanğıc (Starter)';
-    const { maxTours, maxMembers, maxApiKeys } = getPlanQuotas(plan);
+    const { maxTours, maxMembers, maxPromos, maxApiKeys } = getPlanQuotas(plan);
+    const entitlements = getPlanEntitlements(plan);
 
     const now = new Date();
     let daysLeft = 0;
@@ -243,11 +382,14 @@ class SubscriptionsService {
       foreignCommission: Number(plan.foreignCommission ?? 10.0),
       commissionRate: Number(plan.domesticCommission ?? 10.0),
       features: parsedFeatures,
-      entitlements: getPlanEntitlements(plan),
+      entitlements,
+      financials: calculatePlanFinancials(plan),
       maxTours,
       activeToursCount,
       maxMembers,
       activeMembersCount,
+      maxPromos,
+      activePromosCount,
       maxApiKeys,
       activeApiKeysCount,
       daysLeft,
@@ -367,14 +509,18 @@ class SubscriptionsService {
     const plan = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
     if (!plan) throw ApiError.notFound('Abunəlik planı tapılmadı.');
 
-    // 1. Ağıllı Downgrade Guard (Aktiv turlar, komanda üzvləri və API açarları limiti yoxlanışı)
+    // 1. Ağıllı Downgrade Guard (Aktiv turlar, komanda üzvləri, promokodlar və API açarları limiti yoxlanışı)
     const targetQuotas = getPlanQuotas(plan);
-    const [activeToursCount, activeMembersCount, activeApiKeysCount] = await Promise.all([
+    const targetEntitlements = getPlanEntitlements(plan);
+    const [activeToursCount, activeMembersCount, activePromosCount, activeApiKeysCount] = await Promise.all([
       targetQuotas.maxTours !== -1
         ? prisma.tour.count({ where: { companyId, status: 'Active', deletedAt: null } })
         : Promise.resolve(0),
       targetQuotas.maxMembers !== -1
         ? prisma.user.count({ where: { companyId, deletedAt: null } })
+        : Promise.resolve(0),
+      targetQuotas.maxPromos !== -1
+        ? prisma.campaign.count({ where: { companyId, status: 'Active', endDate: { gte: new Date() } } })
         : Promise.resolve(0),
       targetQuotas.maxApiKeys !== -1
         ? prisma.apiKey.count({ where: { companyId, status: 'Active' } })
@@ -393,6 +539,12 @@ class SubscriptionsService {
       );
     }
 
+    if (targetQuotas.maxPromos !== -1 && activePromosCount > targetQuotas.maxPromos) {
+      throw ApiError.badRequest(
+        `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activePromosCount} aktiv promokodunuz var, lakin bu plan yalnız maksimum ${targetQuotas.maxPromos} aktiv promokoda icazə verir. Zəhmət olmasa, əvvəlcə artıq promokodları dayandırın.`
+      );
+    }
+
     if (targetQuotas.maxApiKeys !== -1 && activeApiKeysCount > targetQuotas.maxApiKeys) {
       throw ApiError.badRequest(
         `Planı '${plan.name}' səviyyəsinə endirə bilməzsiniz. Sizin hazırda ${activeApiKeysCount} aktiv API açarınız var, lakin bu plan yalnız maksimum ${targetQuotas.maxApiKeys} aktiv API açarına icazə verir. Zəhmət olmasa, əvvəlcə ən azı ${activeApiKeysCount - targetQuotas.maxApiKeys} API açarını deaktiv edin.`
@@ -401,9 +553,10 @@ class SubscriptionsService {
 
     // 2. Qiymət hesablanması
     const monthlyPrice = Number(plan.monthlyPrice || 0);
+    const yearlyDiscountFactor = 1 - (targetEntitlements.yearlyDiscountPercent ?? 20) / 100;
     let chargeAmount = 0;
     if (monthlyPrice > 0) {
-      chargeAmount = billingCycle === 'YEARLY' ? Math.round(monthlyPrice * 12 * 0.8) : monthlyPrice;
+      chargeAmount = billingCycle === 'YEARLY' ? Math.round(monthlyPrice * 12 * yearlyDiscountFactor) : monthlyPrice;
     }
 
     const nextBillingDate = new Date();

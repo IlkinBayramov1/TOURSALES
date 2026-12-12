@@ -79,6 +79,8 @@ export const AdsTable: React.FC<AdsTableProps> = ({
     switch (status) {
       case 'Active':
         return <span className="ad-status-badge active"><span className="ad-status-dot" />Aktiv</span>;
+      case 'PendingPayment':
+        return <span className="ad-status-badge pending"><span className="ad-status-dot" />Ödəniş gözləyir</span>;
       case 'Paused':
         return <span className="ad-status-badge paused"><span className="ad-status-dot" />Dayandırılıb</span>;
       case 'Expired':

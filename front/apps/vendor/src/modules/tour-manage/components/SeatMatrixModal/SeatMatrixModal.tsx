@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   X, 
@@ -25,13 +25,24 @@ interface SeatItem {
   status: 'AVAILABLE' | 'BOOKED' | 'LOCKED';
   lockedBy?: string | null;
   isVendorHold?: boolean;
-  holdReason?: string;
+  holdReason?: string | null;
+}
+
+export interface SeatUpdatedPayload {
+  tourId: string;
+  busCapacity: number;
+  maxParticipants: number;
+  capacity: number;
+  availableSeats: number;
+  vendorHoldCount: number;
+  bookedCount?: number;
 }
 
 interface SeatMatrixModalProps {
   isOpen: boolean;
   onClose: () => void;
   tour: Tour | null;
+  onSeatUpdated?: (update: SeatUpdatedPayload) => void;
 }
 
 // Az-AZ Tarix Formatlayıcı
@@ -53,9 +64,10 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
   isOpen,
   onClose,
   tour,
+  onSeatUpdated,
 }) => {
   const [matrix, setMatrix] = useState<SeatItem[]>([]);
-  const [capacity, setCapacity] = useState<number>(48);
+  const [capacity, setCapacity] = useState<number>(tour?.busCapacity ?? tour?.capacity ?? 48);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +77,46 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
   const [customReason, setCustomReason] = useState<string>('');
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  const matrixRef = useRef<SeatItem[]>([]);
+  matrixRef.current = matrix;
+  const capacityRef = useRef<number>(capacity);
+  capacityRef.current = capacity;
+  const onSeatUpdatedRef = useRef(onSeatUpdated);
+  onSeatUpdatedRef.current = onSeatUpdated;
+
+  const buildSeatUpdate = (
+    targetTourId: string,
+    nextMatrix: SeatItem[],
+    busCap: number,
+    override?: Partial<SeatUpdatedPayload & { sellableCapacity?: number }>
+  ): SeatUpdatedPayload => {
+    const nextVendorHoldCount =
+      override?.vendorHoldCount ??
+      nextMatrix.filter((s) => s.status === 'LOCKED' && s.isVendorHold).length;
+    const nextBookedCount =
+      override?.bookedCount ??
+      nextMatrix.filter((s) => s.status === 'BOOKED').length;
+    const nextCapacity =
+      override?.capacity ??
+      override?.sellableCapacity ??
+      override?.maxParticipants ??
+      Math.max(0, busCap - nextVendorHoldCount);
+    const nextMaxParticipants = override?.maxParticipants ?? nextCapacity;
+    const nextAvailable =
+      override?.availableSeats ??
+      nextMatrix.filter((s) => s.status === 'AVAILABLE').length;
+
+    return {
+      tourId: targetTourId,
+      busCapacity: busCap,
+      maxParticipants: nextMaxParticipants,
+      capacity: nextCapacity,
+      availableSeats: nextAvailable,
+      vendorHoldCount: nextVendorHoldCount,
+      bookedCount: nextBookedCount,
+    };
+  };
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -79,13 +131,20 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
       setLoading(true);
       setError(null);
       const data = await tourManageApi.getSeatMatrix(tour.id);
-      setMatrix((data.matrix as SeatItem[]) || []);
-      setCapacity(data.busCapacity || tour.capacity || 48);
+      const fetchedMatrix = (data.matrix as SeatItem[]) || [];
+      const busCap = data.busCapacity || data.totalSeats || tour.busCapacity || tour.capacity || 48;
+      matrixRef.current = fetchedMatrix;
+      capacityRef.current = busCap;
+      setMatrix(fetchedMatrix);
+      setCapacity(busCap);
       // Keep selectedSeat in sync if already selected
-      if (selectedSeat) {
-        const updatedSelected = (data.matrix as SeatItem[]).find(s => s.seatNumber === selectedSeat.seatNumber);
-        if (updatedSelected) setSelectedSeat(updatedSelected);
-      }
+      setSelectedSeat((prevSelected) => {
+        if (!prevSelected) return null;
+        return fetchedMatrix.find((s) => s.seatNumber === prevSelected.seatNumber) || prevSelected;
+      });
+      onSeatUpdatedRef.current?.(
+        buildSeatUpdate(data.tourId || tour.id, fetchedMatrix, busCap, data)
+      );
     } catch (err: any) {
       console.error('Oturacaq matrisi xətası:', err);
       setError(err.response?.data?.message || 'Oturacaq planı yüklənərkən xəta baş verdi.');
@@ -96,33 +155,70 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
 
   useEffect(() => {
     if (isOpen && tour?.id) {
+      const initialBusCap = tour.busCapacity ?? tour.capacity ?? 48;
+      setCapacity(initialBusCap);
+      capacityRef.current = initialBusCap;
+      setMatrix([]);
+      matrixRef.current = [];
+      setSelectedSeat(null);
       fetchMatrix();
 
       // Real-time WebSocket Listeners
       vendorSocketService.joinTour(tour.id);
 
-      const unregisterLocked = vendorSocketService.onSeatsLocked((payload: any) => {
-        if (payload.tourId === tour.id && payload.seatNumbers) {
-          setMatrix((prev) =>
-            prev.map((s) =>
-              payload.seatNumbers.includes(s.seatNumber)
-                ? { ...s, status: 'LOCKED', lockedBy: payload.lockedBy }
-                : s
-            )
-          );
+      const applySocketSeatChange = (
+        payload: any,
+        mapSeat: (seat: SeatItem) => SeatItem
+      ) => {
+        if (payload.tourId !== tour.id || !Array.isArray(payload.seatNumbers)) return;
+        const prevMatrix = matrixRef.current;
+        if (prevMatrix.length === 0) return;
+
+        const seatSet = new Set<number>(payload.seatNumbers);
+        const nextMatrix = prevMatrix.map((s) =>
+          seatSet.has(s.seatNumber) && s.status !== 'BOOKED' ? mapSeat(s) : s
+        );
+
+        const busCap = payload.busCapacity ?? capacityRef.current;
+        if (payload.busCapacity !== undefined) {
+          capacityRef.current = payload.busCapacity;
+          setCapacity(payload.busCapacity);
         }
+
+        matrixRef.current = nextMatrix;
+        setMatrix(nextMatrix);
+        setSelectedSeat((prevSelected) =>
+          prevSelected
+            ? nextMatrix.find((s) => s.seatNumber === prevSelected.seatNumber) || prevSelected
+            : null
+        );
+
+        onSeatUpdatedRef.current?.(
+          buildSeatUpdate(tour.id, nextMatrix, busCap, payload)
+        );
+      };
+
+      const unregisterLocked = vendorSocketService.onSeatsLocked((payload: any) => {
+        const isVendorHold = Boolean(payload.isVendorHold || payload.lockedBy === 'VENDOR');
+        applySocketSeatChange(payload, (s) => ({
+          ...s,
+          status: 'LOCKED',
+          lockedBy: payload.lockedBy ?? null,
+          isVendorHold,
+          holdReason: isVendorHold
+            ? (payload.holdReason ?? payload.reason ?? s.holdReason)
+            : undefined,
+        }));
       });
 
       const unregisterReleased = vendorSocketService.onSeatsReleased((payload: any) => {
-        if (payload.tourId === tour.id && payload.seatNumbers) {
-          setMatrix((prev) =>
-            prev.map((s) =>
-              payload.seatNumbers.includes(s.seatNumber)
-                ? { ...s, status: 'AVAILABLE', lockedBy: null, isVendorHold: false }
-                : s
-            )
-          );
-        }
+        applySocketSeatChange(payload, (s) => ({
+          ...s,
+          status: 'AVAILABLE',
+          lockedBy: null,
+          isVendorHold: false,
+          holdReason: undefined,
+        }));
       });
 
       return () => {
@@ -139,10 +235,13 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
 
   const availableCount = matrix.filter((s) => s.status === 'AVAILABLE').length;
   const bookedCount = matrix.filter((s) => s.status === 'BOOKED').length;
-  const vendorHoldCount = matrix.filter((s) => s.status === 'LOCKED' && s.isVendorHold).length;
+  const matrixVendorHoldCount = matrix.filter((s) => s.status === 'LOCKED' && s.isVendorHold).length;
+  const vendorHoldCount = loading && matrix.length === 0 ? (tour.vendorHoldCount || 0) : matrixVendorHoldCount;
   const tempLockedCount = matrix.filter((s) => s.status === 'LOCKED' && !s.isVendorHold).length;
-  const totalLockedCount = vendorHoldCount + tempLockedCount;
-  const occupancyPercent = capacity > 0 ? Math.round((bookedCount / capacity) * 100) : 0;
+  const sellableCapacity = Math.max(0, capacity - vendorHoldCount);
+  const occupancyPercent = sellableCapacity > 0
+    ? Math.min(100, Math.round((bookedCount / sellableCapacity) * 100))
+    : 0;
 
   const isSprinter = capacity <= 20;
   const isVip = capacity > 20 && capacity <= 32;
@@ -155,21 +254,36 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
       const finalReason = holdReason === 'CUSTOM' ? (customReason.trim() || 'Xüsusi Ehtiyat') : holdReason;
       
       const res = await tourManageApi.toggleSeatLock(tour.id, selectedSeat.seatNumber, finalReason);
-      const isNowHold = res.data?.isVendorHold;
-      const nextStatus = (res.data?.status || (isNowHold ? 'LOCKED' : 'AVAILABLE')) as 'AVAILABLE' | 'LOCKED';
+      const payload = res.data;
+      const isNowHold = Boolean(payload?.isVendorHold);
+      const nextStatus = (payload?.status || (isNowHold ? 'LOCKED' : 'AVAILABLE')) as 'AVAILABLE' | 'LOCKED';
 
       // Optimistically update local matrix
       const updatedSeat: SeatItem = {
         ...selectedSeat,
         status: nextStatus,
+        lockedBy: isNowHold ? 'VENDOR' : null,
         isVendorHold: isNowHold,
-        holdReason: isNowHold ? finalReason : undefined,
+        holdReason: isNowHold ? (payload?.holdReason ?? payload?.reason ?? finalReason) : undefined,
       };
 
-      setMatrix((prev) =>
-        prev.map((s) => (s.seatNumber === selectedSeat.seatNumber ? updatedSeat : s))
+      const nextMatrix = matrixRef.current.map((s) =>
+        s.seatNumber === selectedSeat.seatNumber ? updatedSeat : s
       );
+      const nextBusCap = payload?.busCapacity ?? capacity;
+
+      matrixRef.current = nextMatrix;
+      setMatrix(nextMatrix);
       setSelectedSeat(updatedSeat);
+
+      if (payload?.busCapacity !== undefined) {
+        capacityRef.current = payload.busCapacity;
+        setCapacity(payload.busCapacity);
+      }
+
+      onSeatUpdated?.(
+        buildSeatUpdate(payload?.tourId || tour.id, nextMatrix, nextBusCap, payload)
+      );
 
       showToast(
         isNowHold
@@ -198,6 +312,12 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
               <h3>Avtobus Oturacaq Xəritəsi & Xidməti İdarəetmə</h3>
               <p className="seat-matrix-subtitle">
                 <strong>{tour.title}</strong> — {formatAzDate(tour.startDate)}
+              </p>
+              <p className="seat-matrix-capacity-meta">
+                Avtobus: <strong>{capacity} yer</strong> • Satışa açıq limit:{' '}
+                <strong className={vendorHoldCount > 0 ? 'sellable-limit-adjusted' : ''}>
+                  {sellableCapacity} nəfər
+                </strong>
               </p>
             </div>
           </div>

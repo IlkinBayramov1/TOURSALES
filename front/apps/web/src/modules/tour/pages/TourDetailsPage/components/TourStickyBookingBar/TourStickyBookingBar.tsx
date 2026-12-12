@@ -8,6 +8,7 @@ import { formatDate } from '@/shared/utils/formatters';
 import { campaignApi } from '@/modules/campaign/api/campaignApi';
 import { tourApi } from '@/modules/tour/api/tourApi';
 import { useToast } from '@/shared/context/ToastContext';
+import { parseApiError } from '@/shared/api/errorHandler';
 import './TourStickyBookingBar.css';
 
 interface TourStickyBookingBarProps {
@@ -79,20 +80,21 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
 
     try {
       const res = await campaignApi.validatePromoCode(promoInput.trim(), subtotal, tour.id);
-      if (res?.success && res?.data) {
-        const discount = res.data.discountAmount || 0;
+      if ((res?.success || res?.status === 'success') && res?.data) {
+        const discount = Number(res.data.discountAmount ?? res.discountAmount ?? 0);
         setDiscountAmount(discount);
         setPromoMeta({
           discountType: res.data.discountType,
           discountValue: res.data.discountValue,
         });
-        setAppliedPromo(promoInput.trim().toUpperCase());
-        setPromoSuccessMsg(`"${promoInput.trim().toUpperCase()}" kuponu tətbiq edildi!`);
+        const appliedCode = res.data.promoCode || promoInput.trim().toUpperCase();
+        setAppliedPromo(appliedCode);
+        setPromoSuccessMsg(`"${appliedCode}" kuponu tətbiq edildi!`);
       } else {
-        setPromoError(res?.message || 'Promo kod etibarsızdır');
+        setPromoError(res?.msg || res?.message || 'Promo kod etibarsızdır');
       }
     } catch (err: any) {
-      setPromoError(err?.response?.data?.message || 'Promo kod etibarsızdır və ya müddəti bitib');
+      setPromoError(parseApiError(err, 'Promo kod etibarsızdır və ya müddəti bitib'));
     } finally {
       setPromoLoading(false);
     }
@@ -129,17 +131,24 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
     if (!appliedPromo) return;
 
     const newSubtotal = val * unitPrice;
-    if (promoMeta?.discountType === 'PERCENTAGE' && promoMeta.discountValue) {
-      setDiscountAmount(Math.round(newSubtotal * (promoMeta.discountValue / 100) * 100) / 100);
-    } else if (promoMeta?.discountType === 'FIXED' && promoMeta.discountValue) {
-      setDiscountAmount(Math.min(newSubtotal, promoMeta.discountValue));
-    } else {
-      try {
-        const res = await campaignApi.validatePromoCode(appliedPromo, newSubtotal, tour.id);
-        if (res?.success && res?.data) {
-          setDiscountAmount(res.data.discountAmount || 0);
-        }
-      } catch {
+    try {
+      const res = await campaignApi.validatePromoCode(appliedPromo, newSubtotal, tour.id);
+      if ((res?.success || res?.status === 'success') && res?.data) {
+        setDiscountAmount(Number(res.data.discountAmount ?? res.discountAmount ?? 0));
+        setPromoError(null);
+      } else {
+        handleRemovePromo();
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 400 || err?.response?.status === 404) {
+        const msg = parseApiError(err, 'Promo kod seçilmiş məbləğ üçün keçərli deyil');
+        handleRemovePromo();
+        setPromoError(msg);
+      } else if (promoMeta?.discountType === 'PERCENTAGE' && promoMeta.discountValue) {
+        setDiscountAmount(Math.round(newSubtotal * (promoMeta.discountValue / 100) * 100) / 100);
+      } else if (promoMeta?.discountType === 'FIXED' && promoMeta.discountValue) {
+        setDiscountAmount(Math.min(newSubtotal, promoMeta.discountValue));
+      } else {
         handleRemovePromo();
       }
     }

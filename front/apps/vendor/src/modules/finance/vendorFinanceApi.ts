@@ -17,11 +17,13 @@ export interface VendorCompanyBalance extends CompanyBalance {
 export interface PlanEntitlements {
   tier: 'STARTER' | 'PRO' | 'BUSINESS' | 'ENTERPRISE';
   adDiscountPercent: number;
+  yearlyDiscountPercent?: number;
   canUseTenderBoard: boolean;
   canUseYieldAnalytics: boolean;
   canExportManifest: boolean;
   canExportEQaime: boolean;
   canUseTeamRBAC: boolean;
+  canUsePromos?: boolean;
 }
 
 export interface VendorSubscriptionPlan extends SubscriptionPlan {
@@ -29,7 +31,16 @@ export interface VendorSubscriptionPlan extends SubscriptionPlan {
   foreignCommission?: number;
   maxTours: number;
   maxMembers?: number;
+  maxPromos?: number;
   maxApiKeys?: number;
+  adDiscountPercent?: number;
+  yearlyDiscountPercent?: number;
+  canUseTeamRBAC?: boolean;
+  canUsePromos?: boolean;
+  canUseTenderBoard?: boolean;
+  canUseYieldAnalytics?: boolean;
+  canExportManifest?: boolean;
+  canExportEQaime?: boolean;
   entitlements?: PlanEntitlements;
 }
 
@@ -48,6 +59,8 @@ export interface CurrentSubscriptionInfo {
   activeToursCount: number;
   maxMembers?: number;
   activeMembersCount?: number;
+  maxPromos?: number;
+  activePromosCount?: number;
   maxApiKeys?: number;
   activeApiKeysCount?: number;
   daysLeft?: number;

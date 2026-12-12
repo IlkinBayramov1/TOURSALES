@@ -16,6 +16,7 @@ export interface CreateTourPayload {
   meetingLng?: number;
   images: string[];
   capacity: number;
+  busCapacity?: number;
   busType?: 'SPRINTER' | 'STANDARD_48' | 'VIP_30';
   hotelName?: string;
   hotelCategory?: string;
@@ -33,6 +34,49 @@ export interface CreateTourPayload {
   allowDeposit?: boolean;
   depositPercentage?: number;
   depositDueDaysBefore?: number;
+}
+
+export interface SeatMatrixItem {
+  seatNumber: number;
+  row?: number;
+  column?: number;
+  status: 'AVAILABLE' | 'BOOKED' | 'LOCKED';
+  isMine?: boolean;
+  lockedBy?: string | null;
+  isVendorHold?: boolean;
+  holdReason?: string | null;
+}
+
+export interface SeatMatrixResponse {
+  tourId: string;
+  busCapacity: number;
+  sellableCapacity: number;
+  maxParticipants: number;
+  capacity?: number;
+  totalSeats?: number;
+  availableSeats: number;
+  vendorHoldCount: number;
+  bookedCount?: number;
+  busType?: string;
+  seats?: SeatMatrixItem[];
+  matrix: SeatMatrixItem[];
+}
+
+export interface ToggleSeatLockResponse {
+  tourId: string;
+  seatNumber: number;
+  status: string;
+  isVendorHold: boolean;
+  reason?: string | null;
+  holdReason?: string | null;
+  message: string;
+  busCapacity: number;
+  sellableCapacity?: number;
+  maxParticipants: number;
+  capacity: number;
+  availableSeats: number;
+  vendorHoldCount: number;
+  bookedCount: number;
 }
 
 export const tourManageApi = {
@@ -92,8 +136,8 @@ export const tourManageApi = {
     return res.data;
   },
 
-  getSeatMatrix: async (id: string): Promise<{ tourId: string; busCapacity: number; matrix: Array<{ seatNumber: number; status: 'AVAILABLE' | 'BOOKED' | 'LOCKED'; lockedBy?: string | null }> }> => {
-    const res = await vendorAxiosClient.get<{ status: string; data: { tourId: string; busCapacity: number; matrix: Array<{ seatNumber: number; status: 'AVAILABLE' | 'BOOKED' | 'LOCKED'; lockedBy?: string | null }> } }>(
+  getSeatMatrix: async (id: string): Promise<SeatMatrixResponse> => {
+    const res = await vendorAxiosClient.get<{ status: string; data: SeatMatrixResponse }>(
       VENDOR_ENDPOINTS.TOURS.SEATS(id)
     );
     return res.data.data;
@@ -143,8 +187,8 @@ export const tourManageApi = {
     tourId: string,
     seatNumber: number,
     reason?: string
-  ): Promise<ApiResponse<{ tourId: string; seatNumber: number; status: string; isVendorHold: boolean; message: string }>> => {
-    const res = await vendorAxiosClient.post<{ status: string; data: { tourId: string; seatNumber: number; status: string; isVendorHold: boolean; message: string } }>(
+  ): Promise<ApiResponse<ToggleSeatLockResponse>> => {
+    const res = await vendorAxiosClient.post<{ status: string; data: ToggleSeatLockResponse }>(
       VENDOR_ENDPOINTS.TOURS.TOGGLE_SEAT_LOCK(tourId),
       { seatNumber, reason }
     );

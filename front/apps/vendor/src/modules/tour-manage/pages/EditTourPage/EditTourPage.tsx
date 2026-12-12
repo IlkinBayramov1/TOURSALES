@@ -88,6 +88,7 @@ export const EditTourPage: React.FC = () => {
                 meetingLng: tour?.meetingLng,
                 images: tour?.images,
                 capacity: tour?.capacity,
+                busCapacity: tour?.busCapacity,
                 busType: tour?.busType as any,
                 hotelName: tour?.hotelName,
                 hotelCategory: tour?.hotelCategory,

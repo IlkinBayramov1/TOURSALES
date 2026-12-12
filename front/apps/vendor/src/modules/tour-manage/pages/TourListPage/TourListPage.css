@@ -336,6 +336,27 @@
   font-weight: 600;
 }
 
+.vendor-occupancy-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.vendor-hold-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #7e22ce;
+  background: #faf5ff;
+  border: 1px solid #e9d5ff;
+  white-space: nowrap;
+}
+
 /* Status Toggle Pill Switch */
 .vendor-status-toggle-cell {
   display: flex;

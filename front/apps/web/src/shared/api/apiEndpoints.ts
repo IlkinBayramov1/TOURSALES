@@ -22,6 +22,7 @@ export const API_ENDPOINTS = {
     WAITING_LIST: (id: string) => `/api/v1/tours/${id}/waiting-list`,
     CALCULATE_PRICE: (id: string) => `/api/v1/tours/${id}/calculate-price`,
     REVIEWS: (id: string) => `/api/v1/tours/${id}/reviews`,
+    REVIEW_ELIGIBILITY: (id: string) => `/api/v1/tours/${id}/review-eligibility`,
   },
 
   // Bookings

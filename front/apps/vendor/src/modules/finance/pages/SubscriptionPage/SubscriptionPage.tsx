@@ -145,11 +145,12 @@ export const SubscriptionPage: React.FC = () => {
             {plans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
               const monthly = plan.monthlyPrice;
+              const yearlyDisc = plan.yearlyDiscountPercent ?? plan.entitlements?.yearlyDiscountPercent ?? 20;
               const displayMonthly =
                 billingCycle === 'YEARLY' && monthly > 0
-                  ? Math.round(monthly * 0.8)
+                  ? Math.round(monthly * (1 - yearlyDisc / 100))
                   : monthly;
-              const annualTotal = Math.round(monthly * 12 * 0.8);
+              const annualTotal = Math.round(monthly * 12 * (1 - yearlyDisc / 100));
 
               return (
                 <div

@@ -1,8 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button, resolveMediaUrl, extractImageList } from '@toursales/ui';
 import {
-  Compass,
-  Image as ImageIcon,
   AlertCircle,
   CheckCircle,
   Zap,
@@ -10,12 +8,10 @@ import {
   Wallet,
   FileText,
   Eye,
-  MousePointer,
-  TrendingUp,
-  ShieldCheck,
   Sparkles,
   ExternalLink,
-  Layers
+  Layers,
+  RefreshCw
 } from 'lucide-react';
 import { AdPackage, Tour } from '@toursales/types';
 import { tourManageApi } from '../../../tour-manage/api/tourManageApi';
@@ -46,6 +42,38 @@ const getPlanDiscountLabel = (discountPercent: number, planName?: string): strin
 };
 
 type PaymentMethodType = 'BALANCE' | 'CARD' | 'INVOICE';
+type AdPositionType = 'VIP_LIST' | 'HERO' | 'SIDEBAR' | 'POPUP';
+
+interface PositionOption {
+  id: AdPositionType;
+  label: string;
+  desc: string;
+  tourOnly?: boolean;
+}
+
+const UNIFIED_PLACEMENT_OPTIONS: PositionOption[] = [
+  {
+    id: 'HERO',
+    label: 'Ana Səhifə Hero Banner',
+    desc: 'Üst vitrində böyük banner (mövcud tur və ya fərdi brend banneri)'
+  },
+  {
+    id: 'VIP_LIST',
+    label: 'VIP Kataloq 1-ci Sıra (Tur Boost)',
+    desc: 'Mövcud turunuzu axtarış və kataloqda qızıl VIP nişanı ilə önə çıxarır',
+    tourOnly: true
+  },
+  {
+    id: 'SIDEBAR',
+    label: 'Yan Panel & Oxşar Turlar',
+    desc: 'Tur səhifələrində tövsiyə edilən hədəfli reklam bloku'
+  },
+  {
+    id: 'POPUP',
+    label: 'Xüsusi Təklif Pəncərəsi (Popup)',
+    desc: 'Müştəri portalında açılan diqqətçəkən kampaniya pəncərəsi'
+  }
+];
 
 export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   isOpen,
@@ -61,14 +89,19 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   const [fetchedPlanName, setFetchedPlanName] = useState<string>('');
   const adDiscountPercent = adDiscountPercentProp ?? fetchedDiscount;
   const planName = planNameProp ?? fetchedPlanName;
-  const [targetType, setTargetType] = useState<'TOUR' | 'CUSTOM'>('TOUR');
+
+  const [localPackages, setLocalPackages] = useState<AdPackage[]>(packages);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const [packagesError, setPackagesError] = useState(false);
+
+  const [position, setPosition] = useState<AdPositionType>('HERO');
+  const [contentMode, setContentMode] = useState<'TOUR' | 'CUSTOM'>('TOUR');
   const [tours, setTours] = useState<Tour[]>([]);
   const [selectedTourId, setSelectedTourId] = useState<string>('');
   const [selectedPackageId, setSelectedPackageId] = useState<string>('');
-  const [position, setPosition] = useState<string>('HERO');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('BALANCE');
 
-  // Custom ad fields
+  // Banner / campaign content fields
   const [title, setTitle] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
@@ -76,38 +109,75 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const effectivePackages = packages.length > 0 ? packages : localPackages;
+  const effectiveContentMode: 'TOUR' | 'CUSTOM' = position === 'VIP_LIST' ? 'TOUR' : contentMode;
+
   useEffect(() => {
-    if (isOpen) {
-      // Fetch company active tours
-      tourManageApi.getMyTours().then((res) => {
+    if (packages.length > 0) {
+      setLocalPackages(packages);
+      setPackagesError(false);
+    }
+  }, [packages]);
+
+  const fetchFallbackPackages = async () => {
+    try {
+      setPackagesLoading(true);
+      setPackagesError(false);
+      const list = await vendorAdsApi.getPackages();
+      setLocalPackages(Array.isArray(list) ? list : []);
+    } catch {
+      setPackagesError(true);
+    } finally {
+      setPackagesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+
+    tourManageApi
+      .getMyTours()
+      .then((res) => {
         const tourList = res.data || [];
         setTours(tourList);
-        if (tourList.length > 0 && !selectedTourId) {
-          setSelectedTourId(tourList[0].id);
+        if (tourList.length > 0) {
+          setSelectedTourId((prev) => prev || tourList[0].id);
+        } else {
+          setContentMode('CUSTOM');
         }
-      });
+      })
+      .catch(() => {});
 
-      if (adDiscountPercentProp === undefined) {
-        vendorFinanceApi
-          .getCurrentSubscription()
-          .then((sub) => {
-            setFetchedDiscount(Number(sub?.entitlements?.adDiscountPercent || 0));
-            setFetchedPlanName(sub?.planName || '');
-          })
-          .catch(() => {});
-      }
-
-      if (preselectedPackageId) {
-        setSelectedPackageId(preselectedPackageId);
-      } else if (packages.length > 0 && !selectedPackageId) {
-        setSelectedPackageId(packages[0].id);
-      }
+    if (adDiscountPercentProp === undefined) {
+      vendorFinanceApi
+        .getCurrentSubscription()
+        .then((sub) => {
+          setFetchedDiscount(Number(sub?.entitlements?.adDiscountPercent || 0));
+          setFetchedPlanName(sub?.planName || '');
+        })
+        .catch(() => {});
     }
-  }, [isOpen, preselectedPackageId, packages, adDiscountPercentProp]);
 
-  // When tour changes, update defaults
+    if (packages.length === 0 && localPackages.length === 0) {
+      fetchFallbackPackages();
+    }
+  }, [isOpen, adDiscountPercentProp]);
+
   useEffect(() => {
-    if (targetType === 'TOUR' && selectedTourId) {
+    if (!isOpen) return;
+    if (preselectedPackageId && effectivePackages.some((p) => p.id === preselectedPackageId)) {
+      setSelectedPackageId(preselectedPackageId);
+    } else if (effectivePackages.length > 0) {
+      setSelectedPackageId((prev) =>
+        prev && effectivePackages.some((p) => p.id === prev) ? prev : effectivePackages[0].id
+      );
+    }
+  }, [isOpen, preselectedPackageId, effectivePackages]);
+
+  // When tour changes in TOUR mode, update defaults
+  useEffect(() => {
+    if (effectiveContentMode === 'TOUR' && selectedTourId) {
       const tour = tours.find((t) => t.id === selectedTourId);
       if (tour) {
         setTitle(tour.title);
@@ -115,10 +185,10 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
         setLinkUrl(`/tours/${tour.id}`);
       }
     }
-  }, [selectedTourId, targetType, tours]);
+  }, [selectedTourId, effectiveContentMode, tours]);
 
   // Check balance and set initial payment method
-  const currentPackage = packages.find((p) => p.id === selectedPackageId);
+  const currentPackage = effectivePackages.find((p) => p.id === selectedPackageId);
   const originalPackagePrice = Number(currentPackage?.price || 0);
   const packagePrice =
     adDiscountPercent > 0
@@ -150,12 +220,12 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       return;
     }
 
-    if (targetType === 'TOUR' && !selectedTourId) {
+    if (effectiveContentMode === 'TOUR' && !selectedTourId) {
       setError('Zəhmət olmasa reklam üçün tur seçin.');
       return;
     }
 
-    if (targetType === 'CUSTOM' && (!title.trim() || !imageUrl.trim())) {
+    if (effectiveContentMode === 'CUSTOM' && (!title.trim() || !imageUrl.trim())) {
       setError('Fərdi banner üçün başlıq və şəkil URL-i mütləqdir.');
       return;
     }
@@ -172,10 +242,10 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       setError(null);
 
       await vendorAdsApi.purchaseAd({
-        tourId: targetType === 'TOUR' ? selectedTourId : undefined,
+        tourId: effectiveContentMode === 'TOUR' ? selectedTourId : undefined,
         packageId: selectedPackageId,
         position,
-        title: title.trim(),
+        title: title.trim() || selectedTour?.title || 'VIP Tur Kampaniyası',
         imageUrl: imageUrl.trim() || undefined,
         linkUrl: linkUrl.trim() || undefined,
         paymentMethod
@@ -221,66 +291,87 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                 </div>
               )}
 
-              {/* Hədəf Tipi */}
+              {/* Birləşdirilmiş Reklam Formatı və Yerləşmə Mövqeyi */}
               <div className="form-group">
-                <label>Reklam Hədəfi Tipi</label>
-                <div className="target-type-selector">
-                  <div
-                    className={`target-type-option ${targetType === 'TOUR' ? 'active' : ''}`}
-                    onClick={() => setTargetType('TOUR')}
-                  >
-                    <input
-                      type="radio"
-                      name="targetType"
-                      className="target-type-radio"
-                      checked={targetType === 'TOUR'}
-                      onChange={() => setTargetType('TOUR')}
-                    />
-                    <div>
-                      <div className="target-type-label">Turu Önə Çıxar (VIP Boost)</div>
-                      <div className="target-type-desc">Mövcud turunuzu birbaşa vitrinə qaldırın</div>
-                    </div>
-                  </div>
-
-                  <div
-                    className={`target-type-option ${targetType === 'CUSTOM' ? 'active' : ''}`}
-                    onClick={() => setTargetType('CUSTOM')}
-                  >
-                    <input
-                      type="radio"
-                      name="targetType"
-                      className="target-type-radio"
-                      checked={targetType === 'CUSTOM'}
-                      onChange={() => setTargetType('CUSTOM')}
-                    />
-                    <div>
-                      <div className="target-type-label">Fərdi Brend Banneri</div>
-                      <div className="target-type-desc">Xüsusi qrafika və keçid linki ilə</div>
-                    </div>
-                  </div>
+                <label>Reklam Formatı və Yerləşmə Mövqeyi</label>
+                <div className="position-select-grid">
+                  {UNIFIED_PLACEMENT_OPTIONS.map((pos) => {
+                    const isSelected = position === pos.id;
+                    return (
+                      <button
+                        type="button"
+                        key={pos.id}
+                        aria-pressed={isSelected}
+                        className={`position-chip ${isSelected ? 'active' : ''}`}
+                        onClick={() => {
+                          setPosition(pos.id);
+                          if (pos.tourOnly) {
+                            setContentMode('TOUR');
+                          }
+                        }}
+                      >
+                        <div className="position-chip-header">
+                          <Layers size={15} />
+                          <span className="position-chip-title">{pos.label}</span>
+                          {isSelected && <CheckCircle size={14} className="chip-selected-icon" />}
+                        </div>
+                        <span className="position-chip-desc">{pos.desc}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
+              {/* Məzmun Mənbəyi (yalnız banner dəstəkləyən mövqelərdə yığcam keçid) */}
+              {position !== 'VIP_LIST' && (
+                <div className="content-source-row">
+                  <span className="content-source-label">Məzmun mənbəyi:</span>
+                  <div className="content-source-pills">
+                    <button
+                      type="button"
+                      className={`content-source-pill ${effectiveContentMode === 'TOUR' ? 'active' : ''}`}
+                      onClick={() => setContentMode('TOUR')}
+                    >
+                      Mövcud Turdan Seç
+                    </button>
+                    <button
+                      type="button"
+                      className={`content-source-pill ${effectiveContentMode === 'CUSTOM' ? 'active' : ''}`}
+                      onClick={() => setContentMode('CUSTOM')}
+                    >
+                      Fərdi Brend Banneri
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Tur Seçimi */}
-              {targetType === 'TOUR' && (
+              {effectiveContentMode === 'TOUR' && (
                 <div className="form-group">
                   <label>Reklam Ediləcək Tur</label>
-                  <select
-                    value={selectedTourId}
-                    onChange={(e) => setSelectedTourId(e.target.value)}
-                    required
-                  >
-                    {tours.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} ({t.basePrice || (t as any).price || 0} AZN)
-                      </option>
-                    ))}
-                  </select>
+                  {tours.length > 0 ? (
+                    <select
+                      value={selectedTourId}
+                      onChange={(e) => setSelectedTourId(e.target.value)}
+                      required
+                    >
+                      {tours.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title} ({t.basePrice || (t as any).price || 0} AZN)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="empty-tours-hint">
+                      Hələ dərc olunmuş turunuz yoxdur. Turlar bölməsindən tur əlavə edin və ya{' '}
+                      {position !== 'VIP_LIST' ? 'yuxarıdan "Fərdi Brend Banneri" seçin.' : 'banner mövqeyi seçin.'}
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* Fərdi Banner Sahələri */}
-              {targetType === 'CUSTOM' && (
+              {effectiveContentMode === 'CUSTOM' && (
                 <>
                   <div className="form-group">
                     <label>Kampaniya Başlığı</label>
@@ -314,31 +405,6 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                 </>
               )}
 
-              {/* Yerləşmə Mövqeyi */}
-              <div className="form-group">
-                <label>Platformada Yerləşmə Mövqeyi</label>
-                <div className="position-select-grid">
-                  {[
-                    { id: 'HERO', label: 'Ana Səhifə Hero Banner', desc: 'Ən yüksək görünürlük, ən böyük vizual banner' },
-                    { id: 'VIP_LIST', label: 'VIP Kataloq 1-ci Sıra', desc: 'Axtarışda və kataloqda qızıl çərçivəli prioritet' },
-                    { id: 'SIDEBAR', label: 'Yan Panel & Oxşar Turlar', desc: 'Tur səhifələrində tövsiyə edilən hədəfli blok' },
-                    { id: 'POPUP', label: 'Xüsusi Təklif Pəncərəsi (Popup)', desc: 'Giriş və ya çıxış anında diqqətçəkən pəncərə' }
-                  ].map((pos) => (
-                    <div
-                      key={pos.id}
-                      className={`position-chip ${position === pos.id ? 'active' : ''}`}
-                      onClick={() => setPosition(pos.id)}
-                    >
-                      <div className="position-chip-header">
-                        <Layers size={15} />
-                        <span className="position-chip-title">{pos.label}</span>
-                      </div>
-                      <span className="position-chip-desc">{pos.desc}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
               {/* Paket Seçimi */}
               <div className="form-group">
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -359,41 +425,82 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                     </span>
                   )}
                 </label>
-                <div className="package-select-grid">
-                  {packages.map((pkg) => {
-                    const rawPrice = Number(pkg.price);
-                    const finalPrice =
-                      adDiscountPercent > 0
-                        ? Number((rawPrice * (1 - adDiscountPercent / 100)).toFixed(2))
-                        : rawPrice;
-                    return (
-                      <div
-                        key={pkg.id}
-                        className={`package-select-card ${selectedPackageId === pkg.id ? 'active' : ''}`}
-                        onClick={() => setSelectedPackageId(pkg.id)}
-                      >
-                        <div className="package-select-name">{pkg.name || `${pkg.durationDays} Günlük`}</div>
-                        <div className="package-select-price">
-                          {adDiscountPercent > 0 && (
-                            <span
-                              style={{
-                                textDecoration: 'line-through',
-                                color: '#9ca3af',
-                                fontSize: '0.8em',
-                                marginRight: '0.35rem',
-                                fontWeight: 500,
-                              }}
-                            >
-                              {rawPrice.toFixed(0)} AZN
-                            </span>
-                          )}
-                          <span>{Number.isInteger(finalPrice) ? finalPrice.toFixed(0) : finalPrice.toFixed(2)} AZN</span>
-                        </div>
-                        <div className="package-select-duration">{pkg.durationDays} gün aktiv yayım</div>
+                {packagesLoading ? (
+                  <div className="package-select-grid">
+                    {[1, 2, 3].map((idx) => (
+                      <div key={idx} className="package-select-card package-skeleton">
+                        <div className="package-skel-line short" />
+                        <div className="package-skel-line price" />
+                        <div className="package-skel-line" />
                       </div>
-                    );
-                  })}
-                </div>
+                    ))}
+                  </div>
+                ) : effectivePackages.length === 0 ? (
+                  <div className="package-empty-box">
+                    <span>
+                      {packagesError
+                        ? 'Reklam paketləri yüklənərkən xəta baş verdi.'
+                        : 'Hazırda mövcud reklam paketi tapılmadı.'}
+                    </span>
+                    <button
+                      type="button"
+                      className="package-retry-btn"
+                      onClick={fetchFallbackPackages}
+                    >
+                      <RefreshCw size={14} /> Yenidən yüklə
+                    </button>
+                  </div>
+                ) : (
+                  <div className="package-select-grid">
+                    {effectivePackages.map((pkg) => {
+                      const rawPrice = Number(pkg.price);
+                      const finalPrice =
+                        adDiscountPercent > 0
+                          ? Number((rawPrice * (1 - adDiscountPercent / 100)).toFixed(2))
+                          : rawPrice;
+                      const isSelected = selectedPackageId === pkg.id;
+                      const isVip =
+                        pkg.id === 'ADP-14D' ||
+                        pkg.durationDays === 14 ||
+                        String(pkg.name || '').toLowerCase().includes('vip');
+                      return (
+                        <button
+                          type="button"
+                          key={pkg.id}
+                          aria-pressed={isSelected}
+                          className={`package-select-card ${isVip ? 'vip-card' : ''} ${isSelected ? 'active' : ''}`}
+                          onClick={() => {
+                            setSelectedPackageId(pkg.id);
+                            setError(null);
+                          }}
+                        >
+                          <div className="package-card-top">
+                            <span className="package-select-name">{pkg.name || `${pkg.durationDays} Günlük`}</span>
+                            {isVip && <span className="package-vip-tag">VIP</span>}
+                            {isSelected && <CheckCircle size={15} className="package-selected-check" />}
+                          </div>
+                          <div className="package-select-price">
+                            {adDiscountPercent > 0 && (
+                              <span
+                                style={{
+                                  textDecoration: 'line-through',
+                                  color: '#9ca3af',
+                                  fontSize: '0.8em',
+                                  marginRight: '0.35rem',
+                                  fontWeight: 500,
+                                }}
+                              >
+                                {rawPrice.toFixed(0)} AZN
+                              </span>
+                            )}
+                            <span>{Number.isInteger(finalPrice) ? finalPrice.toFixed(0) : finalPrice.toFixed(2)} AZN</span>
+                          </div>
+                          <div className="package-select-duration">{pkg.durationDays} gün aktiv yayım</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Multi-Metod Ödəniş Seçimi */}

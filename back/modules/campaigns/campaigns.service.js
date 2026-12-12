@@ -1,6 +1,7 @@
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
+import { resolveCompanyPlan, getPlanEntitlements, getPlanQuotas } from '../subscriptions/plan.helper.js';
 
 class CampaignsService {
   async getAll(filters = {}, companyId = null) {
@@ -60,6 +61,42 @@ class CampaignsService {
   }
 
   async create(data, companyId = null, user = null) {
+    if (companyId) {
+      const company = await prisma.company.findFirst({
+        where: { id: companyId, deletedAt: null },
+        include: { plan: true }
+      });
+
+      if (company) {
+        const plan = await resolveCompanyPlan(company);
+        const { canUsePromos } = getPlanEntitlements(plan);
+        const { maxPromos } = getPlanQuotas(plan);
+        const planName = plan?.name || 'Hazırkı planınız';
+
+        if (!canUsePromos || maxPromos === 0) {
+          throw ApiError.forbidden(
+            `'${planName}' planı ilə promokod yaratmaq mümkün deyil. Bu imkanı açmaq üçün abunəlik planınızı yüksəldin.`
+          );
+        }
+
+        if (maxPromos !== -1) {
+          const activePromosCount = await prisma.campaign.count({
+            where: {
+              companyId,
+              status: 'Active',
+              endDate: { gte: new Date() }
+            }
+          });
+
+          if (activePromosCount >= maxPromos) {
+            throw ApiError.badRequest(
+              `Abunəlik planınızın aktiv promokod limiti (${maxPromos} ədəd) dolmuşdur. Yeni promokod yaratmaq üçün köhnələri deaktiv edin və ya planınızı yüksəldin.`
+            );
+          }
+        }
+      }
+    }
+
     const promoCodeUpper = data.promoCode.trim().toUpperCase();
 
     // Promokod unikallığı yoxlanışı

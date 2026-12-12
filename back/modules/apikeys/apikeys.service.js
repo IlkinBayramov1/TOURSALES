@@ -3,7 +3,7 @@ import prisma from '../../config/db.js';
 import env from '../../config/env.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
-import { getPlanQuotas } from '../subscriptions/plan.helper.js';
+import { resolveCompanyPlan, getPlanQuotas } from '../subscriptions/plan.helper.js';
 
 const parseJsonArray = (raw) => {
   if (Array.isArray(raw)) return raw;
@@ -94,8 +94,9 @@ class ApiKeysService {
       throw ApiError.notFound('Şirkət tapılmadı.');
     }
 
-    const planName = company.plan?.name || 'Başlanğıc (Starter)';
-    const { maxApiKeys: maxKeys } = getPlanQuotas(company.plan);
+    const plan = await resolveCompanyPlan(company);
+    const planName = plan?.name || 'Başlanğıc (Starter)';
+    const { maxApiKeys: maxKeys } = getPlanQuotas(plan);
 
     if (maxKeys === 0) {
       throw ApiError.badRequest(

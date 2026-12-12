@@ -76,6 +76,25 @@
   color: var(--text-secondary, #64748b);
 }
 
+.seat-matrix-capacity-meta {
+  margin: 0.25rem 0 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary, #475569);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.seat-matrix-capacity-meta strong {
+  color: var(--text-primary, #0f172a);
+  font-weight: 700;
+}
+
+.seat-matrix-capacity-meta strong.sellable-limit-adjusted {
+  color: #7e22ce;
+}
+
 .seat-matrix-close {
   background: transparent;
   border: none;

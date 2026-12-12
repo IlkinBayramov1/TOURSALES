@@ -48,10 +48,12 @@ export const ADMIN_ENDPOINTS = {
   },
   TOURS: {
     LIST: '/tours',
+    DETAIL: (id: string) => `/superadmin/tours/${id}`,
     UPDATE_STATUS: (id: string) => `/tours/${id}/status`,
   },
   BOOKINGS: {
     LIST: '/bookings',
+    DETAIL: (id: string) => `/superadmin/bookings/${id}`,
   },
   CUSTOM_TOURS: {
     LIST: '/superadmin/custom-tours',

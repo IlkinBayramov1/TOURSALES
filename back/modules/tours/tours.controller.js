@@ -203,7 +203,8 @@ class ToursController {
       seats: isNaN(finalSeats) || finalSeats < 1 ? 1 : finalSeats,
       loyaltyPoints,
       promoCode,
-      targetCurrency
+      targetCurrency,
+      userId: req.user?.id || null
     });
     return res.json({ status: 'success', msg: 'Dinamik qiymət uğurla hesablandı', data: result });
   });

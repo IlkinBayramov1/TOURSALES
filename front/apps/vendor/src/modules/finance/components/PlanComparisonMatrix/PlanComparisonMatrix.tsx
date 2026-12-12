@@ -14,47 +14,27 @@ interface PlanComparisonMatrixProps {
 const getFallbackEntitlements = (plan: VendorSubscriptionPlan): PlanEntitlements => {
   if (plan.entitlements) return plan.entitlements;
   const name = (plan.name || '').toLowerCase();
-  if (name.includes('korporativ') || name.includes('enterprise')) {
-    return {
-      tier: 'ENTERPRISE',
-      adDiscountPercent: 20,
-      canUseTenderBoard: true,
-      canUseYieldAnalytics: true,
-      canExportManifest: true,
-      canExportEQaime: true,
-      canUseTeamRBAC: true,
-    };
-  }
-  if (name.includes('biznes') || name.includes('business')) {
-    return {
-      tier: 'BUSINESS',
-      adDiscountPercent: 15,
-      canUseTenderBoard: true,
-      canUseYieldAnalytics: true,
-      canExportManifest: true,
-      canExportEQaime: true,
-      canUseTeamRBAC: true,
-    };
-  }
-  if (name.includes('pro') || name.includes('peşəkar')) {
-    return {
-      tier: 'PRO',
-      adDiscountPercent: 10,
-      canUseTenderBoard: true,
-      canUseYieldAnalytics: false,
-      canExportManifest: true,
-      canExportEQaime: true,
-      canUseTeamRBAC: true,
-    };
-  }
+  const baseTier: PlanEntitlements['tier'] =
+    name.includes('korporativ') || name.includes('enterprise')
+      ? 'ENTERPRISE'
+      : name.includes('biznes') || name.includes('business')
+        ? 'BUSINESS'
+        : name.includes('pro') || name.includes('peşəkar')
+          ? 'PRO'
+          : 'STARTER';
+
   return {
-    tier: 'STARTER',
-    adDiscountPercent: 0,
-    canUseTenderBoard: false,
-    canUseYieldAnalytics: false,
-    canExportManifest: false,
-    canExportEQaime: false,
-    canUseTeamRBAC: false,
+    tier: baseTier,
+    adDiscountPercent:
+      plan.adDiscountPercent ??
+      (baseTier === 'ENTERPRISE' ? 20 : baseTier === 'BUSINESS' ? 15 : baseTier === 'PRO' ? 10 : 0),
+    yearlyDiscountPercent: plan.yearlyDiscountPercent ?? 20,
+    canUseTenderBoard: plan.canUseTenderBoard ?? baseTier !== 'STARTER',
+    canUseYieldAnalytics: plan.canUseYieldAnalytics ?? (baseTier === 'BUSINESS' || baseTier === 'ENTERPRISE' || baseTier === 'PRO'),
+    canExportManifest: plan.canExportManifest ?? baseTier !== 'STARTER',
+    canExportEQaime: plan.canExportEQaime ?? (baseTier === 'BUSINESS' || baseTier === 'ENTERPRISE'),
+    canUseTeamRBAC: plan.canUseTeamRBAC ?? baseTier !== 'STARTER',
+    canUsePromos: plan.canUsePromos ?? true,
   };
 };
 
@@ -95,9 +75,10 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               {plans.map((plan) => {
                 const isCurrent = currentPlanId === plan.id;
                 const monthly = Number(plan.monthlyPrice || 0);
+                const yearlyDisc = getFallbackEntitlements(plan).yearlyDiscountPercent ?? 20;
                 const displayMonthly =
                   billingCycle === 'YEARLY' && monthly > 0
-                    ? Math.round(monthly * 0.8)
+                    ? Math.round(monthly * (1 - yearlyDisc / 100))
                     : monthly;
                 return (
                   <th key={plan.id} className={`col-plan ${isCurrent ? 'active-col' : ''}`}>
@@ -134,14 +115,36 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               ))}
             </tr>
             <tr>
-              <td className="col-feature font-medium">Komanda Kvotası</td>
+              <td className="col-feature font-medium">Komanda Kvotası & RBAC</td>
               {plans.map((plan) => {
                 const maxMembers = plan.maxMembers ?? (plan.name?.includes('Starter') ? 1 : plan.name?.includes('Pro') ? 5 : -1);
+                const canRbac = getFallbackEntitlements(plan).canUseTeamRBAC;
                 return (
                   <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
                     <span className="matrix-text-val">
-                      {maxMembers === -1 ? 'Limitsiz' : `${maxMembers} Əməkdaş`}
+                      {maxMembers === -1 ? 'Limitsiz' : `${maxMembers} Hesab`}
+                      {!canRbac && maxMembers <= 1 ? ' (Tək rəhbər)' : ''}
                     </span>
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <td className="col-feature font-medium">Aktiv Promokod Kvotası</td>
+              {plans.map((plan) => {
+                const canPromos = getFallbackEntitlements(plan).canUsePromos ?? true;
+                const maxPromos = canPromos ? (plan.maxPromos ?? 2) : 0;
+                return (
+                  <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
+                    {maxPromos === 0 ? (
+                      <span className="matrix-dash" title="Bu planda dəstəklənmir">
+                        <Minus size={16} />
+                      </span>
+                    ) : (
+                      <span className="matrix-text-val">
+                        {maxPromos === -1 ? 'Limitsiz' : `${maxPromos} Promokod`}
+                      </span>
+                    )}
                   </td>
                 );
               })}

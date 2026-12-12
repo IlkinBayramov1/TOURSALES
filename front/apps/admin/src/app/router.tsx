@@ -32,6 +32,7 @@ import { DisputesArbitrationPage } from '../modules/disputes/pages/DisputesArbit
 import { UsersManagePage } from '../modules/users/pages/UsersManagePage/UsersManagePage';
 import { UserDetailPage } from '../modules/users/pages/UserDetailPage/UserDetailPage';
 import { ModerationPage } from '../modules/moderation/pages/ModerationPage/ModerationPage';
+import { AdminTourDetailPage } from '../modules/moderation/pages/AdminTourDetailPage/AdminTourDetailPage';
 
 // Custom Tours & Conversations Oversight
 import { CustomToursOversightPage } from '../modules/custom-tours/pages/CustomToursOversightPage/CustomToursOversightPage';
@@ -71,6 +72,10 @@ export const router = createBrowserRouter([
           {
             path: '/moderation',
             element: <ModerationPage />,
+          },
+          {
+            path: '/moderation/tours/:id',
+            element: <AdminTourDetailPage />,
           },
           {
             path: '/custom-tours',

@@ -24,7 +24,7 @@ import { Badge, Button, Spinner, extractImageList } from '@toursales/ui';
 import { Tour } from '@toursales/types';
 import { DataTable, Column } from '@/shared/components';
 import { tourManageApi } from '../../api/tourManageApi';
-import { SeatMatrixModal } from '../../components/SeatMatrixModal/SeatMatrixModal';
+import { SeatMatrixModal, SeatUpdatedPayload } from '../../components/SeatMatrixModal/SeatMatrixModal';
 import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './TourListPage.css';
 
@@ -217,6 +217,25 @@ export const TourListPage: React.FC = () => {
     setIsSeatModalOpen(true);
   };
 
+  const applySeatUpdateToTour = (item: Tour, update: SeatUpdatedPayload): Tour => ({
+    ...item,
+    capacity: update.capacity,
+    maxParticipants: update.maxParticipants,
+    busCapacity: update.busCapacity,
+    availableSeats: update.availableSeats,
+    vendorHoldCount: update.vendorHoldCount,
+    ...(update.bookedCount !== undefined ? { soldSeats: update.bookedCount } : {}),
+  });
+
+  const handleSeatUpdated = (update: SeatUpdatedPayload) => {
+    setTours((prev) =>
+      prev.map((item) => (item.id === update.tourId ? applySeatUpdateToTour(item, update) : item))
+    );
+    setSeatModalTour((prev) =>
+      prev && prev.id === update.tourId ? applySeatUpdateToTour(prev, update) : prev
+    );
+  };
+
   // Clone Tour Handler
   const handleOpenCloneModal = (t: Tour, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -255,6 +274,15 @@ export const TourListPage: React.FC = () => {
     setPreviewTour(t);
   };
 
+  const getTourOccupancy = (t: Tour) => {
+    const capacity = t.capacity ?? t.maxParticipants ?? 48;
+    const available = t.availableSeats ?? capacity;
+    const booked = t.soldSeats !== undefined ? t.soldSeats : Math.max(0, capacity - available);
+    const rawFill = capacity > 0 ? (booked / capacity) * 100 : 0;
+    const fillPercent = Math.min(100, Math.round(rawFill));
+    return { capacity, available, booked, rawFill, fillPercent };
+  };
+
   // Dynamic KPI Calculations
   const totalTours = tours.length;
   const domesticCount = tours.filter((t) => (t.type || t.category) !== 'FOREIGN').length;
@@ -262,28 +290,15 @@ export const TourListPage: React.FC = () => {
   const activeToursCount = tours.filter((t) => t.status === 'ACTIVE' || t.status === 'Active').length;
   const deactiveToursCount = totalTours - activeToursCount;
 
-  const totalSoldSeats = tours.reduce((sum, t) => {
-    const cap = t.capacity || 48;
-    const sold = (t as any).soldSeats !== undefined ? (t as any).soldSeats : Math.max(0, cap - (t.availableSeats ?? cap));
-    return sum + sold;
-  }, 0);
+  const totalSoldSeats = tours.reduce((sum, t) => sum + getTourOccupancy(t).booked, 0);
 
   const avgOccupancy = totalTours > 0
     ? Math.round(
-        tours.reduce((sum, t) => {
-          const cap = t.capacity || 48;
-          const sold = (t as any).soldSeats !== undefined ? (t as any).soldSeats : Math.max(0, cap - (t.availableSeats ?? cap));
-          return sum + (cap > 0 ? (sold / cap) * 100 : 0);
-        }, 0) / totalTours
+        tours.reduce((sum, t) => sum + getTourOccupancy(t).rawFill, 0) / totalTours
       )
     : 0;
 
-  const nearFullCount = tours.filter((t) => {
-    const cap = t.capacity || 48;
-    const sold = (t as any).soldSeats !== undefined ? (t as any).soldSeats : Math.max(0, cap - (t.availableSeats ?? cap));
-    const fill = cap > 0 ? (sold / cap) * 100 : 0;
-    return fill >= 80;
-  }).length;
+  const nearFullCount = tours.filter((t) => getTourOccupancy(t).rawFill >= 80).length;
 
   // Filtered Tours according to both category and status filters
   const filteredTours = tours.filter((t) => {
@@ -296,10 +311,7 @@ export const TourListPage: React.FC = () => {
     if (statusFilter === 'ACTIVE' && !isActive) return false;
     if (statusFilter === 'DEACTIVE' && isActive) return false;
     if (statusFilter === 'NEAR_FULL') {
-      const cap = t.capacity || 48;
-      const sold = (t as any).soldSeats !== undefined ? (t as any).soldSeats : Math.max(0, cap - (t.availableSeats ?? cap));
-      const fill = cap > 0 ? (sold / cap) * 100 : 0;
-      if (fill < 80) return false;
+      if (getTourOccupancy(t).rawFill < 80) return false;
     }
 
     return true;
@@ -422,10 +434,8 @@ export const TourListPage: React.FC = () => {
       key: 'availableSeats',
       header: 'Yerlər & Doluluq',
       render: (t: Tour) => {
-        const capacity = t.capacity || 48;
-        const available = t.availableSeats ?? 48;
-        const booked = (t as any).soldSeats !== undefined ? (t as any).soldSeats : capacity - available;
-        const fillPercent = Math.min(100, Math.round((booked / capacity) * 100));
+        const { capacity, booked, fillPercent } = getTourOccupancy(t);
+        const vendorHoldCount = t.vendorHoldCount || 0;
         const isDomestic = (t.type || t.category) !== 'FOREIGN';
 
         return (
@@ -444,11 +454,23 @@ export const TourListPage: React.FC = () => {
                 style={{ width: `${fillPercent}%` }}
               />
             </div>
-            {isDomestic && (
-              <span className="seat-plan-quick-link">
-                <Bus size={11} />
-                <span>Oturacaq planı</span>
-              </span>
+            {(isDomestic || vendorHoldCount > 0) && (
+              <div className="vendor-occupancy-meta-row">
+                {isDomestic && (
+                  <span className="seat-plan-quick-link">
+                    <Bus size={11} />
+                    <span>Oturacaq planı</span>
+                  </span>
+                )}
+                {vendorHoldCount > 0 && (
+                  <span
+                    className="vendor-hold-count-pill"
+                    title={`${vendorHoldCount} yer xidməti heyət üçün kilidlənib`}
+                  >
+                    ({vendorHoldCount} xidməti)
+                  </span>
+                )}
+              </div>
             )}
           </div>
         );
@@ -781,6 +803,7 @@ export const TourListPage: React.FC = () => {
         isOpen={isSeatModalOpen}
         onClose={() => setIsSeatModalOpen(false)}
         tour={seatModalTour}
+        onSeatUpdated={handleSeatUpdated}
       />
 
       {/* Quick Preview Modal (Stage 3) */}

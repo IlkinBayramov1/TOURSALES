@@ -75,6 +75,8 @@ export const campaignApi = {
       payload?.data?.discountAmount ?? payload?.discountAmount ?? 0;
     return {
       ...payload,
+      success: Boolean(payload?.success || payload?.status === 'success'),
+      message: payload?.msg || payload?.message,
       discountAmount,
     };
   },

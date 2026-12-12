@@ -1,6 +1,7 @@
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import currencyService from '../common/currency.service.js';
+import { campaignsService } from '../campaigns/campaigns.service.js';
 
 class PricingEngine {
   // Loyallıq dərəcəsinə görə endirim faizi (users.service.js ilə vahid cədvəl: 500/1500/3000 -> 3%/5%/10%)
@@ -13,7 +14,7 @@ class PricingEngine {
 
   // Mərkəzləşdirilmiş Dinamik Qiymətləndirmə Hesablaması
   async calculateFinalPrice(options) {
-    const { tourId, seats = 1, loyaltyPoints = 0, promoCode = null, targetCurrency = 'AZN' } = options;
+    const { tourId, seats = 1, loyaltyPoints = 0, promoCode = null, targetCurrency = 'AZN', userId = null } = options;
 
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
@@ -62,31 +63,25 @@ class PricingEngine {
       totalAmountAZN = totalAmountAZN - loyaltyDiscountAZN;
     }
 
-    // 5. Promo Kod / Kampaniya Endirimi
+    // 5. Promo Kod / Kampaniya Endirimi (Vahid CampaignsService validasiyası ilə)
     let promoDiscountApplied = 0;
-    if (promoCode) {
-      const campaign = await prisma.campaign.findUnique({
-        where: { promoCode: String(promoCode).trim().toUpperCase() }
-      });
-
-      const isApplicableCompany = !campaign?.companyId || campaign.companyId === tour.companyId;
-      const withinUsageLimit = campaign && (campaign.usageLimit === 0 || campaign.usedCount < campaign.usageLimit);
-
-      if (
-        campaign &&
-        campaign.status === 'Active' &&
-        isApplicableCompany &&
-        withinUsageLimit &&
-        now >= new Date(campaign.startDate) &&
-        now <= new Date(campaign.endDate)
-      ) {
-        const val = Number(campaign.discountValue);
-        if (campaign.discountType === 'PERCENTAGE') {
-          promoDiscountApplied = (totalAmountAZN * val) / 100;
-        } else {
-          promoDiscountApplied = Math.min(totalAmountAZN, val);
-        }
+    let promoError = null;
+    let promoValid = false;
+    let appliedPromoCode = null;
+    if (promoCode && String(promoCode).trim()) {
+      try {
+        const promoResult = await campaignsService.validatePromoCode(
+          promoCode,
+          userId,
+          totalAmountAZN,
+          tourId
+        );
+        promoDiscountApplied = Number(promoResult?.discountAmount || 0);
+        promoValid = promoDiscountApplied > 0;
+        appliedPromoCode = promoResult?.promoCode || String(promoCode).trim().toUpperCase();
         totalAmountAZN = Math.max(0, totalAmountAZN - promoDiscountApplied);
+      } catch (err) {
+        promoError = err?.message || 'Promo kod etibarsızdır və ya bu tura şamil edilmir';
       }
     }
 
@@ -109,6 +104,9 @@ class PricingEngine {
       loyaltyDiscountPercent,
       promoDiscount: Math.round(promoDiscountApplied * 100) / 100,
       promoDiscountAZN: Math.round(promoDiscountApplied * 100) / 100,
+      promoValid,
+      appliedPromoCode,
+      promoError,
       totalPrice: totalAmountAZN,
       totalAmountAZN,
       currency: targetCurrency.toUpperCase(),

@@ -6,8 +6,141 @@ export const DEFAULT_FALLBACK_PLAN = {
   monthlyPrice: 0,
   domesticCommission: 10.0,
   foreignCommission: 10.0,
+  maxTours: 5,
+  maxMembers: 1,
+  maxPromos: 2,
+  maxApiKeys: 0,
+  adDiscountPercent: 0,
+  yearlyDiscountPercent: 20,
+  canUseTeamRBAC: false,
+  canUsePromos: true,
+  canUseTenderBoard: false,
+  canUseYieldAnalytics: false,
+  canExportManifest: false,
+  canExportEQaime: false,
+  isPopular: false,
   features: '[]',
 };
+
+export const DEFAULT_SUBSCRIPTION_PLANS = [
+  {
+    id: 'SP-STARTER',
+    name: 'Başlanğıc (Starter)',
+    monthlyPrice: 0.0,
+    domesticCommission: 8.0,
+    foreignCommission: 10.0,
+    maxTours: 5,
+    maxMembers: 1,
+    maxPromos: 2,
+    maxApiKeys: 0,
+    adDiscountPercent: 0,
+    yearlyDiscountPercent: 20,
+    canUseTeamRBAC: false,
+    canUsePromos: true,
+    canUseTenderBoard: false,
+    canUseYieldAnalytics: false,
+    canExportManifest: false,
+    canExportEQaime: false,
+    isPopular: false,
+    features: JSON.stringify([
+      '5 aktiv tur elanı',
+      '1 işçi hesabı (Yalnız rəhbər)',
+      '2 aktiv promokod',
+      '8% daxili, 10% xarici komissiya',
+      'Standart bilet satışı & QR vauçer',
+      'E-poçt dəstəyi',
+    ]),
+  },
+  {
+    id: 'SP-PRO',
+    name: 'Peşəkar (Pro)',
+    monthlyPrice: 49.0,
+    domesticCommission: 5.0,
+    foreignCommission: 7.0,
+    maxTours: 30,
+    maxMembers: 5,
+    maxPromos: 10,
+    maxApiKeys: 2,
+    adDiscountPercent: 10,
+    yearlyDiscountPercent: 20,
+    canUseTeamRBAC: true,
+    canUsePromos: true,
+    canUseTenderBoard: true,
+    canUseYieldAnalytics: true,
+    canExportManifest: true,
+    canExportEQaime: false,
+    isPopular: true,
+    features: JSON.stringify([
+      '30 aktiv tur elanı',
+      '5 işçi hesabı & RBAC rol bölgüsü',
+      '10 aktiv promokod',
+      '5% daxili, 7% xarici komissiya',
+      'Tender Masası & Dinamik Yield Qiymətqoyma',
+      'Manifest & Sərnişin siyahısı Excel ixracı',
+      'Reklam kampaniyalarında 10% endirim',
+      '2 API Açar inteqrasiyası',
+    ]),
+  },
+  {
+    id: 'SP-BUSINESS',
+    name: 'Biznes (Business)',
+    monthlyPrice: 99.0,
+    domesticCommission: 4.0,
+    foreignCommission: 6.0,
+    maxTours: 100,
+    maxMembers: 15,
+    maxPromos: 30,
+    maxApiKeys: 5,
+    adDiscountPercent: 15,
+    yearlyDiscountPercent: 20,
+    canUseTeamRBAC: true,
+    canUsePromos: true,
+    canUseTenderBoard: true,
+    canUseYieldAnalytics: true,
+    canExportManifest: true,
+    canExportEQaime: true,
+    isPopular: false,
+    features: JSON.stringify([
+      '100 aktiv tur elanı',
+      '15 işçi hesabı & RBAC rol bölgüsü',
+      '30 aktiv promokod',
+      '4% daxili, 6% xarici komissiya',
+      'Avtomatlaşdırılmış e-Qaimə XML ixracı',
+      'Reklam kampaniyalarında 15% endirim',
+      '5 API Açar inteqrasiyası',
+      '24/7 Prioritetli dəstək',
+    ]),
+  },
+  {
+    id: 'SP-ENTERPRISE',
+    name: 'Korporativ (Enterprise)',
+    monthlyPrice: 149.0,
+    domesticCommission: 2.5,
+    foreignCommission: 4.0,
+    maxTours: -1,
+    maxMembers: -1,
+    maxPromos: -1,
+    maxApiKeys: -1,
+    adDiscountPercent: 20,
+    yearlyDiscountPercent: 20,
+    canUseTeamRBAC: true,
+    canUsePromos: true,
+    canUseTenderBoard: true,
+    canUseYieldAnalytics: true,
+    canExportManifest: true,
+    canExportEQaime: true,
+    isPopular: false,
+    features: JSON.stringify([
+      'Limitsiz aktiv tur elanları',
+      'Limitsiz işçi hesabı & RBAC rol bölgüsü',
+      'Limitsiz aktiv promokodlar',
+      '2.5% daxili, 4% xarici komissiya',
+      'Avtomatlaşdırılmış e-Qaimə XML ixracı',
+      'Reklam kampaniyalarında 20% endirim',
+      'Limitsiz API Açar & Fərdi menecer dəstəyi',
+    ]),
+  },
+];
 
 /**
  * Resolves the active subscription plan for a company consistently across
@@ -76,28 +209,33 @@ export function getPlanTier(plan) {
 export function getPlanQuotas(plan) {
   const tier = getPlanTier(plan);
 
-  let maxTours = 5;
-  let maxMembers = 1;
-  let maxApiKeys = 0;
+  let fallbackTours = 5;
+  let fallbackMembers = 1;
+  let fallbackPromos = 2;
+  let fallbackApiKeys = 0;
 
   if (tier === 'ENTERPRISE') {
-    maxTours = -1;
-    maxMembers = -1;
-    maxApiKeys = -1;
+    fallbackTours = -1;
+    fallbackMembers = -1;
+    fallbackPromos = -1;
+    fallbackApiKeys = -1;
   } else if (tier === 'BUSINESS') {
-    maxTours = 100;
-    maxMembers = 15;
-    maxApiKeys = 5;
+    fallbackTours = 100;
+    fallbackMembers = 15;
+    fallbackPromos = 30;
+    fallbackApiKeys = 5;
   } else if (tier === 'PRO') {
-    maxTours = 30;
-    maxMembers = 5;
-    maxApiKeys = 2;
+    fallbackTours = 30;
+    fallbackMembers = 5;
+    fallbackPromos = 10;
+    fallbackApiKeys = 2;
   }
 
   return {
-    maxTours: typeof plan?.maxTours === 'number' ? plan.maxTours : maxTours,
-    maxMembers: typeof plan?.maxMembers === 'number' ? plan.maxMembers : maxMembers,
-    maxApiKeys: typeof plan?.maxApiKeys === 'number' ? plan.maxApiKeys : maxApiKeys,
+    maxTours: typeof plan?.maxTours === 'number' ? plan.maxTours : fallbackTours,
+    maxMembers: typeof plan?.maxMembers === 'number' ? plan.maxMembers : fallbackMembers,
+    maxPromos: typeof plan?.maxPromos === 'number' ? plan.maxPromos : fallbackPromos,
+    maxApiKeys: typeof plan?.maxApiKeys === 'number' ? plan.maxApiKeys : fallbackApiKeys,
   };
 }
 
@@ -105,15 +243,90 @@ export function getPlanEntitlements(plan) {
   const tier = getPlanTier(plan);
   const quotas = getPlanQuotas(plan);
 
+  const fallbackAdDiscount =
+    tier === 'ENTERPRISE' ? 20 : tier === 'BUSINESS' ? 15 : tier === 'PRO' ? 10 : 0;
+
   return {
     tier,
     quotas,
     adDiscountPercent:
-      tier === 'ENTERPRISE' ? 20 : tier === 'BUSINESS' ? 15 : tier === 'PRO' ? 10 : 0,
-    canUseTenderBoard: tier !== 'STARTER',
-    canUseYieldAnalytics: tier !== 'STARTER',
-    canExportManifest: tier !== 'STARTER',
-    canExportEQaime: tier === 'BUSINESS' || tier === 'ENTERPRISE',
-    canUseTeamRBAC: tier !== 'STARTER',
+      typeof plan?.adDiscountPercent === 'number' ? plan.adDiscountPercent : fallbackAdDiscount,
+    yearlyDiscountPercent:
+      typeof plan?.yearlyDiscountPercent === 'number' ? plan.yearlyDiscountPercent : 20,
+    canUseTeamRBAC:
+      typeof plan?.canUseTeamRBAC === 'boolean' ? plan.canUseTeamRBAC : tier !== 'STARTER',
+    canUsePromos:
+      typeof plan?.canUsePromos === 'boolean' ? plan.canUsePromos : true,
+    canUseTenderBoard:
+      typeof plan?.canUseTenderBoard === 'boolean' ? plan.canUseTenderBoard : tier !== 'STARTER',
+    canUseYieldAnalytics:
+      typeof plan?.canUseYieldAnalytics === 'boolean' ? plan.canUseYieldAnalytics : tier !== 'STARTER',
+    canExportManifest:
+      typeof plan?.canExportManifest === 'boolean' ? plan.canExportManifest : tier !== 'STARTER',
+    canExportEQaime:
+      typeof plan?.canExportEQaime === 'boolean'
+        ? plan.canExportEQaime
+        : tier === 'BUSINESS' || tier === 'ENTERPRISE',
   };
+}
+
+export function calculatePlanFinancials(plan, sampleTicketAmount = 100) {
+  const monthlyPrice = Number(plan?.monthlyPrice ?? 0);
+  const yearlyDiscountPercent =
+    typeof plan?.yearlyDiscountPercent === 'number' ? plan.yearlyDiscountPercent : 20;
+  const yearlyPrice =
+    monthlyPrice > 0
+      ? Math.round(monthlyPrice * 12 * (1 - yearlyDiscountPercent / 100) * 100) / 100
+      : 0;
+  const domesticRate = Number(plan?.domesticCommission ?? 10);
+  const foreignRate = Number(plan?.foreignCommission ?? domesticRate);
+  const amount = Math.max(0, Number(sampleTicketAmount) || 0);
+
+  const domesticCommission = Math.round(amount * (domesticRate / 100) * 100) / 100;
+  const foreignCommission = Math.round(amount * (foreignRate / 100) * 100) / 100;
+
+  return {
+    monthlyPrice,
+    yearlyDiscountPercent,
+    yearlyPrice,
+    sampleTicketAmount: amount,
+    domesticCommissionRate: domesticRate,
+    foreignCommissionRate: foreignRate,
+    domesticSampleCommission: domesticCommission,
+    domesticSampleNet: Math.round((amount - domesticCommission) * 100) / 100,
+    foreignSampleCommission: foreignCommission,
+    foreignSampleNet: Math.round((amount - foreignCommission) * 100) / 100,
+  };
+}
+
+export function generateFeaturesFromPlanRules(plan) {
+  const quotas = getPlanQuotas(plan);
+  const ent = getPlanEntitlements(plan);
+  const dom = Number(plan?.domesticCommission ?? 0);
+  const forRate = Number(plan?.foreignCommission ?? dom);
+
+  const items = [
+    quotas.maxTours === -1 ? 'Limitsiz aktiv tur elanları' : `${quotas.maxTours} aktiv tur elanı`,
+    quotas.maxMembers === -1
+      ? 'Limitsiz işçi hesabı & RBAC'
+      : quotas.maxMembers <= 1 && !ent.canUseTeamRBAC
+        ? '1 hesab (Yalnız rəhbər)'
+        : `${quotas.maxMembers} işçi hesabı${ent.canUseTeamRBAC ? ' & RBAC rol bölgüsü' : ''}`,
+    !ent.canUsePromos || quotas.maxPromos === 0
+      ? 'Promokod yaratma bağlıdır'
+      : quotas.maxPromos === -1
+        ? 'Limitsiz aktiv promokodlar'
+        : `${quotas.maxPromos} aktiv promokod`,
+    `${dom}% daxili, ${forRate}% xarici komissiya`,
+  ];
+
+  if (ent.canUseTenderBoard) items.push('Fərdi Tur Tender Masasına çıxış');
+  if (ent.canUseYieldAnalytics) items.push('Dərin Analitika & Dinamik Yield Qiymətqoyma');
+  if (ent.canExportManifest) items.push('Sərnişin Manifesti Excel/PDF ixracı');
+  if (ent.canExportEQaime) items.push('Avtomatlaşdırılmış e-Qaimə XML ixracı');
+  if (ent.adDiscountPercent > 0) items.push(`Reklam kampaniyalarında ${ent.adDiscountPercent}% endirim`);
+  if (quotas.maxApiKeys === -1) items.push('Limitsiz API Açar inteqrasiyası');
+  else if (quotas.maxApiKeys > 0) items.push(`${quotas.maxApiKeys} API Açar inteqrasiyası`);
+
+  return items;
 }

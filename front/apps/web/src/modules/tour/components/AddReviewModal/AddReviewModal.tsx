@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal, Button, StarRating } from '@toursales/ui';
 import { parseApiError } from '@/shared/api/errorHandler';
 import './AddReviewModal.css';
@@ -19,6 +19,12 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
   const [rating, setRating] = useState<number>(5);
   const [comment, setComment] = useState<string>('');
   const [error, setError] = useState<string>('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      setError('');
+    }
+  }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +74,22 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
           />
         </div>
 
-        {error && <p className="auth-form-error">{error}</p>}
+        {error && (
+          <p
+            className="auth-form-error"
+            style={{
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#dc2626',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              fontSize: '0.875rem',
+              margin: 0,
+            }}
+          >
+            {error}
+          </p>
+        )}
 
         <div className="web-add-review-actions">
           <Button type="button" variant="ghost" onClick={onClose}>

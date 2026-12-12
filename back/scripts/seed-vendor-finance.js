@@ -1,4 +1,5 @@
 import prisma from '../config/db.js';
+import { DEFAULT_SUBSCRIPTION_PLANS } from '../modules/subscriptions/plan.helper.js';
 
 async function seedFinance() {
   console.log('Seeding financial data and subscription plans for C-586288...');
@@ -6,71 +7,7 @@ async function seedFinance() {
   const companyId = 'C-586288';
 
   // 1. Seed Subscription Plans (4-tier structure)
-  const plans = [
-    {
-      id: 'SP-STARTER',
-      name: 'Başlanğıc (Starter)',
-      monthlyPrice: 0.0,
-      domesticCommission: 8.0,
-      foreignCommission: 10.0,
-      features: JSON.stringify([
-        '5 aktiv tur elanı',
-        '1 komanda üzvü',
-        '8% daxili, 10% xarici komissiya',
-        'Standart bilet satışı & QR vauçer',
-        'E-poçt dəstəyi'
-      ])
-    },
-    {
-      id: 'SP-PRO',
-      name: 'Peşəkar (Pro)',
-      monthlyPrice: 49.0,
-      domesticCommission: 5.0,
-      foreignCommission: 7.0,
-      features: JSON.stringify([
-        '30 aktiv tur elanı',
-        '5 komanda üzvü & RBAC',
-        '5% daxili, 7% xarici komissiya',
-        'Tender Masası & Dinamik Yield Qiymətqoyma',
-        'Manifest & Sərnişin siyahısı Excel ixracı',
-        'Reklam bannerlərində 10% endirim',
-        '2 API Açar inteqrasiyası'
-      ])
-    },
-    {
-      id: 'SP-BUSINESS',
-      name: 'Biznes (Business)',
-      monthlyPrice: 99.0,
-      domesticCommission: 4.0,
-      foreignCommission: 6.0,
-      features: JSON.stringify([
-        '100 aktiv tur elanı',
-        '15 komanda üzvü & RBAC',
-        '4% daxili, 6% xarici komissiya',
-        'Avtomatlaşdırılmış e-Qaimə XML ixracı',
-        'Reklam bannerlərində 15% endirim',
-        '5 API Açar inteqrasiyası',
-        '24/7 Prioritetli dəstək'
-      ])
-    },
-    {
-      id: 'SP-ENTERPRISE',
-      name: 'Korporativ (Enterprise)',
-      monthlyPrice: 149.0,
-      domesticCommission: 2.5,
-      foreignCommission: 4.0,
-      features: JSON.stringify([
-        'Limitsiz aktiv tur elanları',
-        'Limitsiz komanda üzvü & RBAC',
-        '2.5% daxili, 4% xarici komissiya',
-        'Avtomatlaşdırılmış e-Qaimə XML ixracı',
-        'Reklam bannerlərində 20% endirim',
-        'Limitsiz API Açar & Fərdi menecer dəstəyi'
-      ])
-    }
-  ];
-
-  for (const p of plans) {
+  for (const p of DEFAULT_SUBSCRIPTION_PLANS) {
     await prisma.subscriptionPlan.upsert({
       where: { id: p.id },
       update: p,

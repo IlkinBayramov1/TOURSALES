@@ -3,6 +3,7 @@ import { Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
 import { Card, Button } from '@toursales/ui';
 import { ShieldCheck, ArrowRight, User } from 'lucide-react';
 import { DynamicPriceBreakdown } from '@/modules/booking/components/DynamicPriceBreakdown/DynamicPriceBreakdown';
+import { PromoInput } from '@/modules/booking/components/PromoInput/PromoInput';
 import './OrderSummaryPanel.css';
 
 interface OrderSummaryPanelProps {
@@ -14,6 +15,10 @@ interface OrderSummaryPanelProps {
   paymentScheme?: 'FULL' | 'DEPOSIT';
   depositAmount?: number;
   remainingAmount?: number;
+  promoCode?: string;
+  promoError?: string | null;
+  onApplyPromo?: (code: string) => void;
+  onRemovePromo?: () => void;
 }
 
 export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
@@ -25,6 +30,10 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
   paymentScheme = 'FULL',
   depositAmount,
   remainingAmount,
+  promoCode,
+  promoError,
+  onApplyPromo,
+  onRemovePromo,
 }) => {
   const isDeposit = paymentScheme === 'DEPOSIT' && depositAmount !== undefined;
 
@@ -59,6 +68,18 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
           ))}
         </div>
       </div>
+
+      {onApplyPromo && (
+        <div style={{ margin: '12px 0' }}>
+          <PromoInput
+            onApplyPromo={onApplyPromo}
+            onRemovePromo={onRemovePromo}
+            appliedPromo={promoCode}
+            discountAmount={priceBreakdown?.promoDiscount}
+            promoError={promoError}
+          />
+        </div>
+      )}
 
       <DynamicPriceBreakdown
         breakdown={priceBreakdown}

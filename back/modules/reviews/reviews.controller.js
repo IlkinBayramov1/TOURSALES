@@ -25,6 +25,17 @@ class ReviewsController {
     });
   });
 
+  getEligibility = asyncHandler(async (req, res) => {
+    const tourId = req.params.id || req.params.tourId;
+    if (!tourId) throw ApiError.badRequest('Tur ID daxil edilməlidir.');
+    const result = await reviewsService.checkEligibility(tourId, req.user?.id || null);
+    return res.json({
+      status: 'success',
+      msg: 'Rəy yazma uyğunluğu yoxlanıldı.',
+      data: result
+    });
+  });
+
   getMySatisfactionIndex = asyncHandler(async (req, res) => {
     if (!req.user.companyId) {
       throw ApiError.badRequest('Bu istifadəçi hər hansı şirkətə bağlı deyil.');
