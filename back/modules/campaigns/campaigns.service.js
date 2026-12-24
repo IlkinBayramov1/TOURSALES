@@ -34,8 +34,62 @@ class CampaignsService {
       orderBy: { createdAt: 'desc' }
     });
 
+    return this._hydrateRealCampaignUsageCounts(campaigns, true);
+  }
+
+  async _hydrateRealCampaignUsageCounts(campaigns, applyEffectiveStatus = false) {
+    if (!Array.isArray(campaigns) || campaigns.length === 0) return [];
+
+    const promoCodes = campaigns
+      .map((c) => String(c.promoCode || '').trim().toUpperCase())
+      .filter(Boolean);
+
+    const confirmedBookings = promoCodes.length > 0
+      ? await prisma.booking.findMany({
+          where: {
+            promoCode: { in: promoCodes },
+            status: { in: ['CONFIRMED', 'COMPLETED'] },
+            deletedAt: null
+          },
+          select: { promoCode: true, companyId: true }
+        })
+      : [];
+
+    const bookingCountByCompanyCode = new Map();
+    const bookingCountGlobalByCode = new Map();
+    for (const b of confirmedBookings) {
+      const code = String(b.promoCode || '').trim().toUpperCase();
+      if (!code) continue;
+      bookingCountGlobalByCode.set(code, (bookingCountGlobalByCode.get(code) || 0) + 1);
+      if (b.companyId) {
+        const compKey = `${b.companyId}:${code}`;
+        bookingCountByCompanyCode.set(compKey, (bookingCountByCompanyCode.get(compKey) || 0) + 1);
+      }
+    }
+
     const now = new Date();
-    return campaigns.map((c) => {
+    const driftUpdates = [];
+    const hydrated = campaigns.map((c) => {
+      const code = String(c.promoCode || '').trim().toUpperCase();
+      const confirmedForCampaign = c.companyId
+        ? (bookingCountByCompanyCode.get(`${c.companyId}:${code}`) || 0)
+        : (bookingCountGlobalByCode.get(code) || 0);
+      const relationCount = c._count?.usages ?? (Array.isArray(c.usages) ? c.usages.length : 0);
+      const realUsedCount = Math.max(Number(c.usedCount || 0), confirmedForCampaign, relationCount);
+
+      if (realUsedCount > Number(c.usedCount || 0)) {
+        driftUpdates.push(
+          prisma.campaign.update({
+            where: { id: c.id },
+            data: { usedCount: realUsedCount }
+          }).catch(() => {})
+        );
+      }
+
+      if (!applyEffectiveStatus) {
+        return { ...c, usedCount: realUsedCount };
+      }
+
       const isExpired = c.endDate < now;
       let effectiveStatus = c.status;
       if (isExpired && effectiveStatus === 'Active') {
@@ -43,8 +97,64 @@ class CampaignsService {
       }
       return {
         ...c,
+        usedCount: realUsedCount,
         status: effectiveStatus
       };
+    });
+
+    if (driftUpdates.length > 0) {
+      await Promise.allSettled(driftUpdates);
+    }
+
+    return hydrated;
+  }
+
+  async recordPromoUsageInTx(tx, { promoCode, userId = null }) {
+    const normalizedCode = String(promoCode || '').trim().toUpperCase();
+    if (!normalizedCode) return null;
+
+    const campaign = await tx.campaign.findUnique({
+      where: { promoCode: normalizedCode }
+    });
+    if (!campaign) return null;
+
+    const updated = await tx.campaign.update({
+      where: { id: campaign.id },
+      data: { usedCount: { increment: 1 } }
+    });
+
+    if (userId) {
+      const existingUsage = await tx.campaignUsage.findFirst({
+        where: { campaignId: campaign.id, userId }
+      });
+      if (!existingUsage) {
+        const cuId = await generateUniqueId('CPU', 'campaignUsage');
+        await tx.campaignUsage.create({
+          data: {
+            id: cuId,
+            campaignId: campaign.id,
+            userId
+          }
+        });
+      }
+    }
+
+    return updated;
+  }
+
+  async revertPromoUsageInTx(tx, { promoCode }) {
+    const normalizedCode = String(promoCode || '').trim().toUpperCase();
+    if (!normalizedCode) return null;
+
+    const campaign = await tx.campaign.findUnique({
+      where: { promoCode: normalizedCode },
+      select: { id: true, usedCount: true }
+    });
+    if (!campaign || Number(campaign.usedCount || 0) <= 0) return null;
+
+    return tx.campaign.update({
+      where: { id: campaign.id },
+      data: { usedCount: { decrement: 1 } }
     });
   }
 
@@ -303,7 +413,7 @@ class CampaignsService {
 
   // KPI Analitikası (Hər kampaniya üzrə ROI/İstifadə)
   async getKPIReport(companyId = null) {
-    const campaigns = await prisma.campaign.findMany({
+    const rawCampaigns = await prisma.campaign.findMany({
       where: companyId ? { companyId } : {},
       include: {
         usages: {
@@ -315,6 +425,8 @@ class CampaignsService {
         }
       }
     });
+
+    const campaigns = await this._hydrateRealCampaignUsageCounts(rawCampaigns, false);
 
     return campaigns.map((c) => ({
       campaignId: c.id,

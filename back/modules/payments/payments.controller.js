@@ -11,11 +11,30 @@ const SENSITIVE_PASSENGER_FIELDS = [
   'passport',
   'passportNumber',
   'passengerPassport',
+  'passportUrl',
   'finCode',
   'fin',
   'documentNumber',
   'idNumber',
+  'birthDate',
+  'gender',
 ];
+
+const sanitizePassengersForRestrictedVendor = (passengers, agencyRole) => {
+  if (!Array.isArray(passengers)) return [];
+  return passengers.map((passenger) => {
+    if (!passenger || typeof passenger !== 'object') return passenger;
+    const sanitized = { ...passenger };
+    for (const field of SENSITIVE_PASSENGER_FIELDS) {
+      delete sanitized[field];
+    }
+    if (agencyRole === 'ACCOUNTANT') {
+      delete sanitized.emergencyPhone;
+      delete sanitized.notes;
+    }
+    return sanitized;
+  });
+};
 
 const safeTokenEqual = (provided, expected) => {
   if (typeof provided !== 'string' || typeof expected !== 'string' || !provided || !expected) {
@@ -172,7 +191,8 @@ class PaymentsController {
             endDate: true,
             meetingPointAddress: true,
             currency: true,
-            images: true
+            images: true,
+            guideId: true
           }
         },
         company: {
@@ -197,6 +217,17 @@ class PaymentsController {
       throw ApiError.forbidden('Bu rezervasiyanın qalıq ödəniş məlumatlarına baxmaq üçün etibarlı token və ya səlahiyyətli hesab tələb olunur.');
     }
 
+    const isVendorCaller = req.user?.role === ROLES.VENDOR;
+    const agencyRole = isVendorCaller ? String(req.user.agencyRole || '').trim().toUpperCase() : null;
+    const isOwningCustomer = Boolean(
+      req.user?.email && booking.contactEmail && req.user.email.toLowerCase() === booking.contactEmail.toLowerCase()
+    );
+    const isPrivilegedVendor = isVendorCaller && ['OWNER', 'MANAGER'].includes(agencyRole);
+
+    if (isVendorCaller && agencyRole === 'GUIDE' && booking.tour?.guideId !== req.user.id && !isOwningCustomer) {
+      throw ApiError.forbidden('Bu tura giriş icazəniz yoxdur.');
+    }
+
     let parsedPassengers = [];
     try {
       parsedPassengers = booking.passengersData ? JSON.parse(booking.passengersData) : [];
@@ -204,9 +235,16 @@ class PaymentsController {
       parsedPassengers = [];
     }
 
-    const safePassengers = hasAuthAccess
-      ? parsedPassengers
-      : sanitizePassengersForPublic(parsedPassengers);
+    let safePassengers;
+    if (req.user?.role === ROLES.SUPERADMIN || isOwningCustomer || isPrivilegedVendor) {
+      safePassengers = parsedPassengers;
+    } else if (isVendorCaller) {
+      safePassengers = sanitizePassengersForRestrictedVendor(parsedPassengers, agencyRole);
+    } else {
+      safePassengers = sanitizePassengersForPublic(parsedPassengers);
+    }
+
+    const isGuideMasked = isVendorCaller && agencyRole === 'GUIDE' && !isOwningCustomer;
 
     return res.status(200).json({
       status: 'success',
@@ -217,8 +255,9 @@ class PaymentsController {
         passengerName: `${booking.passengerName} ${booking.passengerSurname}`,
         contactNumber: hasAuthAccess ? booking.contactNumber : maskSensitiveValue(booking.contactNumber),
         contactEmail: booking.contactEmail,
-        totalAmount: Number(booking.totalAmount),
-        paidAmount: Number(booking.paidAmount),
+        isFinancialMasked: isGuideMasked,
+        totalAmount: isGuideMasked ? 0 : Number(booking.totalAmount),
+        paidAmount: isGuideMasked ? 0 : Number(booking.paidAmount),
         remainingAmount: Number(booking.remainingAmount),
         currency: booking.tour?.currency || 'AZN',
         paymentStatus: booking.paymentStatus,

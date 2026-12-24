@@ -1,15 +1,26 @@
-import React, { useState } from 'react';
-import { Button } from '@toursales/ui';
-import { CurrentSubscriptionInfo, VendorSubscriptionPlan, vendorFinanceApi } from '../../vendorFinanceApi';
+import React, { useEffect, useState } from 'react';
+import { Button, Spinner } from '@toursales/ui';
+import {
+  CurrentSubscriptionInfo,
+  PlatformBankDetails,
+  VendorSubscriptionPlan,
+  vendorFinanceApi,
+} from '../../vendorFinanceApi';
 import {
   Sparkles,
   Check,
   ArrowRight,
   Wallet,
+  CreditCard,
   AlertCircle,
   Building2,
   AlertTriangle,
   Info,
+  ShieldCheck,
+  Upload,
+  FileCheck2,
+  Copy,
+  PlusCircle,
 } from 'lucide-react';
 import './PlanUpgradeModal.css';
 
@@ -20,7 +31,19 @@ interface PlanUpgradeModalProps {
   currentSubscription: CurrentSubscriptionInfo | null;
   billingCycle: 'MONTHLY' | 'YEARLY';
   onSuccess: (message: string) => void;
+  onOpenTopUp?: () => void;
 }
+
+const formatCardNumber = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 16);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+};
+
+const formatExpiry = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+};
 
 export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   isOpen,
@@ -29,15 +52,10 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
   currentSubscription,
   billingCycle,
   onSuccess,
+  onOpenTopUp,
 }) => {
-  const [paymentMethod, setPaymentMethod] = useState<'BALANCE' | 'BANK_TRANSFER'>('BALANCE');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen || !targetPlan) return null;
-
-  const monthlyPrice = targetPlan.monthlyPrice;
-  const yearlyDisc = targetPlan.yearlyDiscountPercent ?? targetPlan.entitlements?.yearlyDiscountPercent ?? 20;
+  const monthlyPrice = targetPlan?.monthlyPrice ?? 0;
+  const yearlyDisc = targetPlan?.yearlyDiscountPercent ?? targetPlan?.entitlements?.yearlyDiscountPercent ?? 20;
   const chargeAmount = monthlyPrice > 0
     ? billingCycle === 'YEARLY'
       ? Math.round(monthlyPrice * 12 * (1 - yearlyDisc / 100))
@@ -46,6 +64,61 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
 
   const availableBalance = currentSubscription?.availableBalance || 0;
   const canAffordWithBalance = availableBalance >= chargeAmount;
+
+  const [paymentMethod, setPaymentMethod] = useState<'CARD' | 'BALANCE' | 'BANK_TRANSFER'>(
+    canAffordWithBalance ? 'BALANCE' : 'CARD'
+  );
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+
+  const [bankDetails, setBankDetails] = useState<PlatformBankDetails | null>(null);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankError, setBankError] = useState<string | null>(null);
+  const [copiedIban, setCopiedIban] = useState(false);
+  const [proofUrl, setProofUrl] = useState('');
+  const [proofFileName, setProofFileName] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [paymentReference, setPaymentReference] = useState('');
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !targetPlan) return;
+    setPaymentMethod(canAffordWithBalance ? 'BALANCE' : 'CARD');
+    setError(null);
+    setCardNumber('');
+    setCardExpiry('');
+    setCardCvv('');
+    setProofUrl('');
+    setProofFileName('');
+    setPaymentReference('');
+    setCopiedIban(false);
+  }, [isOpen, targetPlan?.id, billingCycle, canAffordWithBalance]);
+
+  useEffect(() => {
+    if (!isOpen || paymentMethod !== 'BANK_TRANSFER' || bankDetails) return;
+    let active = true;
+    const fetchBank = async () => {
+      try {
+        setBankLoading(true);
+        setBankError(null);
+        const data = await vendorFinanceApi.getPlatformBankDetails();
+        if (active) setBankDetails(data);
+      } catch {
+        if (active) setBankError('Platforma bank rekvizitləri yüklənə bilmədi.');
+      } finally {
+        if (active) setBankLoading(false);
+      }
+    };
+    fetchBank();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, paymentMethod, bankDetails]);
+
+  if (!isOpen || !targetPlan) return null;
 
   // Downgrade Guard Check (tours, members, promos, apiKeys)
   const activeTours = currentSubscription?.activeToursCount ?? 0;
@@ -71,23 +144,92 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
 
   const isDowngradeBlocked = toursExceeded || membersExceeded || promosExceeded || apiKeysExceeded;
 
+  const handleCopyIban = () => {
+    if (!bankDetails?.iban) return;
+    navigator.clipboard?.writeText(bankDetails.iban).then(() => {
+      setCopiedIban(true);
+      setTimeout(() => setCopiedIban(false), 2000);
+    }).catch(() => {});
+  };
+
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Qəbz faylının ölçüsü maksimum 10 MB ola bilər.');
+      return;
+    }
+    try {
+      setUploadingProof(true);
+      setError(null);
+      const uploaded = await vendorFinanceApi.uploadProofFile(file);
+      if (uploaded.url) {
+        setProofUrl(uploaded.url);
+        setProofFileName(uploaded.originalName || file.name);
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.msg || err?.response?.data?.message || 'Qəbz faylı yüklənərkən xəta baş verdi.');
+    } finally {
+      setUploadingProof(false);
+      e.target.value = '';
+    }
+  };
+
+  const validateCardFields = (): string | null => {
+    const digits = cardNumber.replace(/\D/g, '');
+    if (digits.length !== 16) {
+      return 'Kart nömrəsi 16 rəqəmdən ibarət olmalıdır.';
+    }
+    const expMatch = /^(\d{2})\/(\d{2})$/.exec(cardExpiry.trim());
+    if (!expMatch) {
+      return 'Kartın bitmə tarixi AA/İİ formatında olmalıdır.';
+    }
+    const month = parseInt(expMatch[1], 10);
+    const year = 2000 + parseInt(expMatch[2], 10);
+    if (month < 1 || month > 12) {
+      return 'Kartın bitmə ayı 01 ilə 12 arasında olmalıdır.';
+    }
+    const now = new Date();
+    if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
+      return 'Kartın istifadə müddəti bitib.';
+    }
+    const cvvDigits = cardCvv.replace(/\D/g, '');
+    if (cvvDigits.length < 3 || cvvDigits.length > 4) {
+      return 'CVV kodu 3 və ya 4 rəqəm olmalıdır.';
+    }
+    return null;
+  };
+
   const handleConfirm = async () => {
     try {
-      setLoading(true);
       setError(null);
 
-      // Validation
       if (chargeAmount > 0 && paymentMethod === 'BALANCE' && !canAffordWithBalance) {
-        setError('Platforma balansınızda kifayət qədər vəsait yoxdur. Zəhmət olmasa B2B Faktura (Bank Köçürməsi) seçin.');
-        setLoading(false);
+        setError('Platforma balansınızda kifayət qədər vəsait yoxdur. Bank Kartı ilə ödəyin və ya balansınızı artırın.');
         return;
       }
 
+      if (chargeAmount > 0 && paymentMethod === 'CARD') {
+        const cardErr = validateCardFields();
+        if (cardErr) {
+          setError(cardErr);
+          return;
+        }
+      }
+
+      setLoading(true);
+      const cardDigits = cardNumber.replace(/\D/g, '');
       const res = await vendorFinanceApi.changeSubscriptionPlan({
         planId: targetPlan.id,
         billingCycle,
-        paymentMethod,
-        payFromBalance: paymentMethod === 'BALANCE',
+        paymentMethod: chargeAmount > 0 ? paymentMethod : 'BALANCE',
+        payFromBalance: chargeAmount === 0 || paymentMethod === 'BALANCE',
+        cardLast4: chargeAmount > 0 && paymentMethod === 'CARD' ? cardDigits.slice(-4) : undefined,
+        proofUrl: chargeAmount > 0 && paymentMethod === 'BANK_TRANSFER' && proofUrl ? proofUrl : undefined,
+        paymentReference:
+          chargeAmount > 0 && paymentMethod === 'BANK_TRANSFER' && paymentReference.trim()
+            ? paymentReference.trim()
+            : undefined,
       });
 
       onSuccess(res?.message || `'${targetPlan.name}' planına uğurla keçid edildi!`);
@@ -96,8 +238,8 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
       console.error('Plan upgrade error:', err);
       setError(
         err?.response?.data?.msg ||
-        err?.response?.data?.message ||
-        'Plan dəyişdirilərkən xəta baş verdi.'
+          err?.response?.data?.message ||
+          'Plan dəyişdirilərkən xəta baş verdi.'
       );
     } finally {
       setLoading(false);
@@ -197,28 +339,83 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
             <div className="upgrade-section-title">Ödəniş Üsulunu Seçin:</div>
 
             <div className="upgrade-methods-tabs">
-              {/* Option 1: Balance */}
+              {/* Option 1: Direct Card */}
+              <button
+                type="button"
+                className={`upgrade-method-tab ${paymentMethod === 'CARD' ? 'active' : ''}`}
+                onClick={() => setPaymentMethod('CARD')}
+              >
+                <CreditCard size={15} />
+                <span>Bank Kartı</span>
+              </button>
+
+              {/* Option 2: Balance */}
               <button
                 type="button"
                 className={`upgrade-method-tab ${paymentMethod === 'BALANCE' ? 'active' : ''}`}
                 onClick={() => setPaymentMethod('BALANCE')}
               >
-                <Wallet size={16} />
-                <span>Balansdan Çıxılma</span>
+                <Wallet size={15} />
+                <span>Balansdan</span>
               </button>
 
-              {/* Option 2: B2B Bank Transfer */}
+              {/* Option 3: B2B Bank Transfer */}
               <button
                 type="button"
                 className={`upgrade-method-tab ${paymentMethod === 'BANK_TRANSFER' ? 'active' : ''}`}
                 onClick={() => setPaymentMethod('BANK_TRANSFER')}
               >
-                <Building2 size={16} />
-                <span>B2B Faktura (Köçürmə)</span>
+                <Building2 size={15} />
+                <span>B2B Faktura</span>
               </button>
             </div>
 
-            {/* TAB CONTENT 1: BALANCE */}
+            {/* TAB CONTENT 1: CARD */}
+            {paymentMethod === 'CARD' && (
+              <div className="upgrade-tab-content card">
+                <div className="upgrade-card-notice">
+                  <ShieldCheck size={15} />
+                  <span>Kartla ödənişdən sonra <strong>{targetPlan.name}</strong> planı dərhal aktivləşəcək.</span>
+                </div>
+                <div className="upgrade-card-grid">
+                  <div className="upgrade-card-field full">
+                    <label>Kart Nömrəsi</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="4169 7388 •••• ••••"
+                      value={cardNumber}
+                      onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                      maxLength={19}
+                    />
+                  </div>
+                  <div className="upgrade-card-field">
+                    <label>Bitmə Tarixi (AA/İİ)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="08/28"
+                      value={cardExpiry}
+                      onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
+                      maxLength={5}
+                    />
+                  </div>
+                  <div className="upgrade-card-field">
+                    <label>CVV / CVC</label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      placeholder="•••"
+                      value={cardCvv}
+                      onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      maxLength={4}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB CONTENT 2: BALANCE */}
             {paymentMethod === 'BALANCE' && (
               <div className={`upgrade-tab-content balance ${canAffordWithBalance ? 'ok' : 'insufficient'}`}>
                 <div className="upgrade-balance-row">
@@ -236,9 +433,24 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
                 </div>
 
                 {!canAffordWithBalance ? (
-                  <p className="upgrade-balance-hint error">
-                    Balansınızda kifayət qədər vəsait yoxdur. Zəhmət olmasa <strong>B2B Faktura</strong> üsulunu seçin.
-                  </p>
+                  <div className="upgrade-insufficient-wrap">
+                    <p className="upgrade-balance-hint error">
+                      Balansınızda kifayət qədər vəsait yoxdur. <strong>Bank Kartı</strong> ilə ödəyə və ya balansınızı artıra bilərsiniz.
+                    </p>
+                    {onOpenTopUp && (
+                      <button
+                        type="button"
+                        className="upgrade-topup-quick-btn"
+                        onClick={() => {
+                          onClose();
+                          onOpenTopUp();
+                        }}
+                      >
+                        <PlusCircle size={14} />
+                        <span>Və ya Balansı Artır</span>
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <p className="upgrade-balance-hint success">
                     Təsdiq etdikdən sonra <strong>{chargeAmount} AZN</strong> məbləğ mövcud balansınızdan dərhal silinəcək və plan aktivləşəcək.
@@ -247,7 +459,7 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
               </div>
             )}
 
-            {/* TAB CONTENT 2: B2B BANK TRANSFER */}
+            {/* TAB CONTENT 3: B2B BANK TRANSFER */}
             {paymentMethod === 'BANK_TRANSFER' && (
               <div className="upgrade-tab-content transfer">
                 <div className="upgrade-transfer-info">
@@ -256,25 +468,85 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
                     <span>Hüquqi Şəxslər üçün Rəsmi Hesablaşma Fakturası</span>
                   </div>
                   <p>
-                    Təsdiq etdikdən sonra şirkətiniz adına <strong>{chargeAmount} AZN</strong> məbləğində rəsmi ödəniş fakturası tərtib ediləcək. Faktura ödənişi təsdiqləndikdən sonra abunəliyiniz aktivləşir.
+                    Təsdiq etdikdən sonra şirkətiniz adına <strong>{chargeAmount} AZN</strong> məbləğində rəsmi ödəniş fakturası tərtib ediləcək. Ödəniş admin tərəfindən təsdiqləndikdən sonra abunəlik planınız aktivləşdiriləcək.
                   </p>
-                  <div className="transfer-details-box">
-                    <div>
-                      <span>Bank:</span>
-                      <strong>Kapital Bank ASC</strong>
+
+                  {bankLoading ? (
+                    <div className="upgrade-bank-loading">
+                      <Spinner size="sm" />
+                      <span>Platforma bank rekvizitləri yüklənir...</span>
                     </div>
-                    <div>
-                      <span>IBAN:</span>
-                      <strong>AZ45AIIB38050019440021541102</strong>
+                  ) : bankError ? (
+                    <div className="upgrade-bank-error">{bankError}</div>
+                  ) : bankDetails ? (
+                    <div className="transfer-details-box">
+                      <div>
+                        <span>Alan:</span>
+                        <strong>{bankDetails.recipientName}</strong>
+                      </div>
+                      <div>
+                        <span>Bank:</span>
+                        <strong>{bankDetails.bankName} ({bankDetails.swift})</strong>
+                      </div>
+                      <div>
+                        <span>IBAN:</span>
+                        <span className="transfer-iban-wrap">
+                          <strong>{bankDetails.iban}</strong>
+                          <button
+                            type="button"
+                            className="transfer-copy-btn"
+                            onClick={handleCopyIban}
+                            title="IBAN kopyala"
+                          >
+                            {copiedIban ? <Check size={12} /> : <Copy size={12} />}
+                          </button>
+                        </span>
+                      </div>
+                      <div>
+                        <span>VÖEN:</span>
+                        <strong>{bankDetails.recipientVoen}</strong>
+                      </div>
+                      <div>
+                        <span>Təyinat:</span>
+                        <strong>Abunəlik ({targetPlan.name}) — {currentSubscription?.companyName || 'Şirkət'}</strong>
+                      </div>
                     </div>
-                    <div>
-                      <span>VÖEN:</span>
-                      <strong>1405928311</strong>
-                    </div>
-                    <div>
-                      <span>Təyinat:</span>
-                      <strong>Abunəlik ({targetPlan.name}) — {currentSubscription?.companyName || 'Şirkət'}</strong>
-                    </div>
+                  ) : null}
+
+                  <div className="upgrade-proof-fields">
+                    <label className="upgrade-proof-upload-btn">
+                      {uploadingProof ? (
+                        <>
+                          <Spinner size="sm" />
+                          <span>Qəbz yüklənir...</span>
+                        </>
+                      ) : proofUrl ? (
+                        <>
+                          <FileCheck2 size={15} className="text-success" />
+                          <span>{proofFileName || 'Ödəniş qəbzi əlavə edildi'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={15} />
+                          <span>Ödəniş Qəbzi Yüklə (İstəyə bağlı)</span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*,.pdf"
+                        onChange={handleProofUpload}
+                        disabled={uploadingProof}
+                        hidden
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      className="upgrade-ref-input"
+                      placeholder="Köçürmə qeydi / ödəniş tapşırığı № (istəyə bağlı)"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      maxLength={120}
+                    />
                   </div>
                 </div>
               </div>
@@ -305,16 +577,17 @@ export const PlanUpgradeModal: React.FC<PlanUpgradeModalProps> = ({
             onClick={handleConfirm}
             isLoading={loading}
             disabled={
-              isDowngradeBlocked || 
+              isDowngradeBlocked ||
+              uploadingProof ||
               (chargeAmount > 0 && paymentMethod === 'BALANCE' && !canAffordWithBalance)
             }
           >
-            {isDowngradeBlocked 
+            {isDowngradeBlocked
               ? 'Limit Aşıldı (Keçid Bloklanıb)'
               : chargeAmount > 0
                 ? paymentMethod === 'BANK_TRANSFER'
-                  ? 'Faktura Tərtib Et və Təsdiqlə'
-                  : `${chargeAmount} AZN Ödə və Təsdiqlə`
+                  ? 'Faktura Tərtib Et və Göndər'
+                  : `${chargeAmount} AZN Ödə və Aktivləşdir`
                 : 'Planı Təsdiqlə'}
           </Button>
         </div>

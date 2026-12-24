@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Button, Badge } from '@toursales/ui';
 import { DataTable } from '@/shared/components';
 import { PayoutRequestModal } from '../../components/PayoutRequestModal/PayoutRequestModal';
+import { WalletTopUpModal } from '../../components/WalletTopUpModal/WalletTopUpModal';
 import { BankDetailsModal } from '../../components/BankDetailsModal/BankDetailsModal';
 import { TransactionDetailModal } from '../../components/TransactionDetailModal/TransactionDetailModal';
-import { EscrowBreakdownModal } from '../../components/EscrowBreakdownModal/EscrowBreakdownModal';
 import { SubscriptionStatusCard } from '../../components/SubscriptionStatusCard/SubscriptionStatusCard';
 import { 
   FinancialAnalyticsCard, 
@@ -18,6 +18,7 @@ import {
 } from '../../vendorFinanceApi';
 import { PayoutRequest } from '@toursales/types';
 import { useVendorToast } from '@/shared/context/VendorToastContext';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import { 
   Download, 
   Wallet, 
@@ -34,12 +35,25 @@ import {
   Search,
   FileCode,
   FileText,
-  Eye
+  Eye,
+  PlusCircle
 } from 'lucide-react';
 import './VendorFinancePage.css';
 
+const TX_TYPE_LABELS: Record<string, string> = {
+  TICKET_SALE: 'Bilet Satışı',
+  TICKET_SALE_DEPOSIT: 'Depozit Satışı',
+  PAYOUT: 'Pul Çıxarışı',
+  SUBSCRIPTION: 'Abunəlik / Xərc',
+  WALLET_TOPUP: 'Balans Artırma',
+  REFUND: 'Qaytarılma',
+  AD_PURCHASE: 'Reklam Xərci',
+};
+
 export const VendorFinancePage: React.FC = () => {
   const toast = useVendorToast();
+  const { activeAgencyRole } = useVendorAuth();
+  const canTopUpWallet = activeAgencyRole === 'OWNER' || activeAgencyRole === 'ACCOUNTANT';
   const [balance, setBalance] = useState<VendorCompanyBalance | null>(null);
   const [subscription, setSubscription] = useState<CurrentSubscriptionInfo | null>(null);
   const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
@@ -50,8 +64,8 @@ export const VendorFinancePage: React.FC = () => {
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isTopUpModalOpen, setIsTopUpModalOpen] = useState(false);
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
-  const [isEscrowModalOpen, setIsEscrowModalOpen] = useState(false);
   const [selectedTransaction, setSelectedTransaction] = useState<ExtendedLedgerEntry | null>(null);
   const [exporting, setExporting] = useState(false);
   const [payoutToCancel, setPayoutToCancel] = useState<PayoutRequest | null>(null);
@@ -157,6 +171,7 @@ export const VendorFinancePage: React.FC = () => {
     switch (status?.toUpperCase()) {
       case 'COMPLETED':
       case 'APPROVED':
+      case 'PAID':
         return 'success';
       case 'PENDING':
         return 'warning';
@@ -173,6 +188,7 @@ export const VendorFinancePage: React.FC = () => {
     switch (status?.toUpperCase()) {
       case 'COMPLETED': return 'Tamamlandı';
       case 'APPROVED': return 'Təsdiqləndi';
+      case 'PAID': return 'Ödənilib';
       case 'PENDING': return 'Gözləmədə';
       case 'CANCELLED': return 'Ləğv edildi';
       case 'FAILED':
@@ -199,6 +215,12 @@ export const VendorFinancePage: React.FC = () => {
             <Building2 size={16} />
             <span>Bank Rekvizitləri</span>
           </Button>
+          {canTopUpWallet && (
+            <Button variant="outline" onClick={() => setIsTopUpModalOpen(true)}>
+              <PlusCircle size={16} />
+              <span>+ Balansı Artır</span>
+            </Button>
+          )}
           <Button variant="primary" onClick={() => setIsModalOpen(true)}>
             + Pul Çıxarışı Sorğusu
           </Button>
@@ -209,6 +231,29 @@ export const VendorFinancePage: React.FC = () => {
         <div className={`finance-action-toast ${actionNotice.type}`}>
           {actionNotice.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
           <span>{actionNotice.message}</span>
+        </div>
+      )}
+
+      {(balance?.frozenBalance ?? 0) > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '12px 16px',
+            marginBottom: 14,
+            borderRadius: 12,
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            color: '#92400e',
+            fontSize: '0.88rem',
+          }}
+        >
+          <span>
+            <strong>Dondurulmuş Balans: {(balance?.frozenBalance || 0).toFixed(2)} {balance?.currency || 'AZN'}</strong>
+            {balance?.frozenReason ? ` — Səbəb: ${balance.frozenReason}` : ''}
+          </span>
         </div>
       )}
 
@@ -226,29 +271,22 @@ export const VendorFinancePage: React.FC = () => {
           </div>
           <div className="finance-metric-sub text-success">
             <CheckCircle2 size={14} />
-            <span>Çıxarışa tam hazır xalis məbləğ</span>
+            <span>Müştəri ödənişləri dərhal balansa düşür</span>
           </div>
         </div>
 
         <div className="finance-metric-card info">
           <div className="finance-metric-header">
-            <span className="finance-metric-title">Gözləmədəki Balans (Escrow)</span>
+            <span className="finance-metric-title">Xalis Qazanc (Komissiyasız)</span>
             <div className="finance-metric-icon info">
-              <Clock size={20} />
+              <TrendingUp size={20} />
             </div>
           </div>
           <div className="finance-metric-val">
-            {balance?.pendingBalance?.toFixed(2) || '0.00'} {balance?.currency || 'AZN'}
+            {(balance?.netEarnings ?? balance?.availableBalance ?? 0).toFixed(2)} {balance?.currency || 'AZN'}
           </div>
-          <div className="finance-metric-sub text-secondary justify-between">
-            <span>Aktiv turlar başa çatdıqda köçürülür</span>
-            <button 
-              type="button" 
-              className="finance-escrow-breakdown-link"
-              onClick={() => setIsEscrowModalOpen(true)}
-            >
-              Təfərrüatlar →
-            </button>
+          <div className="finance-metric-sub text-secondary">
+            <span>Geri ödəmələr və komissiya çıxıldıqdan sonra</span>
           </div>
         </div>
 
@@ -507,6 +545,13 @@ export const VendorFinancePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  className={`finance-pill ${typeFilter === 'WALLET_TOPUP' ? 'active' : ''}`}
+                  onClick={() => setTypeFilter('WALLET_TOPUP')}
+                >
+                  Balans Artırma
+                </button>
+                <button
+                  type="button"
                   className={`finance-pill ${typeFilter === 'REFUND' ? 'active' : ''}`}
                   onClick={() => setTypeFilter('REFUND')}
                 >
@@ -543,11 +588,16 @@ export const VendorFinancePage: React.FC = () => {
               },
               {
                 header: 'Kateqoriya',
-                render: (l: ExtendedLedgerEntry) => (
-                  <span className="font-semibold text-primary-700">
-                    {l.account}
-                  </span>
-                ),
+                render: (l: ExtendedLedgerEntry) =>
+                  l.type === 'WALLET_TOPUP' ? (
+                    <Badge variant="success" pill>
+                      {TX_TYPE_LABELS[l.type] || l.account}
+                    </Badge>
+                  ) : (
+                    <span className="font-semibold text-primary-700">
+                      {TX_TYPE_LABELS[l.type] || l.account}
+                    </span>
+                  ),
               },
               {
                 header: 'Təsvir & Tur',
@@ -660,6 +710,22 @@ export const VendorFinancePage: React.FC = () => {
         onSuccess={loadData}
       />
 
+      {/* Wallet Top-Up Modal */}
+      <WalletTopUpModal
+        isOpen={isTopUpModalOpen}
+        onClose={() => setIsTopUpModalOpen(false)}
+        currentBalance={balance?.availableBalance || 0}
+        currency={balance?.currency || 'AZN'}
+        onSuccess={(res) => {
+          setActionNotice({
+            type: 'success',
+            message: res.message || 'Balans artırma sorğusu uğurla icra edildi.',
+          });
+          setTimeout(() => setActionNotice(null), 5000);
+          loadData();
+        }}
+      />
+
       {/* Bank Details Modal */}
       <BankDetailsModal
         isOpen={isBankModalOpen}
@@ -679,14 +745,6 @@ export const VendorFinancePage: React.FC = () => {
         isOpen={!!selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
         transaction={selectedTransaction}
-      />
-
-      {/* Escrow Breakdown Modal */}
-      <EscrowBreakdownModal
-        isOpen={isEscrowModalOpen}
-        onClose={() => setIsEscrowModalOpen(false)}
-        pendingBalance={balance?.pendingBalance || 0}
-        currency={balance?.currency || 'AZN'}
       />
 
       {/* Payout Cancellation Confirmation Modal */}

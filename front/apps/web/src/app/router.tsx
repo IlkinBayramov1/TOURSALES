@@ -37,6 +37,7 @@ import { LoyaltyPage } from '../modules/account/pages/LoyaltyPage/LoyaltyPage';
 import { CustomerTicketsPage } from '../modules/ticket/pages/CustomerTicketsPage';
 import { CreateTicketPage } from '../modules/ticket/pages/CreateTicketPage';
 import { TicketDetailsPage } from '../modules/ticket/pages/TicketDetailsPage';
+import { CustomerChatPage } from '../modules/chat/pages/CustomerChatPage/CustomerChatPage';
 
 // Custom Private Tours & B2B Tender (Faza 5)
 import { CustomTourWizardPage } from '../modules/custom-tour/pages/CustomTourWizardPage/CustomTourWizardPage';
@@ -227,6 +228,24 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute>
             <TicketDetailsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Agency Customer Chat (/chat/:conversationId link support) */}
+      <Route
+        path="/chat"
+        element={
+          <ProtectedRoute>
+            <CustomerChatPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/chat/:conversationId"
+        element={
+          <ProtectedRoute>
+            <CustomerChatPage />
           </ProtectedRoute>
         }
       />

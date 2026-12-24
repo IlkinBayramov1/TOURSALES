@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import crypto from 'crypto';
 import env from '../config/env.js';
+import { formatFlightDurationAz } from '../config/foreignCountries.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +46,76 @@ function resolveFonts() {
 function getApiBaseUrl() {
   const base = env.API_BASE_URL || process.env.API_BASE_URL || `http://localhost:${env.PORT || 5000}`;
   return String(base).replace(/\/+$/, '');
+}
+
+function parsePackageInclusions(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  return list
+    .map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim()))
+    .filter(Boolean);
+}
+
+function parseTourFlightDetails(raw) {
+  if (!raw) return null;
+  let obj = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+      if (typeof obj === 'string') {
+        obj = JSON.parse(obj);
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  return obj;
+}
+
+function parseTourIntercityTransfers(raw) {
+  if (!raw) return [];
+  let list = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      list = JSON.parse(trimmed);
+      if (typeof list === 'string') {
+        list = JSON.parse(list);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(list) ? list.filter((t) => t && typeof t === 'object') : [];
+}
+
+function formatFlightSegmentLine(seg) {
+  if (!seg || typeof seg !== 'object') return '';
+  const airline = String(seg.airline || '').trim();
+  const flightNo = String(seg.flightNumber || '').trim();
+  const airlinePart = [airline, flightNo].filter(Boolean).join(' ');
+  const datePart = String(seg.departureDate || '').trim();
+  const depTime = String(seg.departureTime || '').trim();
+  const arrTime = String(seg.arrivalTime || '').trim();
+  const timePart = depTime && arrTime ? `${depTime} → ${arrTime}` : (depTime || arrTime || '');
+  const durPart = Number(seg.durationMinutes) > 0 ? formatFlightDurationAz(seg.durationMinutes) : '';
+  const schedulePart = [datePart, timePart].filter(Boolean).join(' ');
+  const metaParts = [schedulePart, durPart].filter(Boolean).join(', ');
+  if (airlinePart && metaParts) return `${airlinePart} (${metaParts})`;
+  return airlinePart || metaParts;
 }
 
 export class PDFGenerator {
@@ -141,7 +212,31 @@ export class PDFGenerator {
 
         // --- 3. TUR MƏLUMATLARI (TOUR DETAILS BOX) ---
         curY = 146;
-        doc.roundedRect(margin, curY, contentWidth, 126, 6)
+        const isForeign = booking.tour?.type === 'FOREIGN';
+        const foreignFlightDetails = isForeign ? parseTourFlightDetails(booking.tour?.flightDetails) : null;
+        const foreignTransfers = isForeign ? parseTourIntercityTransfers(booking.tour?.intercityTransfers) : [];
+        const foreignAirport = isForeign && booking.tour?.meetingPointAddress
+          ? String(booking.tour.meetingPointAddress).trim()
+          : '';
+        const hasExtraForeignAirportRow = Boolean(
+          isForeign && foreignFlightDetails?.outbound && foreignFlightDetails?.return && foreignAirport
+        );
+        const hasTransfersRow = isForeign && foreignTransfers.length > 0;
+
+        const pkgName = booking.packageName && String(booking.packageName).trim()
+          ? String(booking.packageName).trim()
+          : null;
+        const pkgInclusions = pkgName ? parsePackageInclusions(booking.packageInclusions) : [];
+        const MAX_PDF_INCLUSIONS = 6;
+        const visibleInclusions = pkgInclusions.slice(0, MAX_PDF_INCLUSIONS);
+        const extraInclusionsCount = Math.max(0, pkgInclusions.length - MAX_PDF_INCLUSIONS);
+        const inclusionRows = visibleInclusions.length > 0 ? Math.ceil(visibleInclusions.length / 2) : 0;
+        const extraForeignHeight = (hasExtraForeignAirportRow || hasTransfersRow) ? 22 : 0;
+        const tourBoxHeight = (pkgName
+          ? (inclusionRows > 0 ? 142 + (inclusionRows * 13) + 10 : 151)
+          : 126) + extraForeignHeight;
+
+        doc.roundedRect(margin, curY, contentWidth, tourBoxHeight, 6)
           .fillAndStroke('#F8FAFC', '#E2E8F0');
 
         const tourTitle = booking.tour?.title || 'Səyahət Turu';
@@ -162,8 +257,7 @@ export class PDFGenerator {
         const infoRowY1 = curY + 50;
         const infoRowY2 = curY + 72;
         const infoRowY3 = curY + 94;
-
-        const isForeign = booking.tour?.type === 'FOREIGN';
+        const infoRowY4 = curY + 116;
 
         const tourStartDateFormatted = formatAzDate(booking.tour?.startDate);
         const tourEndDateFormatted = formatAzDate(booking.tour?.endDate);
@@ -177,12 +271,42 @@ export class PDFGenerator {
         doc.font(regularFont).fontSize(9.5).fillColor('#0F172A').text(dateRangeStr, col1X + 70, infoRowY1);
 
         if (isForeign) {
-          doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Toplanış / Uçuş:', col1X, infoRowY2);
-          doc.font(regularFont).fontSize(9.5).fillColor('#0F172A').text('Uçuşdan 3 saat əvvəl (Terminal 1)', col1X + 75, infoRowY2);
+          if (foreignFlightDetails?.outbound) {
+            const outboundText = formatFlightSegmentLine(foreignFlightDetails.outbound);
+            doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Gediş:', col1X, infoRowY2);
+            doc.font(regularFont).fontSize(8.0).fillColor('#0F172A')
+              .text(outboundText, col1X + 42, infoRowY2, { width: 215 });
 
-          const foreignAirport = booking.tour?.meetingPointAddress || booking.tour?.location || 'Təyin edilməyib';
-          doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Aeroport:', col1X, infoRowY3);
-          doc.font(regularFont).fontSize(8.5).fillColor('#0F172A').text(foreignAirport, col1X + 75, infoRowY3, { width: 180 });
+            if (foreignFlightDetails.return) {
+              const returnText = formatFlightSegmentLine(foreignFlightDetails.return);
+              doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Dönüş:', col1X, infoRowY3);
+              doc.font(regularFont).fontSize(8.0).fillColor('#0F172A')
+                .text(returnText, col1X + 42, infoRowY3, { width: 215 });
+
+              if (foreignAirport) {
+                doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Aeroport:', col1X, infoRowY4);
+                doc.font(regularFont).fontSize(8.5).fillColor('#0F172A')
+                  .text(foreignAirport, col1X + 55, infoRowY4, { width: 200 });
+              }
+            } else if (foreignAirport) {
+              doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Aeroport:', col1X, infoRowY3);
+              doc.font(regularFont).fontSize(8.5).fillColor('#0F172A')
+                .text(foreignAirport, col1X + 55, infoRowY3, { width: 200 });
+            }
+          } else {
+            doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Toplanış / Uçuş:', col1X, infoRowY2);
+            doc.font(regularFont).fontSize(9.5).fillColor('#0F172A').text('Uçuşdan 3 saat əvvəl (Terminal 1)', col1X + 75, infoRowY2);
+
+            if (foreignFlightDetails?.return) {
+              const returnText = formatFlightSegmentLine(foreignFlightDetails.return);
+              doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Dönüş:', col1X, infoRowY3);
+              doc.font(regularFont).fontSize(8.0).fillColor('#0F172A')
+                .text(returnText, col1X + 42, infoRowY3, { width: 215 });
+            } else if (foreignAirport) {
+              doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Aeroport:', col1X, infoRowY3);
+              doc.font(regularFont).fontSize(8.5).fillColor('#0F172A').text(foreignAirport, col1X + 75, infoRowY3, { width: 180 });
+            }
+          }
 
           const seatsDisplay = `${booking.seats} nəfərlik bilet`;
           doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Sərnişin Sayı:', col2X, infoRowY1);
@@ -191,11 +315,23 @@ export class PDFGenerator {
           doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Aviabilet:', col2X, infoRowY2);
           doc.font(regularFont).fontSize(9.0).fillColor('#0F172A').text(booking.tour?.flightIncluded ? 'Aviabilet daxildir' : 'Proqrama əsasən', col2X + 85, infoRowY2);
 
-          const hotelDisplay = booking.tour?.hotelName
-            ? `${booking.tour.hotelName}${booking.tour.hotelCategory ? ` (${booking.tour.hotelCategory})` : ''}`
-            : 'Təyin edilməyib';
+          const hotelDisplay = booking.packageName && String(booking.packageName).trim()
+            ? String(booking.packageName).trim()
+            : (booking.tour?.hotelName
+              ? `${booking.tour.hotelName}${booking.tour.hotelCategory ? ` (${booking.tour.hotelCategory})` : ''}`
+              : 'Təyin edilməyib');
           doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Otel & Yerləşmə:', col2X, infoRowY3);
           doc.font(regularFont).fontSize(8.5).fillColor('#0F172A').text(hotelDisplay, col2X + 85, infoRowY3, { width: 160 });
+
+          if (hasTransfersRow) {
+            const firstTr = foreignTransfers[0];
+            const routeText = [firstTr.fromLocation, firstTr.toLocation].filter(Boolean).join(' → ');
+            const transferSummary = foreignTransfers.length === 1 && routeText
+              ? `${routeText}${firstTr.transferDate ? ` (${firstTr.transferDate})` : ''}`
+              : `${foreignTransfers.length} marşrut${routeText ? ` (${routeText}, ...)` : ''}`;
+            doc.font(boldFont).fontSize(8.5).fillColor('#475569').text('Transferlər:', col2X, infoRowY4);
+            doc.font(regularFont).fontSize(8.0).fillColor('#0F172A').text(transferSummary, col2X + 62, infoRowY4, { width: 183, lineBreak: false });
+          }
         } else {
           const departureTimeStr = booking.tour?.startDate
             ? new Date(booking.tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })
@@ -225,8 +361,46 @@ export class PDFGenerator {
           doc.font(regularFont).fontSize(9.0).fillColor('#0F172A').text(driverDisplay, col2X + 90, infoRowY3, { width: 155 });
         }
 
+        if (pkgName) {
+          const pkgDividerY = curY + 118 + extraForeignHeight;
+          const pkgTitleY = curY + 125 + extraForeignHeight;
+          doc.moveTo(margin + 16, pkgDividerY).lineTo(margin + contentWidth - 16, pkgDividerY)
+            .strokeColor('#E2E8F0').lineWidth(0.8).stroke();
+
+          const pkgLabel = pkgName.length > 48 ? `${pkgName.slice(0, 45)}...` : pkgName;
+          const pkgPrefix = isForeign ? 'Seçilmiş Otel' : 'Paket';
+          doc.font(boldFont).fontSize(9.5).fillColor('#1D4ED8')
+            .text(`${pkgPrefix}: ${pkgLabel}`, col1X, pkgTitleY, {
+              width: extraInclusionsCount > 0 ? contentWidth - 150 : contentWidth - 32,
+              lineBreak: false
+            });
+
+          if (extraInclusionsCount > 0) {
+            doc.font(regularFont).fontSize(8).fillColor('#64748B')
+              .text(`+${extraInclusionsCount} əlavə xidmət`, margin, pkgTitleY + 1, {
+                width: contentWidth - 16,
+                align: 'right',
+                lineBreak: false
+              });
+          }
+
+          if (visibleInclusions.length > 0) {
+            const incStartY = curY + 142 + extraForeignHeight;
+            const incColWidth = (contentWidth - 40) / 2;
+            visibleInclusions.forEach((inc, idx) => {
+              const rowIdx = Math.floor(idx / 2);
+              const colIdx = idx % 2;
+              const x = colIdx === 0 ? col1X : col2X;
+              const y = incStartY + (rowIdx * 13);
+              const safeInc = inc.length > 42 ? `${inc.slice(0, 39)}...` : inc;
+              doc.font(regularFont).fontSize(8).fillColor('#334155')
+                .text(`• ${safeInc}`, x, y, { width: incColWidth, lineBreak: false });
+            });
+          }
+        }
+
         // --- 4. SƏRNİŞİN MANİFESTİ (PASSENGER MANIFEST TABLE WITH MULTI-PAGE PAGINATION) ---
-        curY = 284;
+        curY = curY + tourBoxHeight + 12;
         doc.font(boldFont).fontSize(11).fillColor('#0F172A')
           .text('Sərnişin Manifesti və Qeydiyyat Məlumatları', margin, curY);
 

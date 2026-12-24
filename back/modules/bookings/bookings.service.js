@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import path from 'path';
 import prisma from '../../config/db.js';
 import env from '../../config/env.js';
 import { ROLES } from '../../config/constants.js';
@@ -11,8 +12,22 @@ import ledgerService from '../finance/ledger.service.js';
 import riskEngine from '../security/risk.engine.js';
 import { campaignsService } from '../campaigns/campaigns.service.js';
 import pricingEngine from '../tours/pricing.engine.js';
-import seatService, { parseVendorHoldSeats } from '../tours/seat.service.js';
+import seatService, { parseVendorHoldSeats, resolveTourCapacity } from '../tours/seat.service.js';
+import {
+  parseAdditionalCountries,
+  parseFlightDetails,
+  parseHotelOptions,
+  parseIntercityTransfers
+} from '../tours/tours.service.js';
+import {
+  OCCUPYING_BOOKING_STATUSES,
+  resolveVehicleSpec,
+  computeSeatCoordinates
+} from '../../config/vehicles.js';
 import { resolveCompanyPlan, getCommissionRateForTour, getPlanEntitlements } from '../subscriptions/plan.helper.js';
+import voucherService from '../vouchers/voucher.service.js';
+import { resolveRegionStops } from '../../config/azRegions.js';
+import cacheService from '../../utils/cache.js';
 
 function timingSafeTokenMatch(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -31,6 +46,673 @@ export function safeJsonArray(raw) {
   } catch {
     return [];
   }
+}
+
+export function parsePackageInclusions(raw) {
+  return safeJsonArray(raw)
+    .map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim()))
+    .filter(Boolean);
+}
+
+function formatBookingTourExtras(tour) {
+  if (!tour) return tour;
+  const isForeign = tour.type === 'FOREIGN';
+  return {
+    ...tour,
+    additionalCountries: parseAdditionalCountries(tour.additionalCountries, tour.destinationCountry || ''),
+    flightDetails: parseFlightDetails(tour.flightDetails),
+    hotelOptions: isForeign ? parseHotelOptions(tour.hotelOptions) : [],
+    intercityTransfers: isForeign ? parseIntercityTransfers(tour.intercityTransfers) : [],
+  };
+}
+
+function buildBookingPackageSnapshot(b) {
+  const packageId = b?.packageId || null;
+  const packageName = b?.packageName || null;
+  const rawPrice = b?.packageUnitPrice;
+  const numericPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== '' ? Number(rawPrice) : null;
+  const packageUnitPrice = numericPrice !== null && Number.isFinite(numericPrice) ? numericPrice : null;
+  const packageInclusions = parsePackageInclusions(b?.packageInclusions);
+
+  return {
+    packageId,
+    packageName,
+    packageUnitPrice,
+    packageInclusions,
+  };
+}
+
+export function getNormalizedAgencyRole(reqUser) {
+  if (!reqUser || reqUser.role !== ROLES.VENDOR) return null;
+  const normalized = String(reqUser.agencyRole || '').trim().toUpperCase();
+  return normalized || null;
+}
+
+export function assertGuideTourAccess(tour, reqUser) {
+  if (!reqUser || reqUser.role === ROLES.SUPERADMIN) return;
+  if (reqUser.role === ROLES.VENDOR) {
+    const agencyRole = getNormalizedAgencyRole(reqUser);
+    if (agencyRole === 'GUIDE') {
+      if (!tour || tour.guideId !== reqUser.id) {
+        throw ApiError.forbidden('Bu tura giriş icazəniz yoxdur. Yalnız sizə təhkim edilmiş turlara baxa bilərsiniz.');
+      }
+    }
+  }
+}
+
+const BAKU_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Baku',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function formatBakuDateStr(dateVal) {
+  if (!dateVal) return null;
+  const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  return BAKU_DATE_FORMATTER.format(d);
+}
+
+export function assertBookingEligibleForBoarding(booking, tourId, reqUser, { requireTourId = true } = {}) {
+  if (!booking) {
+    throw ApiError.notFound('Bilet tapılmadı.');
+  }
+
+  assertGuideTourAccess(booking.tour, reqUser);
+
+  if (requireTourId && !tourId) {
+    throw ApiError.badRequest('Tur seçimi mütləqdir.');
+  }
+
+  if (tourId && booking.tourId !== tourId) {
+    throw ApiError.badRequest(
+      `Bu bilet başqa tura aiddir. (Biletin turu: "${booking.tour?.title || booking.tourId}")`
+    );
+  }
+
+  const bookingStatus = String(booking.status || '').trim().toUpperCase();
+  if (['CANCELLED', 'REFUNDED', 'EXPIRED'].includes(bookingStatus)) {
+    throw ApiError.badRequest('Ləğv edilmiş, geri qaytarılmış və ya müddəti bitmiş bilet ilə minik mümkün deyil.');
+  }
+
+  const paymentStatus = String(booking.paymentStatus || '').trim().toUpperCase();
+  const totalAmount = Number(booking.totalAmount || 0);
+  const paidAmount = Number(booking.paidAmount || 0);
+  if (
+    bookingStatus === 'PENDING' ||
+    ['PENDING', 'FAILED', 'REFUNDED', 'EXPIRED'].includes(paymentStatus) ||
+    (totalAmount > 0 && paidAmount <= 0)
+  ) {
+    throw ApiError.badRequest('Ödənilməmiş bilet ilə minik mümkün deyil.');
+  }
+}
+
+export function buildBoardingWarnings(booking) {
+  const warnings = [];
+  let isNotTodayTour = false;
+  const startRaw = booking?.tour?.startDate || null;
+  const startStr = formatBakuDateStr(startRaw);
+
+  if (startStr) {
+    const todayStr = formatBakuDateStr(new Date());
+    const endRaw = booking?.tour?.endDate || startRaw;
+    const rawEndStr = formatBakuDateStr(endRaw) || startStr;
+    const endStr = rawEndStr < startStr ? startStr : rawEndStr;
+
+    if (todayStr && (todayStr < startStr || todayStr > endStr)) {
+      isNotTodayTour = true;
+      const [year, month, day] = startStr.split('-');
+      warnings.push(`Diqqət: Bu turun səfər tarixi bu gün deyil (${day}.${month}.${year}).`);
+    }
+  }
+
+  const totalAmount = Number(booking?.totalAmount || 0);
+  const paidAmount = Number(booking?.paidAmount || 0);
+  const remainingAmount = Number(
+    booking?.remainingAmount !== null && booking?.remainingAmount !== undefined
+      ? booking.remainingAmount
+      : Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100)
+  );
+  const paymentStatus = String(booking?.paymentStatus || '').trim().toUpperCase();
+  const hasRemainingDebt = remainingAmount > 0 && paymentStatus !== 'PAID';
+
+  if (hasRemainingDebt) {
+    warnings.push(`Diqqət: Müştərinin qalıq borcu var (${remainingAmount} AZN).`);
+  }
+
+  return {
+    isNotTodayTour,
+    tourStartDate: startRaw,
+    hasRemainingDebt,
+    remainingAmount,
+    warnings,
+  };
+}
+
+export function hasExplicitPassengerNames(booking) {
+  if (!booking?.passengersData) return false;
+  let rawList = [];
+  if (Array.isArray(booking.passengersData)) {
+    rawList = booking.passengersData;
+  } else if (typeof booking.passengersData === 'string') {
+    try {
+      const parsed = JSON.parse(booking.passengersData);
+      if (Array.isArray(parsed)) rawList = parsed;
+    } catch {
+      return false;
+    }
+  }
+
+  if (rawList.length <= 1) return false;
+
+  const baseName = [booking?.passengerName, booking?.passengerSurname]
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+    .toLowerCase();
+
+  const escapedBase = baseName ? baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+  const baseIndexedRegex = escapedBase ? new RegExp(`^${escapedBase}\\s*\\(\\d+\\)$`, 'i') : null;
+
+  const normalizedNames = [];
+  for (const item of rawList) {
+    const trimmed = typeof item?.fullName === 'string' ? item.fullName.trim() : '';
+    if (!trimmed) return false;
+
+    const lower = trimmed.toLowerCase();
+    if (/^(sərnişin|müştəri)(\s*\(\d+\)|\s+\d+)?$/i.test(lower)) {
+      return false;
+    }
+    if (baseIndexedRegex && baseIndexedRegex.test(lower)) {
+      return false;
+    }
+    normalizedNames.push(lower);
+  }
+
+  const distinctNames = new Set(normalizedNames);
+  return distinctNames.size > 1;
+}
+
+function runInBookingTx(fn) {
+  if (typeof prisma.$transaction === 'function') {
+    return prisma.$transaction(fn);
+  }
+  return fn(prisma);
+}
+
+async function acquireLockedBooking(tx, bookingId, fallbackBooking = null) {
+  if (!bookingId) return null;
+  const client = tx?.booking ? tx : prisma;
+  if (typeof tx?.$queryRaw === 'function') {
+    await tx.$queryRaw`SELECT id FROM \`Booking\` WHERE id = ${bookingId} FOR UPDATE`;
+  }
+  if (typeof client.booking?.findFirst === 'function' && (!fallbackBooking || typeof tx?.$queryRaw === 'function')) {
+    return client.booking.findFirst({
+      where: { id: bookingId, deletedAt: null },
+      include: { tour: true },
+    });
+  }
+  return fallbackBooking;
+}
+
+function normalizeSeatSelection(seatNumber = null, seatNumbers = null) {
+  if (Array.isArray(seatNumbers) && seatNumbers.length > 0) {
+    return seatNumbers.map((s) => Number(s)).filter((n) => Number.isFinite(n));
+  }
+  if (seatNumber !== undefined && seatNumber !== null && seatNumber !== '' && !Number.isNaN(Number(seatNumber))) {
+    return [Number(seatNumber)];
+  }
+  return [];
+}
+
+function resolveTargetSeatSet(passengers, seatNumber = null, seatNumbers = null) {
+  const normalizedSeats = normalizeSeatSelection(seatNumber, seatNumbers);
+  const hasExplicitSeats = normalizedSeats.length > 0;
+  if (hasExplicitSeats) {
+    const targetSeatSet = new Set(normalizedSeats);
+    const matched = passengers.filter((p) => targetSeatSet.has(Number(p.seatNumber)));
+    if (matched.length === 0) {
+      throw ApiError.badRequest('Seçilmiş oturacaq(lar) bu sifarişdə tapılmadı.');
+    }
+    return { targetSeatSet, matched, hasExplicitSeats: true };
+  }
+  return {
+    targetSeatSet: new Set(passengers.map((p) => Number(p.seatNumber))),
+    matched: passengers,
+    hasExplicitSeats: false,
+  };
+}
+
+export function buildBookingDocumentItems(bookingId, rawDocuments) {
+  const paths = safeJsonArray(rawDocuments);
+  return paths
+    .filter((p) => typeof p === 'string' && p.trim().length > 0)
+    .map((p) => {
+      const fileId = path.basename(p);
+      return {
+        fileId,
+        fileName: fileId,
+        downloadUrl: `/api/v1/bookings/${bookingId}/documents/${encodeURIComponent(fileId)}`,
+      };
+    });
+}
+
+function buildBalancePaymentUrl(bookingId, balanceToken) {
+  if (!bookingId || !balanceToken) return null;
+  const frontendUrl = (env.FRONTEND_WEB_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  return `${frontendUrl}/pay/balance/${bookingId}?token=${balanceToken}`;
+}
+
+function serializeTransactions(transactions) {
+  if (!Array.isArray(transactions)) return [];
+  return transactions.map((tx) => ({
+    ...tx,
+    amount: Number(tx.amount || 0),
+    commission: tx.commission !== null && tx.commission !== undefined ? Number(tx.commission) : null,
+    netAmount: tx.netAmount !== null && tx.netAmount !== undefined ? Number(tx.netAmount) : null,
+  }));
+}
+
+export function computeBookingCancelPreview(booking) {
+  const paidAmountNum = Number(booking?.paidAmount || 0);
+  const policyRule = '>=72 saat: 100%, 24-72 saat: 70%, <24 saat: 30%';
+
+  if (!booking) {
+    return {
+      canCancel: false,
+      reason: 'Rezervasiya tapılmadı.',
+      diffHours: 0,
+      refundPercent: 0,
+      refundAmount: 0,
+      retainedAmount: paidAmountNum,
+      paidAmount: paidAmountNum,
+      policyRule,
+    };
+  }
+
+  if (booking.status === 'CANCELLED') {
+    return {
+      canCancel: false,
+      reason: 'Bu rezervasiya artıq ləğv edilib.',
+      diffHours: 0,
+      refundPercent: 0,
+      refundAmount: 0,
+      retainedAmount: paidAmountNum,
+      paidAmount: paidAmountNum,
+      policyRule,
+    };
+  }
+
+  if (!booking.tour?.startDate) {
+    return {
+      canCancel: false,
+      reason: 'Turun başlama tarixi təyin edilməyib.',
+      diffHours: 0,
+      refundPercent: 0,
+      refundAmount: 0,
+      retainedAmount: paidAmountNum,
+      paidAmount: paidAmountNum,
+      policyRule,
+    };
+  }
+
+  const now = new Date();
+  const tourStart = new Date(booking.tour.startDate);
+  const diffHours = Number(((tourStart.getTime() - now.getTime()) / (1000 * 60 * 60)).toFixed(2));
+
+  if (diffHours <= 0) {
+    return {
+      canCancel: false,
+      reason: 'Başlamış və ya artıq keçmiş turları ləğv etmək olmaz.',
+      diffHours,
+      refundPercent: 0,
+      refundAmount: 0,
+      retainedAmount: paidAmountNum,
+      paidAmount: paidAmountNum,
+      policyRule,
+    };
+  }
+
+  let refundPercent = 30;
+  if (diffHours >= 72) {
+    refundPercent = 100;
+  } else if (diffHours >= 24) {
+    refundPercent = 70;
+  }
+
+  const refundAmount = Number(((paidAmountNum * refundPercent) / 100).toFixed(2));
+  const retainedAmount = Number((paidAmountNum - refundAmount).toFixed(2));
+
+  return {
+    canCancel: true,
+    reason: null,
+    diffHours,
+    refundPercent,
+    refundAmount,
+    retainedAmount,
+    paidAmount: paidAmountNum,
+    policyRule,
+  };
+}
+
+function sanitizePassengersForRole(passengers = [], reqUser = null) {
+  if (!Array.isArray(passengers)) return [];
+  if (!reqUser || reqUser.role === ROLES.SUPERADMIN || reqUser.role !== ROLES.VENDOR) {
+    return passengers;
+  }
+
+  const agencyRole = getNormalizedAgencyRole(reqUser);
+  if (agencyRole === 'OWNER' || agencyRole === 'MANAGER') {
+    return passengers;
+  }
+
+  if (agencyRole === 'ACCOUNTANT') {
+    return passengers.map((p) => {
+      const {
+        passportNumber: _pn,
+        passportUrl: _pu,
+        birthDate: _bd,
+        gender: _g,
+        emergencyPhone: _ep,
+        notes: _n,
+        ...rest
+      } = p;
+      return rest;
+    });
+  }
+
+  if (agencyRole === 'GUIDE') {
+    return passengers.map((p) => {
+      const {
+        passportNumber: _pn,
+        passportUrl: _pu,
+        birthDate: _bd,
+        gender: _g,
+        ...rest
+      } = p;
+      return rest;
+    });
+  }
+
+  return passengers.map((p) => ({
+    seatNumber: p.seatNumber,
+    fullName: p.fullName,
+    phone: p.phone,
+    isCheckedIn: p.isCheckedIn,
+    checkedInAt: p.checkedInAt || null,
+    checkedInBy: p.checkedInBy || null,
+  }));
+}
+
+export function sanitizeBookingForRole(payload, reqUser = null) {
+  if (!payload || !reqUser || reqUser.role === ROLES.SUPERADMIN || reqUser.role !== ROLES.VENDOR) {
+    return payload;
+  }
+
+  const agencyRole = getNormalizedAgencyRole(reqUser);
+  if (agencyRole === 'OWNER' || agencyRole === 'MANAGER') {
+    return payload;
+  }
+
+  if (agencyRole === 'ACCOUNTANT') {
+    const sanitizedPassengers = sanitizePassengersForRole(payload.passengers, reqUser);
+    return {
+      ...payload,
+      documents: [],
+      documentItems: [],
+      passengerPassport: null,
+      passengers: sanitizedPassengers,
+      ...(payload.passengersData !== undefined ? { passengersData: JSON.stringify(sanitizedPassengers) } : {}),
+      chatConversationId: null,
+      cancelPreview: payload.cancelPreview
+        ? {
+            ...payload.cancelPreview,
+            canCancel: false,
+            reason: 'Mühasib rolü sifarişi ləğv edə bilməz.',
+          }
+        : null,
+    };
+  }
+
+  if (agencyRole === 'GUIDE') {
+    const tourGuideId = payload.tour?.guideId ?? payload.guideId ?? null;
+    if (tourGuideId !== reqUser.id) {
+      throw ApiError.forbidden('Bu sifariş sizə təhkim edilmiş tura aid deyil.');
+    }
+
+    const sanitizedPassengers = sanitizePassengersForRole(payload.passengers, reqUser);
+    const remAmount = Number(payload.remainingAmount || 0);
+
+    return {
+      ...payload,
+      isFinancialMasked: true,
+      totalAmount: 0,
+      totalPrice: 0,
+      paidAmount: 0,
+      packageUnitPrice: null,
+      remainingAmount: remAmount,
+      hasRemainingDebt: remAmount > 0 && payload.paymentStatus !== 'PAID',
+      transactions: [],
+      installmentMonths: null,
+      installmentCardType: null,
+      balanceToken: null,
+      balancePaymentUrl: null,
+      documents: [],
+      documentItems: [],
+      passengerPassport: null,
+      passengers: sanitizedPassengers,
+      ...(payload.passengersData !== undefined ? { passengersData: JSON.stringify(sanitizedPassengers) } : {}),
+      chatConversationId: null,
+      cancelPreview: null,
+    };
+  }
+
+  throw ApiError.forbidden('Agentlik daxili rolunuz təyin edilməyib. Bu məlumatlara giriş icazəniz yoxdur.');
+}
+
+function parseDateBoundary(value, isEnd = false) {
+  if (!value) return null;
+  const str = String(value).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return new Date(`${str}T${isEnd ? '23:59:59.999' : '00:00:00.000'}Z`);
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function buildBookingSearchWhere({ companyId = null, query = {}, reqUser = null }) {
+  const {
+    tourId,
+    status,
+    tourType,
+    paymentStatus,
+    channel,
+    startDate,
+    endDate,
+    dateFrom,
+    dateTo,
+    dateType = 'booking',
+    tourDateFrom,
+    tourDateTo,
+    search,
+  } = query;
+
+  const where = {
+    deletedAt: null,
+  };
+  const andConditions = [];
+  const tourConditions = {};
+
+  if (companyId) {
+    where.companyId = companyId;
+  }
+  if (tourId) {
+    where.tourId = tourId;
+  }
+  if (paymentStatus) {
+    where.paymentStatus = paymentStatus;
+  }
+  if (channel) {
+    where.bookingChannel = channel;
+  }
+  if (tourType) {
+    tourConditions.type = tourType;
+  }
+
+  if (status && status !== 'ALL') {
+    if (status === 'PARTIALLY_PAID') {
+      andConditions.push({ status: { not: 'CANCELLED' } });
+      andConditions.push({
+        OR: [
+          { paymentStatus: 'PARTIALLY_PAID' },
+          { remainingAmount: { gt: 0 }, paidAmount: { gt: 0 } },
+        ],
+      });
+    } else {
+      where.status = status;
+    }
+  }
+
+  if (startDate || endDate) {
+    where.bookingDate = {};
+    const parsedStart = parseDateBoundary(startDate, false);
+    const parsedEnd = parseDateBoundary(endDate, true);
+    if (parsedStart) where.bookingDate.gte = parsedStart;
+    if (parsedEnd) where.bookingDate.lte = parsedEnd;
+  }
+
+  if (dateFrom || dateTo) {
+    const parsedFrom = parseDateBoundary(dateFrom, false);
+    const parsedTo = parseDateBoundary(dateTo, true);
+    if (parsedFrom || parsedTo) {
+      if (String(dateType).toLowerCase() === 'trip') {
+        tourConditions.startDate = { ...(tourConditions.startDate || {}) };
+        if (parsedFrom) tourConditions.startDate.gte = parsedFrom;
+        if (parsedTo) tourConditions.startDate.lte = parsedTo;
+      } else {
+        where.createdAt = { ...(where.createdAt || {}) };
+        if (parsedFrom) where.createdAt.gte = parsedFrom;
+        if (parsedTo) where.createdAt.lte = parsedTo;
+      }
+    }
+  }
+
+  if (tourDateFrom || tourDateTo) {
+    const parsedTourFrom = parseDateBoundary(tourDateFrom, false);
+    const parsedTourTo = parseDateBoundary(tourDateTo, true);
+    if (parsedTourFrom || parsedTourTo) {
+      tourConditions.startDate = { ...(tourConditions.startDate || {}) };
+      if (parsedTourFrom) tourConditions.startDate.gte = parsedTourFrom;
+      if (parsedTourTo) tourConditions.startDate.lte = parsedTourTo;
+    }
+  }
+
+  const agencyRole = getNormalizedAgencyRole(reqUser);
+  if (reqUser?.role === ROLES.VENDOR && agencyRole === 'GUIDE') {
+    tourConditions.guideId = reqUser.id;
+  }
+
+  if (Object.keys(tourConditions).length > 0) {
+    where.tour = { ...tourConditions, deletedAt: null };
+  }
+
+  if (search && String(search).trim()) {
+    const q = String(search).trim();
+    andConditions.push({
+      OR: [
+        { id: { contains: q } },
+        { passengerName: { contains: q } },
+        { passengerSurname: { contains: q } },
+        { contactNumber: { contains: q } },
+        { contactEmail: { contains: q } },
+        { busSeatNumber: { contains: q } },
+        { passengersData: { contains: q } },
+        { tour: { title: { contains: q } } },
+      ],
+    });
+  }
+
+  if (andConditions.length > 0) {
+    where.AND = andConditions;
+  }
+
+  return where;
+}
+
+async function resolveBookingFromQrToken(qrToken, bookingId = null, tourId = null, companyId = null) {
+  const rawInput = String(qrToken || bookingId || '').trim();
+  const explicitBookingId = bookingId ? String(bookingId).trim() : null;
+
+  if (!rawInput) {
+    throw ApiError.badRequest('QR token və ya bilet nömrəsi təqdim edilməlidir.');
+  }
+
+  let extractedToken = rawInput;
+  let extractedBookingId = explicitBookingId;
+
+  if (/^https?:\/\//i.test(rawInput) || rawInput.includes('/vouchers/')) {
+    try {
+      const parsedUrl = rawInput.startsWith('http')
+        ? new URL(rawInput)
+        : new URL(rawInput, 'http://localhost');
+      const queryBookingId = parsedUrl.searchParams.get('bookingId');
+      if (queryBookingId && !extractedBookingId) {
+        extractedBookingId = queryBookingId.trim();
+      }
+      const voucherMatch = parsedUrl.pathname.match(/\/vouchers\/([^/]+)\/verify/i);
+      if (voucherMatch && voucherMatch[1]) {
+        extractedToken = decodeURIComponent(voucherMatch[1]).trim();
+      }
+    } catch {
+      // Fallback to raw input matching
+    }
+  }
+
+  let verifiedBookingId = null;
+  if (extractedToken && extractedToken.includes('.')) {
+    try {
+      const verified = voucherService.verifySignedToken(extractedToken, extractedBookingId || null);
+      if (verified?.bookingId) {
+        verifiedBookingId = verified.bookingId;
+      }
+    } catch (err) {
+      if (/^https?:\/\//i.test(rawInput) || rawInput.includes('/vouchers/')) {
+        throw err;
+      }
+    }
+  }
+
+  const orConditions = [];
+  if (verifiedBookingId) {
+    orConditions.push({ id: verifiedBookingId });
+  }
+  if (extractedBookingId) {
+    orConditions.push({ id: extractedBookingId });
+  }
+  if (extractedToken) {
+    orConditions.push({ qrToken: extractedToken });
+    orConditions.push({ id: extractedToken });
+  }
+
+  const booking = await prisma.booking.findFirst({
+    where: {
+      OR: orConditions,
+      deletedAt: null,
+    },
+    include: { tour: true },
+  });
+
+  if (!booking) {
+    throw ApiError.notFound('Bilet tapılmadı və ya etibarsızdır.');
+  }
+
+  if (companyId && booking.companyId !== companyId) {
+    throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
+  }
+
+  return booking;
 }
 
 export function parseBookingPassengers(b) {
@@ -73,13 +755,31 @@ export function parseBookingPassengers(b) {
     }
   }
 
-  return passList.map((p, idx) => ({
-    seatNumber: p?.seatNumber !== undefined && p?.seatNumber !== null ? Number(p.seatNumber) : idx + 1,
-    fullName: p?.fullName || [b?.passengerName, b?.passengerSurname].filter(Boolean).join(' ').trim() || `Sərnişin ${idx + 1}`,
-    phone: p?.phone || b?.contactNumber || '',
-    finCode: p?.finCode || b?.passengerPassport || '',
-    isCheckedIn: p?.isCheckedIn !== undefined ? Boolean(p.isCheckedIn) : Boolean(b?.isCheckedIn),
-  }));
+  const bookingCheckedAt = b?.checkedInAt
+    ? (b.checkedInAt instanceof Date ? b.checkedInAt.toISOString() : b.checkedInAt)
+    : null;
+
+  return passList.map((p, idx) => {
+    const finVal = p?.finCode || p?.idNumber || b?.passengerPassport || '';
+    const isChecked = p?.isCheckedIn !== undefined ? Boolean(p.isCheckedIn) : Boolean(b?.isCheckedIn);
+
+    return {
+      seatNumber: p?.seatNumber !== undefined && p?.seatNumber !== null ? Number(p.seatNumber) : idx + 1,
+      fullName: p?.fullName || [b?.passengerName, b?.passengerSurname].filter(Boolean).join(' ').trim() || `Sərnişin ${idx + 1}`,
+      phone: p?.phone || b?.contactNumber || '',
+      finCode: finVal,
+      idNumber: p?.idNumber || finVal,
+      passportNumber: p?.passportNumber || '',
+      passportUrl: p?.passportUrl || '',
+      birthDate: p?.birthDate || '',
+      gender: p?.gender || '',
+      emergencyPhone: p?.emergencyPhone || '',
+      notes: p?.notes || '',
+      isCheckedIn: isChecked,
+      checkedInAt: isChecked ? (p?.checkedInAt || bookingCheckedAt) : null,
+      checkedInBy: isChecked ? (p?.checkedInBy || b?.checkedInBy || null) : null,
+    };
+  });
 }
 
 export async function attachUsersToBookings(bookings = []) {
@@ -123,63 +823,31 @@ export async function attachUsersToBookings(bookings = []) {
 
     return {
       ...b,
+      ...(b.tour ? { tour: formatBookingTourExtras(b.tour) } : {}),
+      ...buildBookingPackageSnapshot(b),
       bookingCode: b.id,
       bookingNumber: b.id,
       totalAmount,
       totalPrice: totalAmount,
       paidAmount,
       remainingAmount,
+      hasRemainingDebt: remainingAmount > 0 && b.paymentStatus !== 'PAID',
+      balancePaymentUrl: buildBalancePaymentUrl(b.id, b.balanceToken),
+      guideId: b.tour?.guideId || null,
+      guideName: b.tour?.guide?.name || '',
+      guidePhone: b.tour?.guide?.phoneNumber || '',
       passengers,
       documents: safeJsonArray(b.documents),
+      documentItems: buildBookingDocumentItems(b.id, b.documents),
       user: emailKey ? userMap.get(emailKey) || null : null,
-      transactions: Array.isArray(b.transactions)
-        ? b.transactions.map((tx) => ({
-            ...tx,
-            amount: Number(tx.amount || 0),
-            commission: tx.commission !== null && tx.commission !== undefined ? Number(tx.commission) : null,
-            netAmount: tx.netAmount !== null && tx.netAmount !== undefined ? Number(tx.netAmount) : null,
-          }))
-        : [],
+      transactions: serializeTransactions(b.transactions),
     };
   });
 }
 
 class BookingsService {
-  async getAll(filters = {}, companyId = null) {
-    const { tourType, paymentStatus, channel, startDate, endDate, search } = filters;
-
-    const where = {
-      deletedAt: null
-    };
-
-    if (companyId) {
-      where.companyId = companyId;
-    }
-    if (paymentStatus) {
-      where.paymentStatus = paymentStatus;
-    }
-    if (channel) {
-      where.bookingChannel = channel;
-    }
-    if (tourType) {
-      where.tour = { type: tourType, deletedAt: null };
-    }
-    if (startDate || endDate) {
-      where.bookingDate = {};
-      if (startDate) where.bookingDate.gte = new Date(startDate);
-      if (endDate) where.bookingDate.lte = new Date(endDate);
-    }
-    if (search) {
-      where.OR = [
-        { id: { contains: search } },
-        { passengerName: { contains: search } },
-        { passengerSurname: { contains: search } },
-        { contactEmail: { contains: search } },
-        { contactNumber: { contains: search } },
-        { busSeatNumber: { contains: search } },
-        { passengersData: { contains: search } }
-      ];
-    }
+  async getAll(filters = {}, companyId = null, reqUser = null) {
+    const where = buildBookingSearchWhere({ companyId, query: filters, reqUser });
 
     const bookings = await prisma.booking.findMany({
       where,
@@ -193,8 +861,22 @@ class BookingsService {
             endDate: true,
             meetingPointAddress: true,
             busPlateNumber: true,
+            busCapacity: true,
+            transportType: true,
             driverName: true,
-            driverPhone: true
+            driverPhone: true,
+            guideId: true,
+            destinationCountry: true,
+            additionalCountries: true,
+            hotelName: true,
+            hotelCategory: true,
+            hotelOptions: true,
+            intercityTransfers: true,
+            flightIncluded: true,
+            flightDetails: true,
+            guide: {
+              select: { id: true, name: true, phoneNumber: true }
+            }
           }
         },
         company: {
@@ -207,7 +889,8 @@ class BookingsService {
       orderBy: { bookingDate: 'desc' }
     });
 
-    return attachUsersToBookings(bookings);
+    const attached = await attachUsersToBookings(bookings);
+    return attached.map((item) => sanitizeBookingForRole(item, reqUser));
   }
 
   async getById(id, optionsOrCompanyId = null) {
@@ -245,7 +928,9 @@ class BookingsService {
             availableBalance: true
           }
         },
-        transactions: true
+        transactions: {
+          orderBy: { createdAt: 'desc' }
+        }
       }
     });
 
@@ -255,8 +940,41 @@ class BookingsService {
       if (booking.companyId !== optionsOrCompanyId) {
         throw ApiError.forbidden('Bu rezervasiyaya baxmaq üçün icazəniz yoxdur.');
       }
-      return booking;
+      return {
+        ...booking,
+        ...(booking.tour ? { tour: formatBookingTourExtras(booking.tour) } : {}),
+        ...buildBookingPackageSnapshot(booking),
+      };
     }
+
+    const totalAmount = Number(booking.totalAmount || 0);
+    const paidAmount = Number(booking.paidAmount || 0);
+    const remainingAmount = Number(
+      booking.remainingAmount !== null && booking.remainingAmount !== undefined
+        ? booking.remainingAmount
+        : Math.max(0, totalAmount - paidAmount)
+    );
+
+    const enriched = {
+      ...booking,
+      ...(booking.tour ? { tour: formatBookingTourExtras(booking.tour) } : {}),
+      ...buildBookingPackageSnapshot(booking),
+      bookingCode: booking.id,
+      bookingNumber: booking.id,
+      totalAmount,
+      totalPrice: totalAmount,
+      paidAmount,
+      remainingAmount,
+      hasRemainingDebt: remainingAmount > 0 && booking.paymentStatus !== 'PAID',
+      balancePaymentUrl: buildBalancePaymentUrl(booking.id, booking.balanceToken),
+      guideId: booking.tour?.guideId || null,
+      guideName: booking.tour?.guide?.name || '',
+      guidePhone: booking.tour?.guide?.phoneNumber || '',
+      passengers: parseBookingPassengers(booking),
+      documents: safeJsonArray(booking.documents),
+      documentItems: buildBookingDocumentItems(booking.id, booking.documents),
+      transactions: serializeTransactions(booking.transactions),
+    };
 
     if (optionsOrCompanyId && typeof optionsOrCompanyId === 'object') {
       const { user = null, balanceToken = null } = optionsOrCompanyId;
@@ -277,23 +995,33 @@ class BookingsService {
         throw ApiError.forbidden('Bu rezervasiyaya baxmaq üçün icazəniz yoxdur.');
       }
 
+      if (user?.role === ROLES.VENDOR && !isOwner) {
+        assertGuideTourAccess(booking.tour, user);
+      }
+
       if (!isSuperAdmin && !isCompanyStaff) {
         const sanitizeCompany = (c) => {
           if (!c) return c;
           const { iban, voen, availableBalance, ...safe } = c;
           return safe;
         };
-        booking.company = sanitizeCompany(booking.company);
-        if (booking.tour?.company) {
-          booking.tour.company = sanitizeCompany(booking.tour.company);
+        enriched.company = sanitizeCompany(enriched.company);
+        if (enriched.tour?.company) {
+          enriched.tour.company = sanitizeCompany(enriched.tour.company);
         }
         if (!user) {
-          delete booking.balanceToken;
+          delete enriched.balanceToken;
+          enriched.documents = [];
+          enriched.documentItems = [];
         }
+      }
+
+      if (user?.role === ROLES.VENDOR && !isOwner) {
+        return sanitizeBookingForRole(enriched, user);
       }
     }
 
-    return booking;
+    return enriched;
   }
 
   async create(data, companyId = null, bookingChannel = 'PLATFORM', files = [], reqUser = null) {
@@ -320,12 +1048,21 @@ class BookingsService {
 
     // Dinamik qiymətləndirmə (pricingEngine ilə vahid hesablama)
     const startDate = new Date(tour.startDate);
+    const requestedPackageId = typeof data.packageId === 'string'
+      ? (data.packageId.trim() || null)
+      : (data.packageId || null);
+    const requestedHotelId = typeof data.hotelId === 'string'
+      ? (data.hotelId.trim() || null)
+      : (data.hotelId || null);
     const pricing = await pricingEngine.calculateFinalPrice({
       tourId: data.tourId,
       seats: requestedSeats,
       loyaltyPoints: customer?.loyaltyPoints || 0,
       promoCode: null,
-      targetCurrency: 'AZN'
+      targetCurrency: 'AZN',
+      packageId: requestedPackageId,
+      hotelId: requestedHotelId,
+      requirePackage: (tour.pricingMode || 'SINGLE') === 'PACKAGES'
     });
 
     let totalAmount = pricing.totalAmountAZN;
@@ -442,7 +1179,7 @@ class BookingsService {
     // --- DOUBLE DEFENSE CONCURRENCY LOCKING INSIDE ATOMIC TRANSACTION ---
     const result = await prisma.$transaction(async (tx) => {
       const activeBookings = await tx.booking.findMany({
-        where: { tourId: data.tourId, status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null },
+        where: { tourId: data.tourId, status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null },
         select: {
           id: true,
           seats: true,
@@ -450,14 +1187,67 @@ class BookingsService {
           status: true,
           paymentStatus: true,
           paidAmount: true,
-          contactEmail: true
+          contactEmail: true,
+          qrToken: true
         }
       });
 
+      const liveTour = tx.tour
+        ? await tx.tour.findUnique({
+            where: { id: data.tourId },
+            select: {
+              type: true,
+              transportType: true,
+              busCapacity: true,
+              maxParticipants: true,
+              vendorHoldSeats: true
+            }
+          })
+        : null;
+
+      const tourType = liveTour?.type || tour.type;
+      const spec = resolveVehicleSpec(
+        liveTour?.transportType ?? tour.transportType,
+        liveTour?.busCapacity ?? tour.busCapacity
+      );
+      const physicalBusCapacity =
+        liveTour?.busCapacity ||
+        tour.busCapacity ||
+        liveTour?.maxParticipants ||
+        tour.maxParticipants ||
+        (tourType === 'DOMESTIC' ? spec.defaultCapacity : 30);
+
       const normalizedEmail = String(data.contactEmail || reqUser?.email || '').trim().toLowerCase();
-      const requestedSeatList = busSeatNumber
+      const rawSeatTokens = busSeatNumber
         ? busSeatNumber.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
+
+      let requestedSeatNums = [];
+      let normalizedBusSeatNumber = busSeatNumber;
+
+      if (tourType === 'DOMESTIC' && rawSeatTokens.length > 0) {
+        if (rawSeatTokens.length !== requestedSeats) {
+          throw ApiError.badRequest(
+            `Seçilmiş oturacaqların sayı (${rawSeatTokens.length}) sifariş edilən yer sayı (${requestedSeats}) ilə uyğun gəlmir.`
+          );
+        }
+
+        const seenRequested = new Set();
+        for (const token of rawSeatTokens) {
+          const seatNum = Number(token);
+          if (!Number.isInteger(seatNum) || seatNum < 1 || seatNum > physicalBusCapacity) {
+            throw ApiError.badRequest(
+              `Etibarsız oturacaq nömrəsi (#${token}). Oturacaq 1 ilə ${physicalBusCapacity} arasında tam ədəd olmalıdır.`
+            );
+          }
+          if (seenRequested.has(seatNum)) {
+            throw ApiError.badRequest(`Təkrarlanan oturacaq nömrəsi (#${seatNum}) seçilə bilməz.`);
+          }
+          seenRequested.add(seatNum);
+          requestedSeatNums.push(seatNum);
+        }
+        normalizedBusSeatNumber = requestedSeatNums.join(',');
+      }
 
       let reusablePendingBooking = null;
       if (normalizedEmail) {
@@ -468,11 +1258,14 @@ class BookingsService {
           if (String(b.contactEmail || '').trim().toLowerCase() !== normalizedEmail) {
             return false;
           }
-          if (requestedSeatList.length > 0 && b.busSeatNumber) {
-            const bSeats = b.busSeatNumber.split(',').map((x) => x.trim()).filter(Boolean);
-            return requestedSeatList.some((s) => bSeats.includes(s));
+          if (requestedSeatNums.length > 0 && b.busSeatNumber) {
+            const bSeats = b.busSeatNumber
+              .split(',')
+              .map((x) => parseInt(x.trim(), 10))
+              .filter((n) => Number.isInteger(n) && n > 0);
+            return requestedSeatNums.some((s) => bSeats.includes(s));
           }
-          return requestedSeatList.length === 0 && !b.busSeatNumber;
+          return rawSeatTokens.length === 0 && !b.busSeatNumber;
         }) || null;
       }
 
@@ -480,16 +1273,18 @@ class BookingsService {
         ? activeBookings.filter((b) => b.id !== reusablePendingBooking.id)
         : activeBookings;
 
-      const liveTour = tx.tour
-        ? await tx.tour.findUnique({
-            where: { id: data.tourId },
-            select: { maxParticipants: true, vendorHoldSeats: true }
-          })
-        : null;
-      const effectiveMaxParticipants = liveTour?.maxParticipants ?? tour.maxParticipants;
-      const vendorHoldMap = new Map(
-        parseVendorHoldSeats(liveTour?.vendorHoldSeats ?? tour.vendorHoldSeats).map((h) => [h.seatNumber, h])
+      const validVendorHolds = parseVendorHoldSeats(liveTour?.vendorHoldSeats ?? tour.vendorHoldSeats).filter(
+        (h) => h.seatNumber >= 1 && h.seatNumber <= physicalBusCapacity
       );
+      const vendorHoldMap = new Map(validVendorHolds.map((h) => [h.seatNumber, h]));
+
+      const rawMaxParticipants = liveTour?.maxParticipants ?? tour.maxParticipants;
+      const computedSellable = tourType === 'DOMESTIC'
+        ? Math.max(0, physicalBusCapacity - vendorHoldMap.size)
+        : rawMaxParticipants;
+      const effectiveMaxParticipants = tourType === 'DOMESTIC' && Number.isFinite(Number(rawMaxParticipants))
+        ? Math.min(Number(rawMaxParticipants), computedSellable)
+        : rawMaxParticipants;
 
       const currentSoldSeats = otherActiveBookings.reduce((sum, b) => sum + b.seats, 0);
 
@@ -498,33 +1293,49 @@ class BookingsService {
         throw ApiError.badRequest(`Kifayət qədər boş yer yoxdur (Paralel sifariş). Qalan yer sayı: ${available}`);
       }
 
-      if (tour.type === 'DOMESTIC' && requestedSeatList.length > 0) {
-        for (const rawSeat of requestedSeatList) {
-          const parsedSeatNum = parseInt(rawSeat, 10);
-          if (!isNaN(parsedSeatNum) && vendorHoldMap.has(parsedSeatNum)) {
-            const hold = vendorHoldMap.get(parsedSeatNum);
-            throw ApiError.badRequest(
-              `Seçilmiş oturacaq (#${parsedSeatNum}) xidməti yer kimi bloklanıb (${hold.reason || 'Xidməti Yer'}).`
+      if (tourType === 'DOMESTIC' && requestedSeatNums.length > 0) {
+        const takenSeats = new Set();
+        for (const b of otherActiveBookings) {
+          if (b.busSeatNumber) {
+            for (const rawS of b.busSeatNumber.split(',')) {
+              const parsed = parseInt(rawS.trim(), 10);
+              if (Number.isInteger(parsed) && parsed > 0) {
+                takenSeats.add(parsed);
+              }
+            }
+          }
+        }
+
+        const nowMs = Date.now();
+        for (const seatNum of requestedSeatNums) {
+          if (vendorHoldMap.has(seatNum)) {
+            const hold = vendorHoldMap.get(seatNum);
+            throw ApiError.conflict(
+              `Seçilmiş oturacaq (#${seatNum}) xidməti yer kimi bloklanıb (${hold.reason || 'Xidməti Yer'}).`
+            );
+          }
+
+          if (takenSeats.has(seatNum)) {
+            throw ApiError.conflict(`Seçilmiş oturacaq (#${seatNum}) artıq başqa sifarişdə bron edilib.`);
+          }
+
+          const lock = seatService?.seatLocks?.get(`${data.tourId}:${seatNum}`);
+          if (
+            lock &&
+            !lock.isVendorHold &&
+            lock.expiresAt > nowMs &&
+            lock.userId &&
+            reqUser?.id &&
+            lock.userId !== reqUser.id
+          ) {
+            throw ApiError.conflict(
+              `Seçilmiş oturacaq (#${seatNum}) hazırda başqa istifadəçi tərəfindən müvəqqəti kilidlənib.`
             );
           }
         }
       }
 
-      if (tour.type === 'DOMESTIC' && busSeatNumber) {
-        const takenSeats = new Set();
-        for (const b of otherActiveBookings) {
-          if (b.busSeatNumber) {
-            for (const s of b.busSeatNumber.split(',').map((x) => x.trim()).filter(Boolean)) {
-              takenSeats.add(s);
-            }
-          }
-        }
-        for (const seatNum of requestedSeatList) {
-          if (takenSeats.has(seatNum)) {
-            throw ApiError.badRequest(`Seçilmiş oturacaq (${seatNum}) artıq başqa sifarişdə bron edilib.`);
-          }
-        }
-      }
+      const qrToken = reusablePendingBooking?.qrToken || `QR-${crypto.randomBytes(12).toString('hex').toUpperCase()}`;
 
       const bookingPayload = {
         tourId: data.tourId,
@@ -535,7 +1346,7 @@ class BookingsService {
         contactNumber: data.contactNumber,
         contactEmail: data.contactEmail,
         seats: requestedSeats,
-        busSeatNumber,
+        busSeatNumber: normalizedBusSeatNumber,
         status: isPendingPayment ? 'PENDING' : 'CONFIRMED',
         paymentStatus,
         paymentType: isDeposit ? 'DEPOSIT' : 'FULL',
@@ -545,9 +1356,14 @@ class BookingsService {
         depositDueDate,
         depositPaidAt: isDeposit && paidAmount > 0 ? new Date() : null,
         balanceToken,
+        qrToken,
         installmentMonths: parseInt(data.installmentMonths, 10) || 1,
         installmentCardType: data.installmentCardType || null,
         promoCode: validatedCampaign ? validatedCampaign.promoCode : null,
+        packageId: pricing.packageId || null,
+        packageName: pricing.packageName || null,
+        packageUnitPrice: pricing.packagePrice !== undefined && pricing.packagePrice !== null && pricing.packageId && Number.isFinite(Number(pricing.packagePrice)) ? Number(pricing.packagePrice) : null,
+        packageInclusions: (pricing.packageId || (Array.isArray(pricing.packageInclusions) && pricing.packageInclusions.length > 0)) && Array.isArray(pricing.packageInclusions) ? JSON.stringify(pricing.packageInclusions) : null,
         passengersData,
         documents: JSON.stringify(documentPaths),
         bookingChannel
@@ -592,31 +1408,11 @@ class BookingsService {
           description: `${tour.title} turu üçün ${isDeposit ? '30% Depozit' : 'Tam Ödənişli'} Bilet Satışı`
         }, tx);
 
-        const isEscrow = Boolean(tour.endDate && new Date(tour.endDate) > new Date());
+        // Müştəri ödənişi dərhal agentliyin əsas mövcud balansına əlavə olunur
         await tx.company.update({
           where: { id: targetCompanyId },
-          data: isEscrow
-            ? { pendingBalance: { increment: netAmount } }
-            : { availableBalance: { increment: netAmount } }
+          data: { availableBalance: { increment: netAmount } }
         });
-
-        if (validatedCampaign) {
-          await tx.campaign.update({
-            where: { id: validatedCampaign.id },
-            data: { usedCount: { increment: 1 } }
-          });
-
-          if (usageUserId) {
-            const cuId = await generateUniqueId('CPU', 'campaignUsage');
-            await tx.campaignUsage.create({
-              data: {
-                id: cuId,
-                campaignId: validatedCampaign.id,
-                userId: usageUserId
-              }
-            });
-          }
-        }
 
         if (customer) {
           const pointsEarned = tour.type === 'DOMESTIC' ? 10 : 20;
@@ -638,8 +1434,17 @@ class BookingsService {
         }
       }
 
+      if (!isPendingPayment && validatedCampaign) {
+        await campaignsService.recordPromoUsageInTx(tx, {
+          promoCode: validatedCampaign.promoCode,
+          userId: usageUserId
+        });
+      }
+
       return newBooking;
     });
+
+    cacheService.clear();
 
     // Clear seatLocks for booked seats on booking creation
     if (tour.type === 'DOMESTIC' && busSeatNumber && seatService?.seatLocks) {
@@ -700,7 +1505,7 @@ class BookingsService {
     const isVendor =
       reqUser.role === ROLES.VENDOR &&
       reqUser.companyId === booking.companyId &&
-      ['OWNER', 'MANAGER'].includes((reqUser.agencyRole || 'OWNER').toUpperCase());
+      ['OWNER', 'MANAGER'].includes(String(reqUser.agencyRole || '').trim().toUpperCase());
     const isCustomer = Boolean(
       reqUser.email &&
       booking.contactEmail &&
@@ -752,6 +1557,7 @@ class BookingsService {
         data: {
           status: 'CANCELLED',
           paymentStatus: nextPaymentStatus,
+          remainingAmount: 0,
           deleteReason: reason || 'Ləğv edildi'
         }
       });
@@ -788,9 +1594,9 @@ class BookingsService {
         });
         const currentPending = Math.max(0, Number(companyRecord?.pendingBalance || 0));
         const currentAvailable = Math.max(0, Number(companyRecord?.availableBalance || 0));
-        const tourNotEnded = !booking.tour?.endDate || new Date(booking.tour.endDate) > new Date();
 
-        const pendingDecrement = (tourNotEnded && currentPending > 0)
+        // Yeni ödənişlər birbaşa availableBalance-a düşdüyü üçün əvvəlcə varsa köhnə pendingBalance, sonra əsas balansdan çıxılır
+        const pendingDecrement = currentPending > 0
           ? Math.min(currentPending, refundNet)
           : 0;
         const remainingToDecrement = Math.max(0, Math.round((refundNet - pendingDecrement) * 100) / 100);
@@ -840,8 +1646,29 @@ class BookingsService {
         }
       }
 
+      if (booking.status === 'CONFIRMED' && booking.promoCode) {
+        await campaignsService.revertPromoUsageInTx(tx, { promoCode: booking.promoCode });
+      }
+
       return updated;
     });
+
+    cacheService.clear();
+
+    if (booking.tour?.type === 'DOMESTIC' && booking.busSeatNumber) {
+      const seatsArray = String(booking.busSeatNumber)
+        .split(',')
+        .map((s) => parseInt(s.trim(), 10))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      if (seatsArray.length > 0) {
+        if (seatService?.seatLocks) {
+          for (const sNum of seatsArray) {
+            seatService.seatLocks.delete(`${booking.tourId}:${sNum}`);
+          }
+        }
+        notificationsService.broadcastSeatReleased(booking.tourId, seatsArray);
+      }
+    }
 
     const nextInLine = await prisma.waitingList.findFirst({
       where: { tourId: booking.tourId },
@@ -875,8 +1702,10 @@ class BookingsService {
     };
   }
 
-  async exportBookingsToExcel(filters = {}, companyId = null) {
-    const bookings = await this.getAll(filters, companyId);
+  async exportBookingsToExcel(filters = {}, companyId = null, reqUser = null) {
+    const bookings = companyId
+      ? await this.getVendorBookings(companyId, filters, reqUser)
+      : await this.getAll(filters, companyId, reqUser);
 
     const columns = [
       { header: 'Bilet ID', key: 'id', width: 15 },
@@ -884,8 +1713,10 @@ class BookingsService {
       { header: 'Telefon', key: 'contactNumber', width: 15 },
       { header: 'Email', key: 'contactEmail', width: 25 },
       { header: 'Turun Adı', key: 'tourTitle', width: 25 },
+      { header: 'Paket', key: 'packageName', width: 18 },
       { header: 'Tur ID', key: 'tourId', width: 15 },
       { header: 'Tarix', key: 'bookingDate', width: 15 },
+      { header: 'Status', key: 'status', width: 15 },
       { header: 'Ödəniş Statusu', key: 'paymentStatus', width: 15 },
       { header: 'Yer Sayı', key: 'seats', width: 10 },
       { header: 'Ödənilən (AZN)', key: 'paidAmount', width: 15 },
@@ -893,70 +1724,60 @@ class BookingsService {
       { header: 'Platforma Kanalı', key: 'bookingChannel', width: 15 }
     ];
 
-    const formattedData = bookings.map((b) => ({
-      id: b.id,
-      passengerName: `${b.passengerName} ${b.passengerSurname}`,
-      contactNumber: b.contactNumber,
-      contactEmail: b.contactEmail,
-      tourTitle: b.tour ? b.tour.title : 'N/A',
-      tourId: b.tourId,
-      bookingDate: b.bookingDate.toISOString().split('T')[0],
-      paymentStatus: b.paymentStatus,
-      seats: b.seats,
-      paidAmount: b.paidAmount,
-      remainingAmount: b.remainingAmount,
-      bookingChannel: b.bookingChannel
-    }));
+    const formattedData = bookings.map((b) => {
+      const rawDate = b.bookingDate || b.createdAt;
+      const formattedDate = rawDate ? new Date(rawDate).toISOString().split('T')[0] : '';
+      return {
+        id: b.id,
+        passengerName: `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim(),
+        contactNumber: b.contactNumber,
+        contactEmail: b.contactEmail,
+        tourTitle: b.tour?.title || b.tourTitle || 'N/A',
+        packageName: b.packageName || '—',
+        tourId: b.tourId,
+        bookingDate: formattedDate,
+        status: b.status,
+        paymentStatus: b.paymentStatus,
+        seats: b.seats,
+        paidAmount: b.paidAmount,
+        remainingAmount: b.remainingAmount,
+        bookingChannel: b.bookingChannel
+      };
+    });
 
     return generateExcel(formattedData, columns, 'Rezervasiyalar');
   }
 
   // --- VENDOR SPECIFIC METHODS ---
 
-  async getVendorBookings(companyId, query = {}) {
-    const { tourId, status, search } = query;
-
-    const where = {
-      companyId,
-      deletedAt: null
+  _formatVendorBookingTour(tour) {
+    if (!tour) return null;
+    const {
+      busCapacity,
+      sellableCapacity,
+      vendorHoldCount,
+      spec,
+      vehicleLabel
+    } = resolveTourCapacity(tour);
+    const { vendorHoldSeats: _rawVendorHoldSeats, ...tourBase } = tour;
+    const isForeign = tour.type === 'FOREIGN';
+    return {
+      ...tourBase,
+      additionalCountries: parseAdditionalCountries(tour.additionalCountries, tour.destinationCountry || ''),
+      flightDetails: parseFlightDetails(tour.flightDetails),
+      hotelOptions: isForeign ? parseHotelOptions(tour.hotelOptions) : [],
+      intercityTransfers: isForeign ? parseIntercityTransfers(tour.intercityTransfers) : [],
+      busCapacity,
+      sellableCapacity,
+      maxParticipants: sellableCapacity,
+      vendorHoldCount,
+      vehicleLabel,
+      transportType: spec.code
     };
+  }
 
-    if (tourId) where.tourId = tourId;
-    if (status && status !== 'ALL') {
-      if (status === 'PARTIALLY_PAID') {
-        where.OR = [
-          { status: 'PARTIALLY_PAID' },
-          { paymentStatus: 'PARTIALLY_PAID' },
-          { paymentType: 'DEPOSIT' }
-        ];
-      } else {
-        where.status = status;
-      }
-    } else {
-      where.NOT = {
-        status: { in: ['PENDING', 'EXPIRED'] },
-        paidAmount: 0
-      };
-    }
-
-    if (search) {
-      const searchConditions = [
-        { id: { contains: search } },
-        { passengerName: { contains: search } },
-        { passengerSurname: { contains: search } },
-        { contactNumber: { contains: search } },
-        { contactEmail: { contains: search } }
-      ];
-      if (where.OR) {
-        where.AND = [
-          { OR: where.OR },
-          { OR: searchConditions }
-        ];
-        delete where.OR;
-      } else {
-        where.OR = searchConditions;
-      }
-    }
+  async getVendorBookings(companyId, query = {}, reqUser = null) {
+    const where = buildBookingSearchWhere({ companyId, query, reqUser });
 
     const bookings = await prisma.booking.findMany({
       where,
@@ -965,12 +1786,29 @@ class BookingsService {
           select: {
             id: true,
             title: true,
+            type: true,
             startDate: true,
             endDate: true,
             meetingPointAddress: true,
             busPlateNumber: true,
+            busCapacity: true,
+            maxParticipants: true,
+            vendorHoldSeats: true,
+            transportType: true,
+            driverName: true,
             driverPhone: true,
-            destinationCountry: true
+            guideId: true,
+            destinationCountry: true,
+            additionalCountries: true,
+            hotelName: true,
+            hotelCategory: true,
+            hotelOptions: true,
+            intercityTransfers: true,
+            flightIncluded: true,
+            flightDetails: true,
+            guide: {
+              select: { id: true, name: true, phoneNumber: true }
+            }
           }
         },
         transactions: {
@@ -981,42 +1819,20 @@ class BookingsService {
     });
 
     return bookings.map((b) => {
-      let passList = [];
-      if (b.passengersData) {
-        try { passList = JSON.parse(b.passengersData); } catch (e) {}
-      }
-
-      if (!passList || passList.length === 0) {
-        const seatNums = b.busSeatNumber
-          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
-          : [];
-        if (seatNums.length > 0) {
-          passList = seatNums.map((seatNum, idx) => ({
-            seatNumber: seatNum,
-            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
-            phone: b.contactNumber,
-            finCode: b.passengerPassport || '',
-            isCheckedIn: b.isCheckedIn
-          }));
-        } else {
-          const seatsCount = b.seats || 1;
-          passList = Array.from({ length: seatsCount }, (_, idx) => ({
-            seatNumber: idx + 1,
-            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
-            phone: b.contactNumber,
-            finCode: b.passengerPassport || '',
-            isCheckedIn: b.isCheckedIn
-          }));
-        }
-      }
-
+      const passList = parseBookingPassengers(b);
+      const formattedTour = this._formatVendorBookingTour(b.tour);
       const totalAmount = Number(b.totalAmount || 0);
       const paidAmount = Number(b.paidAmount || 0);
-      const remainingAmount = Number(b.remainingAmount !== null && b.remainingAmount !== undefined ? b.remainingAmount : Math.max(0, totalAmount - paidAmount));
+      const remainingAmount = Number(
+        b.remainingAmount !== null && b.remainingAmount !== undefined
+          ? b.remainingAmount
+          : Math.max(0, totalAmount - paidAmount)
+      );
 
-      return {
+      const mapped = {
         id: b.id,
         bookingNumber: b.id,
+        ...buildBookingPackageSnapshot(b),
         userId: b.contactEmail,
         passengerName: b.passengerName,
         passengerSurname: b.passengerSurname,
@@ -1024,12 +1840,23 @@ class BookingsService {
         contactNumber: b.contactNumber,
         contactEmail: b.contactEmail,
         tourId: b.tourId,
-        tourTitle: b.tour ? b.tour.title : 'Tur',
-        tourStartDate: b.tour?.startDate,
-        tourEndDate: b.tour?.endDate,
-        meetingPointAddress: b.tour?.meetingPointAddress || '',
-        busPlateNumber: b.tour?.busPlateNumber || '',
-        driverPhone: b.tour?.driverPhone || '',
+        tour: formattedTour,
+        tourTitle: formattedTour ? formattedTour.title : 'Tur',
+        tourType: formattedTour?.type || 'DOMESTIC',
+        tourStartDate: formattedTour?.startDate,
+        tourEndDate: formattedTour?.endDate,
+        meetingPointAddress: formattedTour?.meetingPointAddress || '',
+        busPlateNumber: formattedTour?.busPlateNumber || '',
+        busCapacity: formattedTour?.busCapacity || null,
+        sellableCapacity: formattedTour?.sellableCapacity ?? null,
+        vendorHoldCount: formattedTour?.vendorHoldCount ?? 0,
+        vehicleLabel: formattedTour?.vehicleLabel || null,
+        transportType: formattedTour?.transportType || null,
+        driverName: formattedTour?.driverName || '',
+        driverPhone: formattedTour?.driverPhone || '',
+        guideId: formattedTour?.guideId || null,
+        guideName: formattedTour?.guide?.name || '',
+        guidePhone: formattedTour?.guide?.phoneNumber || '',
         companyId: b.companyId,
         seats: b.seats || 1,
         busSeatNumber: b.busSeatNumber,
@@ -1037,11 +1864,14 @@ class BookingsService {
         totalPrice: totalAmount,
         paidAmount,
         remainingAmount,
+        hasRemainingDebt: remainingAmount > 0 && b.paymentStatus !== 'PAID',
+        isFinancialMasked: false,
         paymentType: b.paymentType || 'FULL',
         depositDueDate: b.depositDueDate ? b.depositDueDate.toISOString() : null,
         depositPaidAt: b.depositPaidAt ? b.depositPaidAt.toISOString() : null,
         balancePaidAt: b.balancePaidAt ? b.balancePaidAt.toISOString() : null,
         balanceToken: b.balanceToken,
+        balancePaymentUrl: buildBalancePaymentUrl(b.id, b.balanceToken),
         installmentMonths: b.installmentMonths || 1,
         installmentCardType: b.installmentCardType,
         currency: 'AZN',
@@ -1049,8 +1879,9 @@ class BookingsService {
         paymentMethod: b.installmentCardType || 'BIRBANK',
         paymentStatus: b.paymentStatus,
         bookingChannel: b.bookingChannel || 'PLATFORM',
-        documents: b.documents,
-        transactions: b.transactions || [],
+        documents: safeJsonArray(b.documents),
+        documentItems: buildBookingDocumentItems(b.id, b.documents),
+        transactions: serializeTransactions(b.transactions),
         passengers: passList,
         isCheckedIn: b.isCheckedIn,
         checkedInAt: b.checkedInAt ? b.checkedInAt.toISOString() : null,
@@ -1059,44 +1890,101 @@ class BookingsService {
         createdAt: b.createdAt.toISOString(),
         updatedAt: b.updatedAt.toISOString()
       };
+
+      return sanitizeBookingForRole(mapped, reqUser);
     });
   }
 
-  async getVendorStats(companyId) {
-    const bookings = await prisma.booking.findMany({
-      where: {
-        companyId,
-        status: { in: ['CONFIRMED', 'COMPLETED'] },
-        deletedAt: null
-      },
-      select: {
-        id: true,
-        status: true,
-        seats: true,
-        totalAmount: true,
-        isCheckedIn: true,
-        passengersData: true
-      }
-    });
+  async getVendorStats(companyId, reqUser = null) {
+    const agencyRole = getNormalizedAgencyRole(reqUser);
+    const isGuideCaller = reqUser?.role === ROLES.VENDOR && agencyRole === 'GUIDE';
 
-    const totalBookings = bookings.length;
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const next7DaysEnd = new Date(startOfToday.getTime() + 7 * 24 * 60 * 60 * 1000 + (24 * 60 * 60 * 1000 - 1));
+
+    const tourScope = isGuideCaller ? { tour: { guideId: reqUser.id, deletedAt: null } } : {};
+
+    const [activeBookings, last7DaysBookings, debtorBookings, upcomingTours] = await Promise.all([
+      prisma.booking.findMany({
+        where: {
+          companyId,
+          status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+          deletedAt: null,
+          ...tourScope,
+        },
+        select: {
+          id: true,
+          status: true,
+          seats: true,
+          totalAmount: true,
+          isCheckedIn: true,
+          passengersData: true,
+        },
+      }),
+      prisma.booking.findMany({
+        where: {
+          companyId,
+          deletedAt: null,
+          createdAt: { gte: sevenDaysAgo },
+          status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+          ...tourScope,
+        },
+        select: {
+          id: true,
+          paidAmount: true,
+          totalAmount: true,
+        },
+      }),
+      prisma.booking.findMany({
+        where: {
+          companyId,
+          deletedAt: null,
+          status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+          remainingAmount: { gt: 0 },
+          ...tourScope,
+        },
+        select: {
+          id: true,
+          remainingAmount: true,
+        },
+      }),
+      prisma.tour.findMany({
+        where: {
+          companyId,
+          deletedAt: null,
+          status: 'Active',
+          startDate: { gte: startOfToday, lte: next7DaysEnd },
+          ...(isGuideCaller ? { guideId: reqUser.id } : {}),
+        },
+        select: {
+          id: true,
+          bookings: {
+            where: {
+              deletedAt: null,
+              status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+            },
+            select: {
+              seats: true,
+              passengersData: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const totalBookings = activeBookings.length;
     let totalPassengers = 0;
     let checkedInCount = 0;
     let totalRevenue = 0;
 
-    for (const b of bookings) {
-      if (b.status === 'CONFIRMED' || b.status === 'COMPLETED') {
-        totalRevenue += Number(b.totalAmount || 0);
-      }
-
-      let passList = [];
-      if (b.passengersData) {
-        try { passList = JSON.parse(b.passengersData); } catch (e) {}
-      }
-
+    for (const b of activeBookings) {
+      totalRevenue += Number(b.totalAmount || 0);
+      const passList = safeJsonArray(b.passengersData);
       if (passList.length > 0) {
         totalPassengers += passList.length;
-        checkedInCount += passList.filter(p => p.isCheckedIn).length;
+        checkedInCount += passList.filter((p) => p.isCheckedIn).length;
       } else {
         totalPassengers += b.seats || 1;
         if (b.isCheckedIn) {
@@ -1107,20 +1995,74 @@ class BookingsService {
 
     const checkedInRate = totalPassengers > 0 ? Math.round((checkedInCount / totalPassengers) * 100) : 0;
 
+    const last7DaysCount = last7DaysBookings.length;
+    const last7DaysAmount = Math.round(
+      last7DaysBookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0) * 100
+    ) / 100;
+
+    const debtorBookingsCount = debtorBookings.length;
+    const totalRemainingDebt = Math.round(
+      debtorBookings.reduce((sum, b) => sum + Number(b.remainingAmount || 0), 0) * 100
+    ) / 100;
+
+    const upcoming7DaysToursCount = upcomingTours.length;
+    let upcoming7DaysPassengersCount = 0;
+    for (const t of upcomingTours) {
+      for (const b of t.bookings || []) {
+        const passList = safeJsonArray(b.passengersData);
+        upcoming7DaysPassengersCount += passList.length > 0 ? passList.length : (b.seats || 1);
+      }
+    }
+
     return {
       totalBookings,
       totalPassengers,
       checkedInCount,
       checkedInRate,
-      totalRevenue: Math.round(totalRevenue * 100) / 100
+      totalRevenue: isGuideCaller ? 0 : Math.round(totalRevenue * 100) / 100,
+      last7DaysCount,
+      last7DaysAmount: isGuideCaller ? 0 : last7DaysAmount,
+      totalRemainingDebt,
+      debtorBookingsCount,
+      upcoming7DaysToursCount,
+      upcoming7DaysPassengersCount,
     };
   }
 
-  async getVendorBookingById(id, companyId) {
+  async getVendorBookingById(id, companyId, reqUser = null) {
     const b = await prisma.booking.findFirst({
       where: { id, companyId, deletedAt: null },
       include: {
-        tour: true,
+        tour: {
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            startDate: true,
+            endDate: true,
+            meetingPointAddress: true,
+            busPlateNumber: true,
+            busCapacity: true,
+            maxParticipants: true,
+            vendorHoldSeats: true,
+            transportType: true,
+            driverName: true,
+            driverPhone: true,
+            departureNotes: true,
+            guideId: true,
+            destinationCountry: true,
+            additionalCountries: true,
+            hotelName: true,
+            hotelCategory: true,
+            hotelOptions: true,
+            intercityTransfers: true,
+            flightIncluded: true,
+            flightDetails: true,
+            guide: {
+              select: { id: true, name: true, phoneNumber: true }
+            }
+          }
+        },
         company: { select: { id: true, name: true, phoneNumber: true, email: true } },
         transactions: { orderBy: { createdAt: 'desc' } }
       }
@@ -1128,15 +2070,64 @@ class BookingsService {
 
     if (!b) return null;
 
+    assertGuideTourAccess(b.tour, reqUser);
+
     const passList = parseBookingPassengers(b);
+    const formattedTour = this._formatVendorBookingTour(b.tour);
 
     const totalAmount = Number(b.totalAmount || 0);
     const paidAmount = Number(b.paidAmount || 0);
-    const remainingAmount = Number(b.remainingAmount !== null && b.remainingAmount !== undefined ? b.remainingAmount : Math.max(0, totalAmount - paidAmount));
+    const remainingAmount = Number(
+      b.remainingAmount !== null && b.remainingAmount !== undefined
+        ? b.remainingAmount
+        : Math.max(0, totalAmount - paidAmount)
+    );
 
-    return {
+    const agencyRole = getNormalizedAgencyRole(reqUser);
+    const canViewChat =
+      !reqUser ||
+      reqUser.role === ROLES.SUPERADMIN ||
+      (reqUser.role === ROLES.VENDOR && ['OWNER', 'MANAGER'].includes(agencyRole));
+
+    let chatConversationId = null;
+    const cleanEmail = b.contactEmail ? String(b.contactEmail).trim() : '';
+    if (canViewChat && cleanEmail) {
+      const emailCandidates = [...new Set([cleanEmail, cleanEmail.toLowerCase()])];
+      const matchedUser = await prisma.user.findFirst({
+        where: { email: { in: emailCandidates }, deletedAt: null },
+        select: { id: true }
+      });
+
+      if (matchedUser) {
+        const conversations = await prisma.conversation.findMany({
+          where: {
+            companyId: b.companyId,
+            userId: matchedUser.id,
+            deletedByVendorAt: null,
+            OR: [
+              { threadScope: 'DIRECT' },
+              { contextBookingId: b.id }
+            ]
+          },
+          orderBy: { lastMessageAt: 'desc' },
+          select: { id: true, threadScope: true, contextBookingId: true }
+        });
+
+        const preferred =
+          conversations.find((c) => c.contextBookingId === b.id) ||
+          conversations.find((c) => c.threadScope === 'DIRECT') ||
+          conversations[0] ||
+          null;
+        chatConversationId = preferred?.id || null;
+      }
+    }
+
+    const boardingWarningInfo = buildBoardingWarnings(b);
+
+    const payload = {
       id: b.id,
       bookingNumber: b.id,
+      ...buildBookingPackageSnapshot(b),
       userId: b.contactEmail,
       passengerName: b.passengerName,
       passengerSurname: b.passengerSurname,
@@ -1144,14 +2135,24 @@ class BookingsService {
       contactNumber: b.contactNumber,
       contactEmail: b.contactEmail,
       tourId: b.tourId,
-      tourTitle: b.tour ? b.tour.title : 'Tur',
-      tourStartDate: b.tour?.startDate,
-      tourEndDate: b.tour?.endDate,
-      meetingPointAddress: b.tour?.meetingPointAddress || '',
-      busPlateNumber: b.tour?.busPlateNumber || '',
-      driverName: b.tour?.driverName || '',
-      driverPhone: b.tour?.driverPhone || '',
-      departureNotes: b.tour?.departureNotes || '',
+      tour: formattedTour,
+      tourTitle: formattedTour ? formattedTour.title : 'Tur',
+      tourType: formattedTour?.type || 'DOMESTIC',
+      tourStartDate: formattedTour?.startDate,
+      tourEndDate: formattedTour?.endDate,
+      meetingPointAddress: formattedTour?.meetingPointAddress || '',
+      busPlateNumber: formattedTour?.busPlateNumber || '',
+      busCapacity: formattedTour?.busCapacity || null,
+      sellableCapacity: formattedTour?.sellableCapacity ?? null,
+      vendorHoldCount: formattedTour?.vendorHoldCount ?? 0,
+      vehicleLabel: formattedTour?.vehicleLabel || null,
+      transportType: formattedTour?.transportType || null,
+      driverName: formattedTour?.driverName || '',
+      driverPhone: formattedTour?.driverPhone || '',
+      guideId: formattedTour?.guideId || null,
+      guideName: formattedTour?.guide?.name || '',
+      guidePhone: formattedTour?.guide?.phoneNumber || '',
+      departureNotes: formattedTour?.departureNotes || '',
       companyId: b.companyId,
       companyName: b.company?.name,
       companyPhone: b.company?.phoneNumber || '',
@@ -1161,11 +2162,16 @@ class BookingsService {
       totalPrice: totalAmount,
       paidAmount,
       remainingAmount,
+      hasRemainingDebt: boardingWarningInfo.hasRemainingDebt,
+      isNotTodayTour: boardingWarningInfo.isNotTodayTour,
+      boardingWarnings: boardingWarningInfo.warnings,
+      isFinancialMasked: false,
       paymentType: b.paymentType || 'FULL',
       depositDueDate: b.depositDueDate ? b.depositDueDate.toISOString() : null,
       depositPaidAt: b.depositPaidAt ? b.depositPaidAt.toISOString() : null,
       balancePaidAt: b.balancePaidAt ? b.balancePaidAt.toISOString() : null,
       balanceToken: b.balanceToken,
+      balancePaymentUrl: buildBalancePaymentUrl(b.id, b.balanceToken),
       installmentMonths: b.installmentMonths || 1,
       installmentCardType: b.installmentCardType,
       currency: 'AZN',
@@ -1173,8 +2179,11 @@ class BookingsService {
       paymentMethod: b.installmentCardType || 'BIRBANK',
       paymentStatus: b.paymentStatus,
       bookingChannel: b.bookingChannel || 'PLATFORM',
-      documents: b.documents,
-      transactions: b.transactions || [],
+      documents: safeJsonArray(b.documents),
+      documentItems: buildBookingDocumentItems(b.id, b.documents),
+      chatConversationId,
+      cancelPreview: computeBookingCancelPreview(b),
+      transactions: serializeTransactions(b.transactions),
       passengers: passList,
       isCheckedIn: b.isCheckedIn,
       checkedInAt: b.checkedInAt ? b.checkedInAt.toISOString() : null,
@@ -1183,9 +2192,34 @@ class BookingsService {
       createdAt: b.createdAt.toISOString(),
       updatedAt: b.updatedAt.toISOString()
     };
+
+    return sanitizeBookingForRole(payload, reqUser);
   }
 
-  async getVendorRoster(tourId, companyId) {
+  async getVendorBookingCancelPreview(id, companyId, reqUser = null) {
+    if (reqUser?.role === ROLES.VENDOR) {
+      const agencyRole = getNormalizedAgencyRole(reqUser);
+      if (!['OWNER', 'MANAGER'].includes(agencyRole)) {
+        throw ApiError.forbidden('Ləğv önizləməsinə baxmaq üçün yalnız Şirkət Sahibi və ya Menecer icazəlidir.');
+      }
+    }
+
+    const booking = await prisma.booking.findFirst({
+      where: { id, ...(companyId ? { companyId } : {}), deletedAt: null },
+      include: { tour: true }
+    });
+
+    if (!booking) {
+      throw ApiError.notFound('Rezervasiya tapılmadı.');
+    }
+
+    return computeBookingCancelPreview(booking);
+  }
+
+  async getVendorRoster(tourId, companyId, reqUser = null) {
+    if (!tourId) {
+      throw ApiError.badRequest('Tur seçimi mütləqdir.');
+    }
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, companyId, deletedAt: null }
     });
@@ -1193,11 +2227,15 @@ class BookingsService {
       throw ApiError.notFound('Tur tapılmadı və ya bu şirkətə aid deyil.');
     }
 
+    assertGuideTourAccess(tour, reqUser);
+
+    const isGuideCaller = reqUser?.role === ROLES.VENDOR && getNormalizedAgencyRole(reqUser) === 'GUIDE';
+
     const bookings = await prisma.booking.findMany({
       where: {
         tourId,
         companyId,
-        status: { in: ['CONFIRMED', 'COMPLETED'] },
+        status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
         deletedAt: null
       },
       orderBy: { createdAt: 'asc' }
@@ -1205,198 +2243,676 @@ class BookingsService {
 
     const roster = [];
     for (const b of bookings) {
-      let passList = [];
-      if (b.passengersData) {
-        try { passList = JSON.parse(b.passengersData); } catch (e) {}
-      }
-
+      const passList = parseBookingPassengers(b);
       const totalAmount = Number(b.totalAmount || 0);
       const paidAmount = Number(b.paidAmount || 0);
-      const remainingAmount = Number(b.remainingAmount !== null && b.remainingAmount !== undefined ? b.remainingAmount : Math.max(0, totalAmount - paidAmount));
+      const remainingAmount = Number(
+        b.remainingAmount !== null && b.remainingAmount !== undefined
+          ? b.remainingAmount
+          : Math.max(0, totalAmount - paidAmount)
+      );
       const isFullyPaid = b.paymentStatus === 'PAID' || remainingAmount === 0;
 
-      if (passList.length > 0) {
-        const seatCount = Math.max(1, passList.length || b.seats || 1);
-        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
-        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
-        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
-        passList.forEach((p, idx) => {
-          roster.push({
-            id: `${b.id}-${p.seatNumber || idx + 1}`,
-            bookingId: b.id,
-            bookingNumber: b.id,
-            seatNumber: p.seatNumber || idx + 1,
-            fullName: p.fullName || `${b.passengerName} ${b.passengerSurname}`,
-            phone: p.phone || b.contactNumber,
-            finCode: p.finCode || b.passengerPassport || '',
-            status: b.status,
-            paymentStatus: b.paymentStatus,
-            paymentType: b.paymentType || 'FULL',
-            totalAmount: perSeatTotal,
-            paidAmount: perSeatPaid,
-            remainingAmount: perSeatRemaining,
-            bookingTotalAmount: totalAmount,
-            seatsCount: seatCount,
-            isFullyPaid,
-            hasRemainingDebt: perSeatRemaining > 0,
-            isCheckedIn: p.isCheckedIn !== undefined ? p.isCheckedIn : b.isCheckedIn,
-            checkedInAt: b.checkedInAt
-          });
-        });
-      } else {
-        const seatNums = b.busSeatNumber
-          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
-          : [];
-        const seats = seatNums.length > 0 ? seatNums.length : (b.seats || 1);
-        const seatCount = Math.max(1, seats);
-        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
-        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
-        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
-        for (let i = 0; i < seats; i++) {
-          const seatNum = seatNums.length > 0 ? seatNums[i] : i + 1;
-          roster.push({
-            id: `${b.id}-${seatNum}`,
-            bookingId: b.id,
-            bookingNumber: b.id,
-            seatNumber: seatNum,
-            fullName: i === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${i + 1})`,
-            phone: b.contactNumber,
-            finCode: b.passengerPassport || '',
-            status: b.status,
-            paymentStatus: b.paymentStatus,
-            paymentType: b.paymentType || 'FULL',
-            totalAmount: perSeatTotal,
-            paidAmount: perSeatPaid,
-            remainingAmount: perSeatRemaining,
-            bookingTotalAmount: totalAmount,
-            seatsCount: seatCount,
-            isFullyPaid,
-            hasRemainingDebt: perSeatRemaining > 0,
-            isCheckedIn: b.isCheckedIn,
-            checkedInAt: b.checkedInAt
-          });
+      const seatCount = Math.max(1, passList.length || b.seats || 1);
+      const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+      const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+      const perSeatRemaining = remainingAmount > 0 ? Math.round((remainingAmount / seatCount) * 100) / 100 : 0;
+
+      passList.forEach((p, idx) => {
+        const seatNum = p.seatNumber || idx + 1;
+        const item = {
+          id: `${b.id}-${seatNum}`,
+          bookingId: b.id,
+          bookingNumber: b.id,
+          seatNumber: seatNum,
+          fullName: p.fullName,
+          phone: p.phone,
+          finCode: p.finCode || '',
+          idNumber: p.idNumber || p.finCode || '',
+          emergencyPhone: p.emergencyPhone || null,
+          notes: p.notes || '',
+          specialNotes: p.notes || null,
+          packageId: b.packageId || null,
+          packageName: b.packageName || null,
+          status: b.status,
+          paymentStatus: b.paymentStatus,
+          paymentType: b.paymentType || 'FULL',
+          remainingAmount: perSeatRemaining,
+          seatsCount: seatCount,
+          isFullyPaid,
+          hasRemainingDebt: perSeatRemaining > 0 && !isFullyPaid,
+          isCheckedIn: Boolean(p.isCheckedIn),
+          checkedInAt: p.checkedInAt || null,
+          checkedInBy: p.checkedInBy || null
+        };
+
+        if (isGuideCaller) {
+          item.isFinancialMasked = true;
+        } else {
+          item.isFinancialMasked = false;
+          item.passportNumber = p.passportNumber || '';
+          item.passportUrl = p.passportUrl || '';
+          item.birthDate = p.birthDate || '';
+          item.gender = p.gender || '';
+          item.totalAmount = perSeatTotal;
+          item.paidAmount = perSeatPaid;
+          item.bookingTotalAmount = totalAmount;
         }
-      }
+
+        roster.push(item);
+      });
     }
 
     roster.sort((a, b) => a.seatNumber - b.seatNumber);
     return roster;
   }
 
-  async checkInTicket(payload, companyId, userId) {
-    const searchVal = (payload.qrToken || payload.bookingNumber || '').trim();
-    if (!searchVal) {
-      throw ApiError.badRequest('Bilet nömrəsi və ya QR kod təqdim edilməlidir.');
-    }
-
-    const booking = await prisma.booking.findFirst({
-      where: {
-        OR: [
-          { id: searchVal },
-          { qrToken: searchVal }
-        ],
-        companyId,
-        deletedAt: null
-      },
-      include: { tour: true }
-    });
-
-    if (!booking) {
-      throw ApiError.notFound('Bilet tapılmadı və ya bu şirkətə aid deyil.');
-    }
-
-    if (booking.status === 'CANCELLED') {
-      throw ApiError.badRequest('Bu bilet ləğv edilib! Minik icazəsi verilmir.');
-    }
-
-    const alreadyCheckedIn = booking.isCheckedIn;
-
-    let passList = [];
-    if (booking.passengersData) {
-      try { passList = JSON.parse(booking.passengersData); } catch (e) {}
-    }
-
-    let seatNumbers = [];
-    let passengerNames = [];
-
-    if (passList.length > 0) {
-      passList = passList.map(p => ({ ...p, isCheckedIn: true }));
-      seatNumbers = passList.map(p => p.seatNumber);
-      passengerNames = passList.map(p => p.fullName);
-    } else {
-      seatNumbers = [parseInt(booking.busSeatNumber, 10) || 1];
-      passengerNames = [`${booking.passengerName} ${booking.passengerSurname}`];
-    }
-
-    const now = new Date();
-    await prisma.booking.update({
-      where: { id: booking.id },
-      data: {
-        isCheckedIn: true,
-        checkedInAt: now,
-        checkedInBy: userId || 'VENDOR',
-        passengersData: passList.length > 0 ? JSON.stringify(passList) : booking.passengersData
-      }
-    });
-
-    return {
-      verified: true,
-      alreadyCheckedIn,
-      bookingNumber: booking.id,
-      passengerNames,
-      seatNumbers,
-      checkedInAt: now.toISOString(),
-      tourTitle: booking.tour ? booking.tour.title : 'Tur'
-    };
-  }
-
-  async toggleCheckIn(bookingId, passengerSeat, companyId, userId) {
-    const booking = await prisma.booking.findFirst({
-      where: { id: bookingId, companyId, deletedAt: null }
-    });
+  async _performSelectiveCheckIn({
+    booking,
+    tourId = null,
+    requireTourId = false,
+    seatNumbers = null,
+    seatNumber = null,
+    actorName,
+    reqUser = null,
+  }) {
     if (!booking) {
       throw ApiError.notFound('Bilet tapılmadı.');
     }
 
-    let newCheckedIn = !booking.isCheckedIn;
-    let passList = [];
-    if (booking.passengersData) {
-      try { passList = JSON.parse(booking.passengersData); } catch (e) {}
-    }
-
-    if (passList.length > 0 && passengerSeat !== undefined) {
-      const seatNum = parseInt(passengerSeat, 10);
-      const target = passList.find(p => p.seatNumber === seatNum);
-      if (target) {
-        target.isCheckedIn = !target.isCheckedIn;
-        newCheckedIn = target.isCheckedIn;
+    let broadcastPayload = null;
+    const response = await runInBookingTx(async (tx) => {
+      const client = tx?.booking ? tx : prisma;
+      const activeBooking = await acquireLockedBooking(tx, booking.id, booking);
+      if (!activeBooking) {
+        throw ApiError.notFound('Bilet tapılmadı.');
       }
-      const allChecked = passList.every(p => p.isCheckedIn);
-      await prisma.booking.update({
-        where: { id: bookingId },
+
+      assertBookingEligibleForBoarding(activeBooking, tourId, reqUser, { requireTourId });
+
+      const warningInfo = buildBoardingWarnings(activeBooking);
+      const passengers = parseBookingPassengers(activeBooking);
+      const sanitizedPassengers = sanitizePassengersForRole(passengers, reqUser);
+
+      const allAlreadyCheckedIn = passengers.length > 0 && passengers.every((p) => p.isCheckedIn);
+      if (allAlreadyCheckedIn) {
+        return {
+          success: true,
+          verified: true,
+          isDuplicate: true,
+          alreadyCheckedIn: true,
+          requiresSelection: false,
+          message: 'Bu bilet üzrə bütün sərnişinlər artıq minik qeydiyyatından keçib!',
+          checkedInAt: activeBooking.checkedInAt
+            ? (activeBooking.checkedInAt instanceof Date ? activeBooking.checkedInAt.toISOString() : activeBooking.checkedInAt)
+            : null,
+          checkedInBy: activeBooking.checkedInBy || null,
+          bookingNumber: activeBooking.id,
+          bookingId: activeBooking.id,
+          tourId: activeBooking.tourId,
+          tourTitle: activeBooking.tour ? activeBooking.tour.title : 'Tur',
+          passengers: sanitizedPassengers,
+          passengerNames: sanitizedPassengers.map((p) => p.fullName),
+          seatNumbers: sanitizedPassengers.map((p) => p.seatNumber),
+          ...warningInfo,
+        };
+      }
+
+      const { targetSeatSet, matched, hasExplicitSeats } = resolveTargetSeatSet(
+        passengers,
+        seatNumber,
+        seatNumbers
+      );
+
+      if (passengers.length > 1 && hasExplicitPassengerNames(activeBooking) && !hasExplicitSeats) {
+        return {
+          success: true,
+          verified: true,
+          requiresSelection: true,
+          isDuplicate: false,
+          alreadyCheckedIn: false,
+          message: 'Qrup sifarişi: minən sərnişinləri seçin.',
+          bookingNumber: activeBooking.id,
+          bookingId: activeBooking.id,
+          tourId: activeBooking.tourId,
+          tourTitle: activeBooking.tour ? activeBooking.tour.title : 'Tur',
+          passengers: sanitizedPassengers,
+          passengerNames: sanitizedPassengers.map((p) => p.fullName),
+          seatNumbers: sanitizedPassengers.map((p) => p.seatNumber),
+          ...warningInfo,
+        };
+      }
+
+      if (hasExplicitSeats && matched.every((p) => p.isCheckedIn)) {
+        return {
+          success: true,
+          verified: true,
+          isDuplicate: true,
+          alreadyCheckedIn: true,
+          requiresSelection: false,
+          message: 'Seçilmiş sərnişin(lər) artıq minik qeydiyyatından keçib!',
+          checkedInAt: activeBooking.checkedInAt
+            ? (activeBooking.checkedInAt instanceof Date ? activeBooking.checkedInAt.toISOString() : activeBooking.checkedInAt)
+            : null,
+          checkedInBy: activeBooking.checkedInBy || null,
+          bookingNumber: activeBooking.id,
+          bookingId: activeBooking.id,
+          tourId: activeBooking.tourId,
+          tourTitle: activeBooking.tour ? activeBooking.tour.title : 'Tur',
+          passengers: sanitizedPassengers,
+          passengerNames: matched.map((p) => p.fullName),
+          seatNumbers: matched.map((p) => p.seatNumber),
+          ...warningInfo,
+        };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const newlyCheckedSeats = [];
+      const newlyCheckedNames = [];
+
+      const updatedPassList = passengers.map((p) => {
+        const seatNum = Number(p.seatNumber);
+        if (targetSeatSet.has(seatNum) && !p.isCheckedIn) {
+          newlyCheckedSeats.push(seatNum);
+          newlyCheckedNames.push(p.fullName);
+          return {
+            ...p,
+            isCheckedIn: true,
+            checkedInAt: nowIso,
+            checkedInBy: actorName,
+          };
+        }
+        return p;
+      });
+
+      const allChecked = updatedPassList.every((p) => p.isCheckedIn);
+
+      await client.booking.update({
+        where: { id: activeBooking.id },
         data: {
           isCheckedIn: allChecked,
-          checkedInAt: newCheckedIn ? new Date() : null,
-          checkedInBy: newCheckedIn ? userId : null,
-          passengersData: JSON.stringify(passList)
-        }
+          checkedInAt: now,
+          checkedInBy: actorName,
+          passengersData: JSON.stringify(updatedPassList),
+        },
       });
-    } else {
-      if (passList.length > 0) {
-        passList = passList.map(p => ({ ...p, isCheckedIn: newCheckedIn }));
-      }
-      await prisma.booking.update({
-        where: { id: bookingId },
-        data: {
-          isCheckedIn: newCheckedIn,
-          checkedInAt: newCheckedIn ? new Date() : null,
-          checkedInBy: newCheckedIn ? userId : null,
-          passengersData: passList.length > 0 ? JSON.stringify(passList) : booking.passengersData
-        }
-      });
+
+      const sanitizedUpdated = sanitizePassengersForRole(updatedPassList, reqUser);
+      const checkedCount = updatedPassList.filter((p) => p.isCheckedIn).length;
+
+      broadcastPayload = {
+        tourId: activeBooking.tourId,
+        bookingId: activeBooking.id,
+        seatNumbers: newlyCheckedSeats,
+        passengerNames: newlyCheckedNames,
+        isCheckedIn: true,
+        checkedInAt: nowIso,
+        checkedInBy: actorName,
+      };
+
+      return {
+        success: true,
+        verified: true,
+        requiresSelection: false,
+        isDuplicate: false,
+        alreadyCheckedIn: false,
+        message: allChecked
+          ? 'Sərnişin minik qeydiyyatı təsdiqləndi.'
+          : `${newlyCheckedSeats.length} sərnişin mindirildi (${checkedCount}/${updatedPassList.length}).`,
+        bookingNumber: activeBooking.id,
+        bookingId: activeBooking.id,
+        tourId: activeBooking.tourId,
+        passengerNames: newlyCheckedNames,
+        seatNumbers: newlyCheckedSeats,
+        passengers: sanitizedUpdated,
+        checkedInAt: nowIso,
+        checkedInBy: actorName,
+        tourTitle: activeBooking.tour ? activeBooking.tour.title : 'Tur',
+        ...warningInfo,
+      };
+    });
+
+    if (broadcastPayload) {
+      notificationsService.broadcastPassengerCheckIn(broadcastPayload);
     }
 
-    return { isCheckedIn: newCheckedIn, checkedInAt: newCheckedIn ? new Date().toISOString() : null };
+    return response;
+  }
+
+  async checkInTicket(payload, companyId, userId, reqUser = null) {
+    const { qrToken, bookingNumber, bookingId, tourId, seatNumbers, seatNumber } = payload || {};
+    if (!tourId) {
+      throw ApiError.badRequest('Tur seçimi mütləqdir.');
+    }
+
+    const booking = await resolveBookingFromQrToken(
+      qrToken || bookingNumber || bookingId,
+      bookingId || bookingNumber || null,
+      tourId,
+      companyId
+    );
+
+    return this._performSelectiveCheckIn({
+      booking,
+      tourId,
+      requireTourId: true,
+      seatNumbers,
+      seatNumber,
+      actorName: userId || 'VENDOR',
+      reqUser,
+    });
+  }
+
+  async boardPassenger(
+    bookingId,
+    { seatNumber = null, seatNumbers = null, tourId = null, requireTourId = false } = {},
+    companyId = null,
+    actorId = null,
+    actorName = null,
+    reqUser = null
+  ) {
+    let broadcastPayload = null;
+    const response = await runInBookingTx(async (tx) => {
+      const client = tx?.booking ? tx : prisma;
+      const booking = await acquireLockedBooking(tx, bookingId);
+      if (!booking) {
+        throw ApiError.notFound('Bilet tapılmadı.');
+      }
+
+      if (companyId && booking.companyId !== companyId) {
+        throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
+      }
+
+      assertBookingEligibleForBoarding(booking, tourId, reqUser, { requireTourId });
+
+      const warningInfo = buildBoardingWarnings(booking);
+      const passengers = parseBookingPassengers(booking);
+      const { targetSeatSet, matched: targetPassengers } = resolveTargetSeatSet(
+        passengers,
+        seatNumber,
+        seatNumbers
+      );
+
+      if (targetPassengers.length > 0 && targetPassengers.every((p) => p.isCheckedIn)) {
+        return {
+          success: true,
+          idempotent: true,
+          alreadyCheckedIn: true,
+          isDuplicate: true,
+          isCheckedIn: true,
+          message: 'Bu sərnişin artıq mindirilib.',
+          bookingId: booking.id,
+          bookingNumber: booking.id,
+          tourId: booking.tourId,
+          tourTitle: booking.tour ? booking.tour.title : 'Tur',
+          seatNumbers: targetPassengers.map((p) => Number(p.seatNumber)),
+          passengerNames: targetPassengers.map((p) => p.fullName),
+          passengers: sanitizePassengersForRole(passengers, reqUser),
+          checkedInAt: booking.checkedInAt
+            ? (booking.checkedInAt instanceof Date ? booking.checkedInAt.toISOString() : booking.checkedInAt)
+            : null,
+          checkedInBy: booking.checkedInBy || null,
+          ...warningInfo,
+        };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const effectiveActor = actorName || actorId || 'VENDOR';
+      const newlyCheckedSeats = [];
+      const newlyCheckedNames = [];
+
+      const updatedPassList = passengers.map((p) => {
+        const sNum = Number(p.seatNumber);
+        if (targetSeatSet.has(sNum) && !p.isCheckedIn) {
+          newlyCheckedSeats.push(sNum);
+          newlyCheckedNames.push(p.fullName);
+          return {
+            ...p,
+            isCheckedIn: true,
+            checkedInAt: nowIso,
+            checkedInBy: effectiveActor,
+          };
+        }
+        return p;
+      });
+
+      const allChecked = updatedPassList.every((p) => p.isCheckedIn);
+
+      await client.booking.update({
+        where: { id: booking.id },
+        data: {
+          isCheckedIn: allChecked,
+          checkedInAt: now,
+          checkedInBy: effectiveActor,
+          passengersData: JSON.stringify(updatedPassList),
+        },
+      });
+
+      broadcastPayload = {
+        tourId: booking.tourId,
+        bookingId: booking.id,
+        seatNumbers: newlyCheckedSeats,
+        passengerNames: newlyCheckedNames,
+        isCheckedIn: true,
+        checkedInAt: nowIso,
+        checkedInBy: effectiveActor,
+      };
+
+      return {
+        success: true,
+        idempotent: false,
+        alreadyCheckedIn: false,
+        isDuplicate: false,
+        isCheckedIn: true,
+        message: allChecked
+          ? 'Sərnişin minik qeydiyyatı təsdiqləndi.'
+          : `${newlyCheckedSeats.length} sərnişin mindirildi.`,
+        bookingId: booking.id,
+        bookingNumber: booking.id,
+        tourId: booking.tourId,
+        tourTitle: booking.tour ? booking.tour.title : 'Tur',
+        seatNumbers: newlyCheckedSeats,
+        passengerNames: newlyCheckedNames,
+        passengers: sanitizePassengersForRole(updatedPassList, reqUser),
+        checkedInAt: nowIso,
+        checkedInBy: effectiveActor,
+        ...warningInfo,
+      };
+    });
+
+    if (broadcastPayload) {
+      notificationsService.broadcastPassengerCheckIn(broadcastPayload);
+    }
+
+    return response;
+  }
+
+  async undoBoardPassenger(
+    bookingId,
+    { seatNumber = null, seatNumbers = null, tourId = null, requireTourId = false } = {},
+    companyId = null,
+    actorId = null,
+    actorName = null,
+    reqUser = null
+  ) {
+    let broadcastPayload = null;
+    const response = await runInBookingTx(async (tx) => {
+      const client = tx?.booking ? tx : prisma;
+      const booking = await acquireLockedBooking(tx, bookingId);
+      if (!booking) {
+        throw ApiError.notFound('Bilet tapılmadı.');
+      }
+
+      if (companyId && booking.companyId !== companyId) {
+        throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
+      }
+
+      assertGuideTourAccess(booking.tour, reqUser);
+
+      if (requireTourId && !tourId) {
+        throw ApiError.badRequest('Tur seçimi mütləqdir.');
+      }
+
+      if (tourId && booking.tourId !== tourId) {
+        throw ApiError.badRequest(
+          `Bu bilet başqa tura aiddir. (Biletin turu: "${booking.tour?.title || booking.tourId}")`
+        );
+      }
+
+      const bookingStatus = String(booking.status || '').trim().toUpperCase();
+      if (['CANCELLED', 'REFUNDED', 'EXPIRED'].includes(bookingStatus)) {
+        throw ApiError.badRequest('Ləğv edilmiş, geri qaytarılmış və ya müddəti bitmiş bilet üzrə minik statusu dəyişdirilə bilməz.');
+      }
+
+      const warningInfo = buildBoardingWarnings(booking);
+      const passengers = parseBookingPassengers(booking);
+      const { targetSeatSet, matched: targetPassengers } = resolveTargetSeatSet(
+        passengers,
+        seatNumber,
+        seatNumbers
+      );
+
+      if (targetPassengers.length > 0 && targetPassengers.every((p) => !p.isCheckedIn)) {
+        return {
+          success: true,
+          idempotent: true,
+          alreadyPending: true,
+          isCheckedIn: false,
+          message: 'Bu sərnişin artıq gözləmədədir.',
+          bookingId: booking.id,
+          bookingNumber: booking.id,
+          tourId: booking.tourId,
+          tourTitle: booking.tour ? booking.tour.title : 'Tur',
+          seatNumbers: targetPassengers.map((p) => Number(p.seatNumber)),
+          passengerNames: targetPassengers.map((p) => p.fullName),
+          passengers: sanitizePassengersForRole(passengers, reqUser),
+          checkedInAt: null,
+          checkedInBy: null,
+          ...warningInfo,
+        };
+      }
+
+      const undoneSeats = [];
+      const undoneNames = [];
+
+      const updatedPassList = passengers.map((p) => {
+        const sNum = Number(p.seatNumber);
+        if (targetSeatSet.has(sNum) && p.isCheckedIn) {
+          undoneSeats.push(sNum);
+          undoneNames.push(p.fullName);
+          return {
+            ...p,
+            isCheckedIn: false,
+            checkedInAt: null,
+            checkedInBy: null,
+          };
+        }
+        return p;
+      });
+
+      const allChecked = updatedPassList.every((p) => p.isCheckedIn);
+      const anyChecked = updatedPassList.some((p) => p.isCheckedIn);
+
+      await client.booking.update({
+        where: { id: booking.id },
+        data: {
+          isCheckedIn: allChecked,
+          checkedInAt: anyChecked ? booking.checkedInAt : null,
+          checkedInBy: anyChecked ? booking.checkedInBy : null,
+          passengersData: JSON.stringify(updatedPassList),
+        },
+      });
+
+      broadcastPayload = {
+        tourId: booking.tourId,
+        bookingId: booking.id,
+        seatNumbers: undoneSeats,
+        passengerNames: undoneNames,
+        isCheckedIn: false,
+        checkedInAt: null,
+        checkedInBy: actorName || actorId || null,
+      };
+
+      return {
+        success: true,
+        idempotent: false,
+        alreadyPending: false,
+        isCheckedIn: false,
+        message: 'Sərnişin miniyi geri alındı.',
+        bookingId: booking.id,
+        bookingNumber: booking.id,
+        tourId: booking.tourId,
+        tourTitle: booking.tour ? booking.tour.title : 'Tur',
+        seatNumbers: undoneSeats,
+        passengerNames: undoneNames,
+        passengers: sanitizePassengersForRole(updatedPassList, reqUser),
+        checkedInAt: null,
+        checkedInBy: null,
+        ...warningInfo,
+      };
+    });
+
+    if (broadcastPayload) {
+      notificationsService.broadcastPassengerCheckIn(broadcastPayload);
+    }
+
+    return response;
+  }
+
+  async _legacyToggleCheckIn({
+    bookingId,
+    passengerSeat = null,
+    companyId = null,
+    actorId = null,
+    actorName = null,
+    reqUser = null,
+    desiredState = undefined,
+    tourId = null,
+  }) {
+    if (desiredState === true) {
+      return this.boardPassenger(
+        bookingId,
+        { seatNumber: passengerSeat, tourId },
+        companyId,
+        actorId,
+        actorName,
+        reqUser
+      );
+    }
+    if (desiredState === false) {
+      return this.undoBoardPassenger(
+        bookingId,
+        { seatNumber: passengerSeat, tourId },
+        companyId,
+        actorId,
+        actorName,
+        reqUser
+      );
+    }
+
+    let broadcastPayload = null;
+    const response = await runInBookingTx(async (tx) => {
+      const client = tx?.booking ? tx : prisma;
+      const booking = await acquireLockedBooking(tx, bookingId);
+      if (!booking) {
+        throw ApiError.notFound('Bilet tapılmadı.');
+      }
+
+      if (companyId && booking.companyId !== companyId) {
+        throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
+      }
+
+      const passList = parseBookingPassengers(booking);
+      const seatNum = passengerSeat !== undefined && passengerSeat !== null && passengerSeat !== ''
+        ? parseInt(passengerSeat, 10)
+        : null;
+
+      let currentChecked = false;
+      if (seatNum !== null && !Number.isNaN(seatNum)) {
+        const target = passList.find((p) => Number(p.seatNumber) === seatNum);
+        if (!target) {
+          throw ApiError.badRequest('Seçilmiş oturacaq bu sifarişdə tapılmadı.');
+        }
+        currentChecked = Boolean(target.isCheckedIn);
+      } else {
+        currentChecked = passList.length > 0 ? passList.every((p) => p.isCheckedIn) : Boolean(booking.isCheckedIn);
+      }
+
+      const newCheckedIn = !currentChecked;
+
+      if (newCheckedIn) {
+        assertBookingEligibleForBoarding(booking, tourId, reqUser, { requireTourId: false });
+      } else {
+        assertGuideTourAccess(booking.tour, reqUser);
+        if (tourId && booking.tourId !== tourId) {
+          throw ApiError.badRequest(
+            `Bu bilet başqa tura aiddir. (Biletin turu: "${booking.tour?.title || booking.tourId}")`
+          );
+        }
+        const bookingStatus = String(booking.status || '').trim().toUpperCase();
+        if (['CANCELLED', 'REFUNDED', 'EXPIRED'].includes(bookingStatus)) {
+          throw ApiError.badRequest('Ləğv edilmiş, geri qaytarılmış və ya müddəti bitmiş bilet üzrə minik statusu dəyişdirilə bilməz.');
+        }
+      }
+
+      const warningInfo = buildBoardingWarnings(booking);
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const effectiveActor = actorName || actorId || 'VENDOR';
+
+      let updatedPassList;
+      if (seatNum !== null && !Number.isNaN(seatNum)) {
+        updatedPassList = passList.map((p) =>
+          Number(p.seatNumber) === seatNum
+            ? {
+                ...p,
+                isCheckedIn: newCheckedIn,
+                checkedInAt: newCheckedIn ? nowIso : null,
+                checkedInBy: newCheckedIn ? effectiveActor : null,
+              }
+            : p
+        );
+      } else {
+        updatedPassList = passList.map((p) => ({
+          ...p,
+          isCheckedIn: newCheckedIn,
+          checkedInAt: newCheckedIn ? nowIso : null,
+          checkedInBy: newCheckedIn ? effectiveActor : null,
+        }));
+      }
+
+      const allChecked = updatedPassList.every((p) => p.isCheckedIn);
+      const anyChecked = updatedPassList.some((p) => p.isCheckedIn);
+
+      await client.booking.update({
+        where: { id: booking.id },
+        data: {
+          isCheckedIn: allChecked,
+          checkedInAt: newCheckedIn ? now : (anyChecked ? booking.checkedInAt : null),
+          checkedInBy: newCheckedIn ? effectiveActor : (anyChecked ? booking.checkedInBy : null),
+          passengersData: JSON.stringify(updatedPassList),
+        },
+      });
+
+      broadcastPayload = {
+        tourId: booking.tourId,
+        bookingId: booking.id,
+        seatNumbers: seatNum !== null && !Number.isNaN(seatNum) ? [seatNum] : [parseInt(booking.busSeatNumber, 10) || 1],
+        isCheckedIn: newCheckedIn,
+        checkedInAt: newCheckedIn ? nowIso : null,
+        checkedInBy: effectiveActor,
+      };
+
+      return {
+        success: true,
+        bookingId: booking.id,
+        seatNumber: seatNum,
+        isCheckedIn: newCheckedIn,
+        checkedInAt: newCheckedIn ? nowIso : null,
+        ...warningInfo,
+      };
+    });
+
+    if (broadcastPayload) {
+      notificationsService.broadcastPassengerCheckIn(broadcastPayload);
+    }
+
+    return response;
+  }
+
+  async toggleCheckIn(bookingId, passengerSeat, companyId, userId, reqUser = null, desiredState = undefined, tourId = null) {
+    return this._legacyToggleCheckIn({
+      bookingId,
+      passengerSeat,
+      companyId,
+      actorId: reqUser?.id || userId,
+      actorName: userId || 'VENDOR',
+      reqUser,
+      desiredState,
+      tourId,
+    });
   }
 
   async assertCanExportManifest(companyId) {
@@ -1412,21 +2928,25 @@ class BookingsService {
     }
   }
 
-  async exportVendorRosterToExcel(tourId, companyId) {
-    await this.assertCanExportManifest(companyId);
-
+  async exportVendorRosterToExcel(tourId, companyId, reqUser = null) {
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, companyId, deletedAt: null }
     });
     if (!tour) throw ApiError.notFound('Tur tapılmadı.');
 
-    const roster = await this.getVendorRoster(tourId, companyId);
+    assertGuideTourAccess(tour, reqUser);
+    await this.assertCanExportManifest(companyId);
+
+    const roster = await this.getVendorRoster(tourId, companyId, reqUser);
 
     const columns = [
       { header: 'Yer №', key: 'seatNumber', width: 10 },
       { header: 'Sərnişin Ad Soyad', key: 'fullName', width: 28 },
       { header: 'Telefon Nömrəsi', key: 'phone', width: 18 },
       { header: 'FİN Kod (Ş/V)', key: 'finCode', width: 16 },
+      { header: 'Təcili Əlaqə', key: 'emergencyPhone', width: 18 },
+      { header: 'Qeyd', key: 'notes', width: 25 },
+      { header: 'Paket', key: 'packageName', width: 18 },
       { header: 'Bilet №', key: 'bookingNumber', width: 16 },
       { header: 'Status', key: 'status', width: 14 },
       { header: 'Minik Qeydiyyatı', key: 'checkInStatus', width: 18 }
@@ -1437,6 +2957,9 @@ class BookingsService {
       fullName: r.fullName,
       phone: r.phone,
       finCode: r.finCode || '—',
+      emergencyPhone: r.emergencyPhone || '—',
+      notes: r.notes || '—',
+      packageName: r.packageName || '—',
       bookingNumber: r.bookingNumber,
       status: r.status === 'CONFIRMED' ? 'Təsdiqlənib' : r.status,
       checkInStatus: r.isCheckedIn ? 'Mindirildi' : 'Gözləyir'
@@ -1472,7 +2995,7 @@ class BookingsService {
       OR: orConditions.length > 0 ? orConditions : [{ contactEmail: 'NONE' }]
     };
 
-    return prisma.booking.findMany({
+    const bookings = await prisma.booking.findMany({
       where,
       include: {
         tour: true,
@@ -1488,6 +3011,11 @@ class BookingsService {
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    return bookings.map((b) => ({
+      ...b,
+      ...buildBookingPackageSnapshot(b),
+    }));
   }
 
   // =========================================================================
@@ -1503,18 +3031,16 @@ class BookingsService {
       where.companyId = companyId;
     }
 
-    if (agencyRole === 'GUIDE') {
-      where.OR = [
-        { guideId: userId },
-        { guideId: null }
-      ];
+    if (String(agencyRole || '').trim().toUpperCase() === 'GUIDE') {
+      where.guideId = userId;
     }
 
     const tours = await prisma.tour.findMany({
       where,
       include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
         bookings: {
-          where: { status: 'CONFIRMED', deletedAt: null }
+          where: { status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] }, deletedAt: null }
         },
         guide: {
           select: { id: true, name: true, phoneNumber: true, email: true }
@@ -1528,21 +3054,29 @@ class BookingsService {
       let checkedInCount = 0;
 
       t.bookings.forEach((b) => {
-        let passList = [];
-        if (b.passengersData) {
-          try { passList = JSON.parse(b.passengersData); } catch (e) {}
-        }
-        if (passList.length > 0) {
-          totalBookedSeats += passList.length;
-          checkedInCount += passList.filter((p) => p.isCheckedIn).length;
-        } else {
-          totalBookedSeats += (b.seats || 1);
-          if (b.isCheckedIn) checkedInCount += (b.seats || 1);
-        }
+        const passList = parseBookingPassengers(b);
+        totalBookedSeats += passList.length;
+        checkedInCount += passList.filter((p) => p.isCheckedIn).length;
       });
 
-      const capacity = t.busCapacity || t.maxParticipants || 48;
+      const {
+        busCapacity: capacity,
+        sellableCapacity,
+        vendorHoldCount,
+        spec,
+        vehicleLabel
+      } = resolveTourCapacity(t);
+      const emptySeatsCount = Math.max(0, sellableCapacity - totalBookedSeats);
       const progressPercent = totalBookedSeats > 0 ? Math.round((checkedInCount / totalBookedSeats) * 100) : 0;
+      const boardingProgressPercent = sellableCapacity > 0 ? Math.round((checkedInCount / sellableCapacity) * 100) : 0;
+
+      const sortedRegions = [...(t.regions || [])].sort(
+        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      );
+      const routeStops = t.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+      const regions = routeStops.length > 0
+        ? routeStops.map((s) => s.code)
+        : sortedRegions.map((r) => r.name).filter(Boolean);
 
       return {
         id: t.id,
@@ -1550,10 +3084,24 @@ class BookingsService {
         type: t.type,
         startDate: t.startDate,
         endDate: t.endDate,
-        meetingPointAddress: t.meetingPointAddress || 'Gənclik m/s',
+        meetingPointAddress: t.meetingPointAddress || '',
+        meetingPointLat: t.meetingPointLat ?? null,
+        meetingPointLng: t.meetingPointLng ?? null,
+        meetingLat: t.meetingPointLat ?? null,
+        meetingLng: t.meetingPointLng ?? null,
+        regions,
+        routeStops,
+        transportType: spec.code,
+        busType: spec.code,
+        vehicleLabel,
+        seatLayout: spec.seatLayout,
         busCapacity: capacity,
-        busPlateNumber: t.busPlateNumber || '99-XX-000',
-        driverName: t.driverName || 'Təyin olunub',
+        totalCapacity: capacity,
+        sellableCapacity,
+        vendorHoldCount,
+        emptySeatsCount,
+        busPlateNumber: t.busPlateNumber || '',
+        driverName: t.driverName || '',
         driverPhone: t.driverPhone || '',
         departureNotes: t.departureNotes || '',
         guideId: t.guideId,
@@ -1561,15 +3109,20 @@ class BookingsService {
         totalBookedSeats,
         checkedInCount,
         pendingCount: Math.max(0, totalBookedSeats - checkedInCount),
-        progressPercent
+        progressPercent,
+        boardingProgressPercent
       };
     });
   }
 
-  async getGuideManifest(tourId, companyId) {
+  async getGuideManifest(tourId, companyId, reqUser = null) {
+    if (!tourId) {
+      throw ApiError.badRequest('Tur seçimi mütləqdir.');
+    }
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
       include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
         guide: {
           select: { id: true, name: true, phoneNumber: true, email: true }
         }
@@ -1584,127 +3137,186 @@ class BookingsService {
       throw ApiError.forbidden('Bu turun manifestinə baxmaq hüququnuz yoxdur.');
     }
 
+    assertGuideTourAccess(tour, reqUser);
+
+    const isGuideCaller = reqUser?.role === ROLES.VENDOR && getNormalizedAgencyRole(reqUser) === 'GUIDE';
+
     const bookings = await prisma.booking.findMany({
       where: {
         tourId,
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
         deletedAt: null
       },
       orderBy: [{ busSeatNumber: 'asc' }, { createdAt: 'asc' }]
     });
 
-    const capacity = tour.busCapacity || tour.maxParticipants || 48;
-    const vendorHoldSeats = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
-      (h) => h.seatNumber >= 1 && h.seatNumber <= capacity
-    );
+    const {
+      busCapacity: capacity,
+      sellableCapacity,
+      vendorHoldCount,
+      validHolds: vendorHoldSeats,
+      spec,
+      vehicleLabel: guideManifestVehicleLabel
+    } = resolveTourCapacity(tour);
     const vendorHoldMap = new Map(vendorHoldSeats.map((h) => [h.seatNumber, h]));
-    const vendorHoldCount = vendorHoldSeats.length;
-    const sellableCapacity = Math.max(0, capacity - vendorHoldCount);
+
     const seatMap = [];
     const passengers = [];
     const seatAllocation = new Map();
+    const occupiedForFallback = new Set(vendorHoldMap.keys());
 
     let totalRevenue = 0;
     let totalDebtAmount = 0;
     let debtorCount = 0;
 
-    bookings.forEach((b) => {
-      let passList = [];
+    const preparedBookings = bookings.map((b) => {
+      const passList = parseBookingPassengers(b);
+      let rawPassengers = [];
       if (b.passengersData) {
-        try { passList = JSON.parse(b.passengersData); } catch (e) {}
+        try {
+          const parsedRaw = typeof b.passengersData === 'string' ? JSON.parse(b.passengersData) : b.passengersData;
+          if (Array.isArray(parsedRaw)) rawPassengers = parsedRaw;
+        } catch {
+          rawPassengers = [];
+        }
       }
+
+      const explicitBusSeats = b.busSeatNumber
+        ? String(b.busSeatNumber)
+            .split(',')
+            .map((s) => parseInt(s.trim(), 10))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        : [];
 
       const totalAmount = Number(b.totalAmount || 0);
       const paidAmount = Number(b.paidAmount || 0);
-      const remainingBalance = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+      const remainingBalance = Number(
+        b.remainingAmount !== null && b.remainingAmount !== undefined
+          ? b.remainingAmount
+          : Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100)
+      );
       const isFullyPaid = b.paymentStatus === 'PAID' || remainingBalance === 0;
-      const paymentStatus = b.paymentStatus || (remainingBalance === 0 ? 'PAID' : 'PENDING');
-      const specialNotes = b.specialRequests || b.notes || null;
+      const paymentStatus = b.paymentStatus || (isFullyPaid ? 'PAID' : 'PENDING');
 
       totalRevenue += totalAmount;
-      if (remainingBalance > 0) {
+      if (remainingBalance > 0 && !isFullyPaid) {
         totalDebtAmount += remainingBalance;
         debtorCount++;
       }
 
-      if (passList.length > 0) {
-        const seatCount = Math.max(1, passList.length || b.seats || 1);
-        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
-        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
-        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
-        passList.forEach((p) => {
-          const seatNum = parseInt(p.seatNumber, 10) || 1;
-          const passObj = {
-            seatNumber: seatNum,
-            fullName: p.fullName || `${b.passengerName} ${b.passengerSurname}`,
-            phone: p.phone || b.contactNumber,
-            finCode: p.finCode || '',
-            isCheckedIn: !!p.isCheckedIn,
-            bookingId: b.id,
-            qrToken: b.qrToken,
-            paymentStatus,
-            totalAmount: perSeatTotal,
-            paidAmount: perSeatPaid,
-            remainingBalance: perSeatRemaining,
-            bookingTotalAmount: totalAmount,
-            seatsCount: seatCount,
-            isFullyPaid,
-            hasRemainingDebt: perSeatRemaining > 0,
-            specialNotes,
-            checkedInAt: b.checkedInAt,
-            checkedInBy: b.checkedInBy
-          };
-          passengers.push(passObj);
-          seatAllocation.set(seatNum, passObj);
-        });
-      } else {
-        const seatNums = b.busSeatNumber
-          ? b.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))
-          : [];
-        const targetSeats = seatNums.length > 0 ? seatNums : [1];
-        const seatCount = Math.max(1, targetSeats.length || b.seats || 1);
-        const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
-        const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
-        const perSeatRemaining = Math.max(0, Math.round((perSeatTotal - perSeatPaid) * 100) / 100);
-        targetSeats.forEach((seatNum, idx) => {
-          const passObj = {
-            seatNumber: seatNum,
-            fullName: idx === 0 ? `${b.passengerName} ${b.passengerSurname}` : `${b.passengerName} ${b.passengerSurname} (${idx + 1})`,
-            phone: b.contactNumber,
-            finCode: b.passengerPassport || '',
-            isCheckedIn: !!b.isCheckedIn,
-            bookingId: b.id,
-            qrToken: b.qrToken,
-            paymentStatus,
-            totalAmount: perSeatTotal,
-            paidAmount: perSeatPaid,
-            remainingBalance: perSeatRemaining,
-            bookingTotalAmount: totalAmount,
-            seatsCount: seatCount,
-            isFullyPaid,
-            hasRemainingDebt: perSeatRemaining > 0,
-            specialNotes,
-            checkedInAt: b.checkedInAt,
-            checkedInBy: b.checkedInBy
-          };
-          passengers.push(passObj);
-          seatAllocation.set(seatNum, passObj);
-        });
-      }
+      const seatCount = Math.max(1, passList.length || b.seats || 1);
+      const perSeatTotal = Math.round((totalAmount / seatCount) * 100) / 100;
+      const perSeatPaid = Math.round((paidAmount / seatCount) * 100) / 100;
+      const perSeatRemaining = remainingBalance > 0 ? Math.round((remainingBalance / seatCount) * 100) / 100 : 0;
+
+      const buildPassObj = (p, seatNum) => {
+        const passObj = {
+          seatNumber: seatNum,
+          fullName: p.fullName,
+          phone: p.phone,
+          finCode: p.finCode || '',
+          emergencyPhone: p.emergencyPhone || null,
+          notes: p.notes || '',
+          specialNotes: p.notes || null,
+          isCheckedIn: Boolean(p.isCheckedIn),
+          bookingId: b.id,
+          bookingNumber: b.id,
+          packageId: b.packageId || null,
+          packageName: b.packageName || null,
+          qrToken: b.qrToken,
+          paymentStatus,
+          remainingBalance: perSeatRemaining,
+          seatsCount: seatCount,
+          isFullyPaid,
+          hasRemainingDebt: perSeatRemaining > 0 && !isFullyPaid,
+          checkedInAt: p.checkedInAt || null,
+          checkedInBy: p.checkedInBy || null
+        };
+
+        if (isGuideCaller) {
+          passObj.totalAmount = undefined;
+          passObj.paidAmount = undefined;
+          passObj.bookingTotalAmount = undefined;
+          passObj.isFinancialMasked = true;
+        } else {
+          passObj.totalAmount = perSeatTotal;
+          passObj.paidAmount = perSeatPaid;
+          passObj.bookingTotalAmount = totalAmount;
+          passObj.isFinancialMasked = false;
+        }
+
+        return passObj;
+      };
+
+      return { b, passList, rawPassengers, explicitBusSeats, buildPassObj };
     });
 
+    // Pass 1: allocate bookings that have explicit busSeatNumber
+    for (const item of preparedBookings) {
+      if (item.explicitBusSeats.length === 0) continue;
+
+      item.passList.forEach((p, idx) => {
+        const rawSeat = item.rawPassengers[idx]?.seatNumber;
+        const parsedRawSeat = rawSeat !== undefined && rawSeat !== null ? parseInt(rawSeat, 10) : NaN;
+        const seatNum = Number.isInteger(parsedRawSeat) && parsedRawSeat > 0
+          ? parsedRawSeat
+          : (item.explicitBusSeats[idx] || parseInt(p.seatNumber, 10) || idx + 1);
+
+        const passObj = item.buildPassObj(p, seatNum);
+        occupiedForFallback.add(seatNum);
+        passengers.push(passObj);
+        seatAllocation.set(seatNum, passObj);
+      });
+    }
+
+    // Pass 2: allocate fallback seats for bookings without busSeatNumber, skipping taken/hold seats
+    let nextFallbackCursor = 1;
+    const allocateNextAvailableSeat = () => {
+      while (occupiedForFallback.has(nextFallbackCursor)) {
+        nextFallbackCursor++;
+      }
+      occupiedForFallback.add(nextFallbackCursor);
+      return nextFallbackCursor;
+    };
+
+    for (const item of preparedBookings) {
+      if (item.explicitBusSeats.length > 0) continue;
+
+      item.passList.forEach((p, idx) => {
+        const rawSeat = item.rawPassengers[idx]?.seatNumber;
+        const parsedRawSeat = rawSeat !== undefined && rawSeat !== null ? parseInt(rawSeat, 10) : NaN;
+        const seatNum =
+          Number.isInteger(parsedRawSeat) && parsedRawSeat > 0 && !occupiedForFallback.has(parsedRawSeat)
+            ? parsedRawSeat
+            : allocateNextAvailableSeat();
+
+        occupiedForFallback.add(seatNum);
+        const passObj = item.buildPassObj(p, seatNum);
+        passengers.push(passObj);
+        seatAllocation.set(seatNum, passObj);
+      });
+    }
+
     for (let s = 1; s <= capacity; s++) {
+      const { row, column, side } = computeSeatCoordinates(s, spec.seatLayout);
       if (seatAllocation.has(s)) {
         const p = seatAllocation.get(s);
         seatMap.push({
           seatNumber: s,
+          row,
+          column,
+          side,
           status: p.isCheckedIn ? 'CHECKED_IN' : 'RESERVED',
+          holdReason: null,
           passenger: p
         });
       } else if (vendorHoldMap.has(s)) {
         const hold = vendorHoldMap.get(s);
         seatMap.push({
           seatNumber: s,
+          row,
+          column,
+          side,
           status: 'VENDOR_HOLD',
           holdReason: hold.reason || 'Xidməti Yer',
           passenger: null
@@ -1712,7 +3324,11 @@ class BookingsService {
       } else {
         seatMap.push({
           seatNumber: s,
+          row,
+          column,
+          side,
           status: 'EMPTY',
+          holdReason: null,
           passenger: null
         });
       }
@@ -1721,7 +3337,17 @@ class BookingsService {
     const totalBookedSeats = passengers.length;
     const checkedInCount = passengers.filter((p) => p.isCheckedIn).length;
     const pendingCount = Math.max(0, totalBookedSeats - checkedInCount);
+    const emptySeatsCount = Math.max(0, sellableCapacity - totalBookedSeats);
     const progressPercentage = totalBookedSeats > 0 ? Math.round((checkedInCount / totalBookedSeats) * 100) : 0;
+    const boardingProgressPercent = sellableCapacity > 0 ? Math.round((checkedInCount / sellableCapacity) * 100) : 0;
+    const tourWarningInfo = buildBoardingWarnings({ tour, remainingAmount: 0, paymentStatus: 'PAID' });
+    const sortedRegions = [...(tour.regions || [])].sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    );
+    const routeStops = tour.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+    const regions = routeStops.length > 0
+      ? routeStops.map((s) => s.code)
+      : sortedRegions.map((r) => r.name).filter(Boolean);
 
     return {
       tour: {
@@ -1730,25 +3356,39 @@ class BookingsService {
         type: tour.type,
         startDate: tour.startDate,
         endDate: tour.endDate,
-        meetingPointAddress: tour.meetingPointAddress || 'Gənclik m/s',
-        meetingPointLat: tour.meetingPointLat,
-        meetingPointLng: tour.meetingPointLng,
+        meetingPointAddress: tour.meetingPointAddress || '',
+        meetingPointLat: tour.meetingPointLat ?? null,
+        meetingPointLng: tour.meetingPointLng ?? null,
+        meetingLat: tour.meetingPointLat ?? null,
+        meetingLng: tour.meetingPointLng ?? null,
+        regions,
+        routeStops,
+        transportType: spec.code,
+        busType: spec.code,
+        vehicleLabel: guideManifestVehicleLabel,
+        seatLayout: spec.seatLayout,
         busCapacity: capacity,
-        busPlateNumber: tour.busPlateNumber || '99-XX-000',
-        driverName: tour.driverName || 'Təyin olunub',
+        busPlateNumber: tour.busPlateNumber || '',
+        driverName: tour.driverName || '',
         driverPhone: tour.driverPhone || '',
         departureNotes: tour.departureNotes || '',
-        guide: tour.guide
+        guideId: tour.guideId,
+        guide: tour.guide,
+        isNotTodayTour: tourWarningInfo.isNotTodayTour,
+        warnings: tourWarningInfo.warnings,
       },
       stats: {
         totalCapacity: capacity,
         sellableCapacity,
         vendorHoldCount,
+        emptySeatsCount,
         totalBookedSeats,
         checkedInCount,
         pendingCount,
         progressPercentage,
-        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        boardingProgressPercent,
+        isFinancialMasked: isGuideCaller,
+        totalRevenue: isGuideCaller ? undefined : Math.round(totalRevenue * 100) / 100,
         totalDebtAmount: Math.round(totalDebtAmount * 100) / 100,
         debtorCount
       },
@@ -1757,187 +3397,79 @@ class BookingsService {
     };
   }
 
-  async scanQrCheckIn({ qrToken, bookingId, tourId }, guideId, guideName, companyId) {
-    const token = (qrToken || bookingId || '').trim();
-    if (!token) {
-      throw ApiError.badRequest('QR token və ya bilet ID təqdim edilməlidir.');
+  async scanQrCheckIn({ qrToken, bookingId, bookingNumber, tourId, seatNumbers, seatNumber } = {}, guideId, guideName, companyId, reqUser = null) {
+    if (!tourId) {
+      throw ApiError.badRequest('Tur seçimi mütləqdir.');
     }
 
-    const booking = await prisma.booking.findFirst({
-      where: {
-        OR: [
-          { qrToken: token },
-          { id: token }
-        ],
-        deletedAt: null
-      },
-      include: { tour: true }
-    });
+    const booking = await resolveBookingFromQrToken(
+      qrToken || bookingNumber || bookingId,
+      bookingId || bookingNumber || null,
+      tourId,
+      companyId
+    );
 
-    if (!booking) {
-      throw ApiError.notFound('Bilet tapılmadı və ya etibarsızdır.');
-    }
-
-    if (companyId && booking.companyId !== companyId) {
-      throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
-    }
-
-    if (tourId && booking.tourId !== tourId) {
-      throw ApiError.badRequest(`Bu bilet cari tura aid deyil! (Gözlənilən: "${booking.tour?.title || booking.tourId}")`);
-    }
-
-    if (booking.status === 'CANCELLED') {
-      throw ApiError.badRequest('Bu bilet ləğv edilib! Minik icazəsi verilmir.');
-    }
-
-    let passList = [];
-    if (booking.passengersData) {
-      try { passList = JSON.parse(booking.passengersData); } catch (e) {}
-    }
-
-    const alreadyCheckedIn = booking.isCheckedIn || (passList.length > 0 && passList.every((p) => p.isCheckedIn));
-
-    let seatNumbers = [];
-    let passengerNames = [];
-
-    if (passList.length > 0) {
-      seatNumbers = passList.map((p) => p.seatNumber);
-      passengerNames = passList.map((p) => p.fullName);
-      passList = passList.map((p) => ({ ...p, isCheckedIn: true }));
-    } else {
-      seatNumbers = [parseInt(booking.busSeatNumber, 10) || 1];
-      passengerNames = [`${booking.passengerName} ${booking.passengerSurname}`];
-    }
-
-    if (alreadyCheckedIn) {
-      return {
-        success: false,
-        isDuplicate: true,
-        message: 'Diqqət: Bu bilet artıq minik qeydiyyatından keçib!',
-        checkedInAt: booking.checkedInAt,
-        checkedInBy: booking.checkedInBy,
-        bookingNumber: booking.id,
-        passengerNames,
-        seatNumbers,
-        tourTitle: booking.tour?.title
-      };
-    }
-
-    const now = new Date();
-    await prisma.booking.update({
-      where: { id: booking.id },
-      data: {
-        isCheckedIn: true,
-        checkedInAt: now,
-        checkedInBy: guideName || guideId || 'Bələdçi',
-        passengersData: passList.length > 0 ? JSON.stringify(passList) : booking.passengersData
-      }
-    });
-
-    // Real-vaxt rejimində ofisə və abunəçilərə yayım
-    notificationsService.broadcastPassengerCheckIn({
-      tourId: booking.tourId,
-      bookingId: booking.id,
+    return this._performSelectiveCheckIn({
+      booking,
+      tourId,
+      requireTourId: true,
       seatNumbers,
-      passengerNames,
-      checkedInAt: now.toISOString(),
-      checkedInBy: guideName || 'Bələdçi'
+      seatNumber,
+      actorName: guideName || guideId || 'Bələdçi',
+      reqUser,
     });
-
-    return {
-      success: true,
-      verified: true,
-      isDuplicate: false,
-      bookingNumber: booking.id,
-      passengerNames,
-      seatNumbers,
-      checkedInAt: now.toISOString(),
-      checkedInBy: guideName || 'Bələdçi',
-      tourTitle: booking.tour?.title
-    };
   }
 
-  async toggleGuideCheckIn(bookingId, passengerSeat, guideId, guideName, companyId) {
-    const booking = await prisma.booking.findFirst({
-      where: { id: bookingId, deletedAt: null },
-      include: { tour: true }
+  async toggleGuideCheckIn(bookingId, passengerSeat, guideId, guideName, companyId, reqUser = null, desiredState = undefined, tourId = null) {
+    return this._legacyToggleCheckIn({
+      bookingId,
+      passengerSeat,
+      companyId,
+      actorId: guideId,
+      actorName: guideName || guideId || 'Bələdçi',
+      reqUser,
+      desiredState,
+      tourId,
     });
-
-    if (!booking) {
-      throw ApiError.notFound('Bilet tapılmadı.');
-    }
-
-    if (companyId && booking.companyId !== companyId) {
-      throw ApiError.forbidden('Bu bilet sizin şirkətinizə aid deyil.');
-    }
-
-    let passList = [];
-    if (booking.passengersData) {
-      try { passList = JSON.parse(booking.passengersData); } catch (e) {}
-    }
-
-    let isNowChecked = !booking.isCheckedIn;
-    const seatNum = passengerSeat !== undefined ? parseInt(passengerSeat, 10) : null;
-
-    if (passList.length > 0 && seatNum !== null) {
-      const target = passList.find((p) => p.seatNumber === seatNum);
-      if (target) {
-        target.isCheckedIn = !target.isCheckedIn;
-        isNowChecked = target.isCheckedIn;
-      }
-      const allChecked = passList.every((p) => p.isCheckedIn);
-      const anyChecked = passList.some((p) => p.isCheckedIn);
-
-      await prisma.booking.update({
-        where: { id: booking.id },
-        data: {
-          isCheckedIn: allChecked || anyChecked,
-          checkedInAt: isNowChecked ? new Date() : (anyChecked ? booking.checkedInAt : null),
-          checkedInBy: isNowChecked ? (guideName || guideId) : (anyChecked ? booking.checkedInBy : null),
-          passengersData: JSON.stringify(passList)
-        }
-      });
-    } else {
-      await prisma.booking.update({
-        where: { id: booking.id },
-        data: {
-          isCheckedIn: isNowChecked,
-          checkedInAt: isNowChecked ? new Date() : null,
-          checkedInBy: isNowChecked ? (guideName || guideId) : null
-        }
-      });
-    }
-
-    const now = new Date();
-    notificationsService.broadcastPassengerCheckIn({
-      tourId: booking.tourId,
-      bookingId: booking.id,
-      seatNumbers: seatNum ? [seatNum] : [parseInt(booking.busSeatNumber, 10) || 1],
-      isCheckedIn: isNowChecked,
-      checkedInAt: isNowChecked ? now.toISOString() : null,
-      checkedInBy: guideName || 'Bələdçi'
-    });
-
-    return {
-      success: true,
-      bookingId: booking.id,
-      seatNumber: seatNum,
-      isCheckedIn: isNowChecked
-    };
   }
 
-  async syncOfflineCheckIns(tourId, checkInItems = [], guideId, guideName, companyId) {
+  async syncOfflineCheckIns(tourId, checkInItems = [], guideId, guideName, companyId, reqUser = null) {
+    if (!tourId) {
+      throw ApiError.badRequest('Oflayn sinxronizasiya üçün tur seçimi (tourId) mütləqdir.');
+    }
+
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null }
+    });
+    if (!tour) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+    if (companyId && tour.companyId !== companyId) {
+      throw ApiError.forbidden('Bu turun məlumatlarını sinxronlaşdırmaq hüququnuz yoxdur.');
+    }
+    assertGuideTourAccess(tour, reqUser);
+
     let syncedCount = 0;
     let failedCount = 0;
     const errors = [];
 
     for (const item of checkInItems) {
       try {
+        const seatNumbers = Array.isArray(item.seatNumbers)
+          ? item.seatNumbers
+          : (item.seatNumber !== undefined && item.seatNumber !== null ? [Number(item.seatNumber)] : undefined);
+
         await this.scanQrCheckIn(
-          { qrToken: item.qrToken || item.bookingId, tourId },
+          {
+            qrToken: item.qrToken || item.bookingId,
+            bookingId: item.bookingId,
+            tourId,
+            seatNumbers,
+          },
           guideId,
           guideName,
-          companyId
+          companyId,
+          reqUser
         );
         syncedCount++;
       } catch (err) {
@@ -2024,6 +3556,11 @@ class BookingsService {
     driverPhone,
     busPlateNumber,
     meetingPointAddress,
+    meetingPoint,
+    meetingPointLat,
+    meetingPointLng,
+    meetingLat,
+    meetingLng,
     departureNotes
   }, companyId) {
     const tour = await prisma.tour.findFirst({
@@ -2050,31 +3587,60 @@ class BookingsService {
       }
     }
 
+    const resolveCoord = (primaryVal, aliasVal, label, min, max) => {
+      const hasPrimary = primaryVal !== undefined;
+      const hasAlias = aliasVal !== undefined;
+      if (!hasPrimary && !hasAlias) return undefined;
+      const raw = hasPrimary ? primaryVal : aliasVal;
+      if (raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+        return null;
+      }
+      if (typeof raw === 'boolean' || typeof raw === 'object') {
+        throw ApiError.badRequest(`${label} düzgün ədədi koordinat olmalıdır.`);
+      }
+      const num = typeof raw === 'number' ? raw : Number(String(raw).trim());
+      if (!Number.isFinite(num) || num < min || num > max) {
+        throw ApiError.badRequest(`${label} [${min}, ${max}] aralığında olmalıdır.`);
+      }
+      return num;
+    };
+
+    const resolvedLat = resolveCoord(meetingPointLat, meetingLat, 'Toplanış enliyi (latitude)', -90, 90);
+    const resolvedLng = resolveCoord(meetingPointLng, meetingLng, 'Toplanış uzunluğu (longitude)', -180, 180);
+    const resolvedMeetingPointAddress = meetingPointAddress !== undefined ? meetingPointAddress : meetingPoint;
+
     const data = {};
     if (guideId !== undefined) data.guideId = guideId || null;
     if (driverName !== undefined) data.driverName = driverName;
     if (driverPhone !== undefined) data.driverPhone = driverPhone;
     if (busPlateNumber !== undefined) data.busPlateNumber = busPlateNumber;
-    if (meetingPointAddress !== undefined) data.meetingPointAddress = meetingPointAddress;
+    if (resolvedMeetingPointAddress !== undefined) data.meetingPointAddress = resolvedMeetingPointAddress;
+    if (resolvedLat !== undefined) data.meetingPointLat = resolvedLat;
+    if (resolvedLng !== undefined) data.meetingPointLng = resolvedLng;
     if (departureNotes !== undefined) data.departureNotes = departureNotes;
 
     const updatedTour = await prisma.tour.update({
       where: { id: tourId },
       data,
       include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
         guide: {
           select: { id: true, name: true, phoneNumber: true, email: true }
         }
       }
     });
 
+    cacheService.clear();
     return updatedTour;
   }
 
   /**
    * Bulk check-in passengers for a tour
    */
-  async bulkCheckIn(tourId, bookingIds = null, guideId, guideName, companyId) {
+  async bulkCheckIn(tourId, bookingIds = null, guideId, guideName, companyId, reqUser = null) {
+    if (!tourId) {
+      throw ApiError.badRequest('Tur seçimi mütləqdir.');
+    }
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null }
     });
@@ -2087,9 +3653,12 @@ class BookingsService {
       throw ApiError.forbidden('Bu turun sərnişinlərini təsdiqləmək hüququnuz yoxdur.');
     }
 
+    assertGuideTourAccess(tour, reqUser);
+
     const where = {
       tourId,
-      status: 'CONFIRMED',
+      status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+      paymentStatus: { notIn: ['PENDING', 'FAILED', 'REFUNDED', 'EXPIRED'] },
       deletedAt: null
     };
 
@@ -2100,28 +3669,38 @@ class BookingsService {
     const bookings = await prisma.booking.findMany({ where });
     let totalCheckedIn = 0;
     const now = new Date();
+    const nowIso = now.toISOString();
+    const actorName = guideName || guideId || 'Bələdçi';
 
-    for (const b of bookings) {
-      let passList = [];
-      if (b.passengersData) {
-        try { passList = JSON.parse(b.passengersData); } catch (e) {}
-      }
+    for (const candidate of bookings) {
+      await runInBookingTx(async (tx) => {
+        const client = tx?.booking ? tx : prisma;
+        const b = await acquireLockedBooking(tx, candidate.id, candidate);
+        if (!b) return;
 
-      if (passList.length > 0) {
-        passList = passList.map(p => ({ ...p, isCheckedIn: true }));
-        totalCheckedIn += passList.length;
-      } else {
-        totalCheckedIn += (b.seats || 1);
-      }
+        const bStatus = String(b.status || '').trim().toUpperCase();
+        const bPayStatus = String(b.paymentStatus || '').trim().toUpperCase();
+        if (['CANCELLED', 'REFUNDED', 'EXPIRED', 'PENDING'].includes(bStatus)) return;
+        if (['PENDING', 'FAILED', 'REFUNDED', 'EXPIRED'].includes(bPayStatus)) return;
+        if (Number(b.totalAmount || 0) > 0 && Number(b.paidAmount || 0) <= 0) return;
 
-      await prisma.booking.update({
-        where: { id: b.id },
-        data: {
+        const passList = parseBookingPassengers(b).map((p) => ({
+          ...p,
           isCheckedIn: true,
-          checkedInAt: now,
-          checkedInBy: guideName || guideId || 'Bələdçi',
-          passengersData: passList.length > 0 ? JSON.stringify(passList) : b.passengersData
-        }
+          checkedInAt: p.checkedInAt || nowIso,
+          checkedInBy: p.checkedInBy || actorName,
+        }));
+        totalCheckedIn += passList.length;
+
+        await client.booking.update({
+          where: { id: b.id },
+          data: {
+            isCheckedIn: true,
+            checkedInAt: b.checkedInAt || now,
+            checkedInBy: b.checkedInBy || actorName,
+            passengersData: JSON.stringify(passList)
+          }
+        });
       });
     }
 
@@ -2131,8 +3710,8 @@ class BookingsService {
       seatNumbers: [],
       passengerNames: ['Hamısı'],
       isCheckedIn: true,
-      checkedInAt: now.toISOString(),
-      checkedInBy: guideName || 'Bələdçi'
+      checkedInAt: nowIso,
+      checkedInBy: actorName
     });
 
     return {
@@ -2145,39 +3724,85 @@ class BookingsService {
   /**
    * Export guide manifest to Excel
    */
-  async exportGuideManifest(tourId, companyId) {
+  async exportGuideManifest(tourId, companyId, reqUser = null) {
+    const tour = await prisma.tour.findFirst({
+      where: { id: tourId, deletedAt: null }
+    });
+    if (!tour) {
+      throw ApiError.notFound('Tur tapılmadı.');
+    }
+    if (companyId && tour.companyId !== companyId) {
+      throw ApiError.forbidden('Bu turun manifestinə baxmaq hüququnuz yoxdur.');
+    }
+    assertGuideTourAccess(tour, reqUser);
+
     await this.assertCanExportManifest(companyId);
 
-    const manifest = await this.getGuideManifest(tourId, companyId);
-    const { tour, passengers } = manifest;
+    const manifest = await this.getGuideManifest(tourId, companyId, reqUser);
+    const { passengers } = manifest;
+    const isGuideCaller = reqUser?.role === ROLES.VENDOR && getNormalizedAgencyRole(reqUser) === 'GUIDE';
 
-    const columns = [
-      { header: 'Yer №', key: 'seatNumber', width: 10 },
-      { header: 'Sərnişin Ad Soyad', key: 'fullName', width: 28 },
-      { header: 'Telefon Nömrəsi', key: 'phone', width: 18 },
-      { header: 'FİN Kod', key: 'finCode', width: 14 },
-      { header: 'Bilet №', key: 'bookingNumber', width: 16 },
-      { header: 'Minik Qeydiyyatı', key: 'checkInStatus', width: 18 },
-      { header: 'Minik Vaxtı', key: 'checkedInAt', width: 20 },
-      { header: 'Ödəniş Statusu', key: 'paymentStatus', width: 16 },
-      { header: 'Ümumi Məbləğ (AZN)', key: 'totalAmount', width: 18 },
-      { header: 'Ödənilmiş (AZN)', key: 'paidAmount', width: 16 },
-      { header: 'Qalıq Borc (AZN)', key: 'remainingBalance', width: 16 },
-    ];
+    const columns = isGuideCaller
+      ? [
+          { header: 'Yer №', key: 'seatNumber', width: 10 },
+          { header: 'Sərnişin Ad Soyad', key: 'fullName', width: 28 },
+          { header: 'Telefon Nömrəsi', key: 'phone', width: 18 },
+          { header: 'FİN Kod', key: 'finCode', width: 14 },
+          { header: 'Təcili Əlaqə', key: 'emergencyPhone', width: 18 },
+          { header: 'Qeyd', key: 'notes', width: 25 },
+          { header: 'Paket', key: 'packageName', width: 18 },
+          { header: 'Bilet №', key: 'bookingNumber', width: 16 },
+          { header: 'Minik Qeydiyyatı', key: 'checkInStatus', width: 18 },
+          { header: 'Minik Vaxtı', key: 'checkedInAt', width: 20 },
+          { header: 'Borc Statusu', key: 'debtStatus', width: 16 },
+          { header: 'Qalıq Borc (AZN)', key: 'remainingBalance', width: 16 },
+        ]
+      : [
+          { header: 'Yer №', key: 'seatNumber', width: 10 },
+          { header: 'Sərnişin Ad Soyad', key: 'fullName', width: 28 },
+          { header: 'Telefon Nömrəsi', key: 'phone', width: 18 },
+          { header: 'FİN Kod', key: 'finCode', width: 14 },
+          { header: 'Təcili Əlaqə', key: 'emergencyPhone', width: 18 },
+          { header: 'Qeyd', key: 'notes', width: 25 },
+          { header: 'Paket', key: 'packageName', width: 18 },
+          { header: 'Bilet №', key: 'bookingNumber', width: 16 },
+          { header: 'Minik Qeydiyyatı', key: 'checkInStatus', width: 18 },
+          { header: 'Minik Vaxtı', key: 'checkedInAt', width: 20 },
+          { header: 'Ödəniş Statusu', key: 'paymentStatus', width: 16 },
+          { header: 'Ümumi Məbləğ (AZN)', key: 'totalAmount', width: 18 },
+          { header: 'Ödənilmiş (AZN)', key: 'paidAmount', width: 16 },
+          { header: 'Qalıq Borc (AZN)', key: 'remainingBalance', width: 16 },
+        ];
 
-    const formattedData = passengers.map(p => ({
-      seatNumber: p.seatNumber,
-      fullName: p.fullName,
-      phone: p.phone,
-      finCode: p.finCode || '—',
-      bookingNumber: p.bookingId,
-      checkInStatus: p.isCheckedIn ? 'Mindirildi' : 'Gözləyir',
-      checkedInAt: p.checkedInAt ? new Date(p.checkedInAt).toLocaleString('az-AZ') : '—',
-      paymentStatus: p.paymentStatus === 'PAID' ? 'Tam Ödənilib' : (p.remainingBalance > 0 ? 'Qalıq Borc Var' : p.paymentStatus),
-      totalAmount: p.totalAmount,
-      paidAmount: p.paidAmount,
-      remainingBalance: p.remainingBalance > 0 ? `${p.remainingBalance} AZN` : '0 AZN'
-    }));
+    const formattedData = passengers.map((p) => {
+      const baseRow = {
+        seatNumber: p.seatNumber,
+        fullName: p.fullName,
+        phone: p.phone,
+        finCode: p.finCode || '—',
+        emergencyPhone: p.emergencyPhone || '—',
+        notes: p.notes || '—',
+        packageName: p.packageName || '—',
+        bookingNumber: p.bookingId,
+        checkInStatus: p.isCheckedIn ? 'Mindirildi' : 'Gözləyir',
+        checkedInAt: p.checkedInAt ? new Date(p.checkedInAt).toLocaleString('az-AZ') : '—',
+        remainingBalance: p.remainingBalance > 0 ? `${p.remainingBalance} AZN` : '0 AZN',
+      };
+
+      if (isGuideCaller) {
+        return {
+          ...baseRow,
+          debtStatus: p.remainingBalance > 0 ? 'Qalıq Borc Var' : 'Borc yoxdur',
+        };
+      }
+
+      return {
+        ...baseRow,
+        paymentStatus: p.paymentStatus === 'PAID' ? 'Tam Ödənilib' : (p.remainingBalance > 0 ? 'Qalıq Borc Var' : p.paymentStatus),
+        totalAmount: p.totalAmount,
+        paidAmount: p.paidAmount,
+      };
+    });
 
     return generateExcel(formattedData, columns, `Manifest`);
   }

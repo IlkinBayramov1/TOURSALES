@@ -12,7 +12,15 @@ interface PlanComparisonMatrixProps {
 }
 
 const getFallbackEntitlements = (plan: VendorSubscriptionPlan): PlanEntitlements => {
-  if (plan.entitlements) return plan.entitlements;
+  if (plan.entitlements) {
+    return {
+      ...plan.entitlements,
+      yearlyDiscountPercent:
+        plan.yearlyDiscountPercent ?? plan.entitlements.yearlyDiscountPercent ?? 20,
+      allowInstantPayout:
+        plan.allowInstantPayout ?? plan.entitlements.allowInstantPayout ?? false,
+    };
+  }
   const name = (plan.name || '').toLowerCase();
   const baseTier: PlanEntitlements['tier'] =
     name.includes('korporativ') || name.includes('enterprise')
@@ -35,6 +43,7 @@ const getFallbackEntitlements = (plan: VendorSubscriptionPlan): PlanEntitlements
     canExportEQaime: plan.canExportEQaime ?? (baseTier === 'BUSINESS' || baseTier === 'ENTERPRISE'),
     canUseTeamRBAC: plan.canUseTeamRBAC ?? baseTier !== 'STARTER',
     canUsePromos: plan.canUsePromos ?? true,
+    allowInstantPayout: plan.allowInstantPayout ?? false,
   };
 };
 
@@ -74,7 +83,7 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               <th className="col-feature">Parametr / İmkan</th>
               {plans.map((plan) => {
                 const isCurrent = currentPlanId === plan.id;
-                const monthly = Number(plan.monthlyPrice || 0);
+                const monthly = Number(plan.monthlyPrice ?? 0);
                 const yearlyDisc = getFallbackEntitlements(plan).yearlyDiscountPercent ?? 20;
                 const displayMonthly =
                   billingCycle === 'YEARLY' && monthly > 0
@@ -85,7 +94,7 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
                     <div className="matrix-th-name">{plan.name}</div>
                     <div className="matrix-th-price">
                       {monthly > 0
-                        ? `${displayMonthly} AZN / ay${billingCycle === 'YEARLY' ? ' (İllik)' : ''}`
+                        ? `${displayMonthly} AZN / ay${billingCycle === 'YEARLY' ? ` (İllik -${yearlyDisc}%)` : ''}`
                         : 'Ödənişsiz (0 AZN)'}
                     </div>
                   </th>
@@ -119,12 +128,17 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               {plans.map((plan) => {
                 const maxMembers = plan.maxMembers ?? (plan.name?.includes('Starter') ? 1 : plan.name?.includes('Pro') ? 5 : -1);
                 const canRbac = getFallbackEntitlements(plan).canUseTeamRBAC;
+                let label = '';
+                if (maxMembers === -1) {
+                  label = canRbac ? 'Limitsiz' : 'Limitsiz (RBAC bağlı)';
+                } else if (maxMembers <= 1) {
+                  label = canRbac ? `${maxMembers} Hesab` : `${maxMembers} Hesab (Tək rəhbər)`;
+                } else {
+                  label = canRbac ? `${maxMembers} Hesab` : `${maxMembers} Hesab (RBAC bağlı)`;
+                }
                 return (
                   <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
-                    <span className="matrix-text-val">
-                      {maxMembers === -1 ? 'Limitsiz' : `${maxMembers} Hesab`}
-                      {!canRbac && maxMembers <= 1 ? ' (Tək rəhbər)' : ''}
-                    </span>
+                    <span className="matrix-text-val">{label}</span>
                   </td>
                 );
               })}
@@ -152,7 +166,7 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
             <tr>
               <td className="col-feature font-medium">API Açar Kvotası</td>
               {plans.map((plan) => {
-                const maxApiKeys = plan.maxApiKeys ?? (plan.name?.includes('Starter') ? 0 : plan.name?.includes('Pro') ? 2 : -1);
+                const maxApiKeys = plan.maxApiKeys ?? 0;
                 return (
                   <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
                     {maxApiKeys === 0 ? (
@@ -188,7 +202,7 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               })}
             </tr>
             <tr>
-              <td className="col-feature font-medium">Tender Masası (B2B Təklif)</td>
+              <td className="col-feature font-medium">Tender Masası</td>
               {plans.map((plan) => (
                 <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
                   {renderBooleanCell(getFallbackEntitlements(plan).canUseTenderBoard)}
@@ -196,7 +210,7 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               ))}
             </tr>
             <tr>
-              <td className="col-feature font-medium">Dərin Analitika & Yield</td>
+              <td className="col-feature font-medium">İdarə Paneli Analitikası & Smart Yield</td>
               {plans.map((plan) => (
                 <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
                   {renderBooleanCell(getFallbackEntitlements(plan).canUseYieldAnalytics)}
@@ -216,6 +230,14 @@ export const PlanComparisonMatrix: React.FC<PlanComparisonMatrixProps> = ({
               {plans.map((plan) => (
                 <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
                   {renderBooleanCell(getFallbackEntitlements(plan).canExportEQaime)}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="col-feature font-medium">Ani Çıxarış</td>
+              {plans.map((plan) => (
+                <td key={plan.id} className={`col-plan ${currentPlanId === plan.id ? 'active-col' : ''}`}>
+                  {renderBooleanCell(Boolean(plan.allowInstantPayout ?? getFallbackEntitlements(plan).allowInstantPayout))}
                 </td>
               ))}
             </tr>

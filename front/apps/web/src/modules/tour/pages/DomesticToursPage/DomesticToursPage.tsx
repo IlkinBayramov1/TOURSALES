@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Spinner, Pagination } from '@toursales/ui';
-import { TourFilterParams } from '@toursales/types';
+import { TourFilterParams, findAzRegion, getAzRegionLabel } from '@toursales/types';
 import { useTours } from '../../hooks/useTours';
 import { TourGridList } from '../TourCatalogPage/components/TourGridList/TourGridList';
 import { DomesticHeroBanner } from './components/DomesticHeroBanner/DomesticHeroBanner';
@@ -10,8 +10,25 @@ import { DomesticResultsBar, DomesticSortOption } from './components/DomesticRes
 import { DomesticEmptyState } from './components/DomesticEmptyState/DomesticEmptyState';
 import './DomesticToursPage.css';
 
-const parseRegionsParam = (param: string | null): string[] =>
-  param ? param.split(',').map((r) => r.trim()).filter(Boolean) : [];
+const parseRegionsParam = (param: string | null): string[] => {
+  if (!param) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of param.split(',')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const canonical = findAzRegion(trimmed)?.code || trimmed;
+    const key = canonical.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(canonical);
+    }
+  }
+  return result;
+};
+
+const getUrlRegionParam = (params: URLSearchParams): string | null =>
+  params.get('region') || params.get('regions');
 
 export const DomesticToursPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -20,7 +37,7 @@ export const DomesticToursPage: React.FC = () => {
   const [debouncedKeyword, setDebouncedKeyword] = useState<string>(searchParams.get('q') || '');
   const [startDate, setStartDate] = useState<string>(searchParams.get('date') || '');
   const [selectedRegions, setSelectedRegions] = useState<string[]>(() =>
-    parseRegionsParam(searchParams.get('region'))
+    parseRegionsParam(getUrlRegionParam(searchParams))
   );
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
@@ -41,7 +58,7 @@ export const DomesticToursPage: React.FC = () => {
   }, [keyword]);
 
   useEffect(() => {
-    const urlRegions = parseRegionsParam(searchParams.get('region'));
+    const urlRegions = parseRegionsParam(getUrlRegionParam(searchParams));
     if (urlRegions.join(',') !== selectedRegions.join(',')) {
       setSelectedRegions(urlRegions);
       setPage(1);
@@ -49,11 +66,13 @@ export const DomesticToursPage: React.FC = () => {
   }, [searchParams]);
 
   const syncRegionsToUrl = (nextRegions: string[]) => {
-    setSelectedRegions(nextRegions);
+    const normalized = parseRegionsParam(nextRegions.join(','));
+    setSelectedRegions(normalized);
     setPage(1);
     const next = new URLSearchParams(searchParams);
-    if (nextRegions.length > 0) {
-      next.set('region', nextRegions.join(','));
+    next.delete('regions');
+    if (normalized.length > 0) {
+      next.set('region', normalized.join(','));
     } else {
       next.delete('region');
     }
@@ -61,7 +80,14 @@ export const DomesticToursPage: React.FC = () => {
   };
 
   const handleQuickRegionSelect = (regionId: string) => {
-    syncRegionsToUrl(regionId ? [regionId] : []);
+    if (!regionId) {
+      syncRegionsToUrl([]);
+      return;
+    }
+    const isAlreadySingle =
+      selectedRegions.length === 1 &&
+      selectedRegions[0].toLowerCase() === regionId.toLowerCase();
+    syncRegionsToUrl(isAlreadySingle ? [] : [regionId]);
   };
 
   const handleResetFilters = () => {
@@ -166,6 +192,7 @@ export const DomesticToursPage: React.FC = () => {
         }}
         onReset={handleResetFilters}
         selectedRegion={heroSelectedRegion}
+        selectedRegions={selectedRegions}
         onRegionSelect={handleQuickRegionSelect}
         hasActiveFilters={activeFilterCount > 0}
       />
@@ -241,7 +268,7 @@ export const DomesticToursPage: React.FC = () => {
           ) : tours.length === 0 ? (
             <DomesticEmptyState
               onReset={handleResetFilters}
-              selectedRegion={selectedRegions.join(', ')}
+              selectedRegion={selectedRegions.map((r) => getAzRegionLabel(r) || r).join(', ')}
               searchQuery={keyword}
             />
           ) : (

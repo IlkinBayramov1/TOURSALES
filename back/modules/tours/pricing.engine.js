@@ -2,6 +2,8 @@ import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import currencyService from '../common/currency.service.js';
 import { campaignsService } from '../campaigns/campaigns.service.js';
+import { parseTourPackages } from './package.helpers.js';
+import { parseHotelOptions } from './tours.service.js';
 
 class PricingEngine {
   // Loyallıq dərəcəsinə görə endirim faizi (users.service.js ilə vahid cədvəl: 500/1500/3000 -> 3%/5%/10%)
@@ -13,9 +15,17 @@ class PricingEngine {
   }
 
   // Mərkəzləşdirilmiş Dinamik Qiymətləndirmə Hesablaması
-  async calculateFinalPrice(options) {
-    const { tourId, seats = 1, loyaltyPoints = 0, promoCode = null, targetCurrency = 'AZN', userId = null } = options;
-
+  async calculateFinalPrice({
+    tourId,
+    seats = 1,
+    packageId = null,
+    hotelId = null,
+    requirePackage = false,
+    loyaltyPoints = 0,
+    promoCode = null,
+    targetCurrency = 'AZN',
+    userId = null
+  }) {
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
       include: { bookings: { where: { status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null } } }
@@ -23,7 +33,61 @@ class PricingEngine {
 
     if (!tour) throw ApiError.notFound('Tur tapılmadı.');
 
-    const basePriceUnit = Number(tour.price);
+    let basePriceUnit = Number(tour.price);
+    let resolvedPackageId = null;
+    let resolvedPackageName = null;
+    let resolvedPackagePrice = null;
+    let resolvedPackageInclusions = [];
+
+    if (tour.type !== 'FOREIGN' && (tour.pricingMode || 'SINGLE') === 'PACKAGES') {
+      const packages = parseTourPackages(tour.packages);
+      if (packages.length > 0) {
+        const normalizedPackageId = packageId ? String(packageId).trim() : null;
+        let selectedPackage = null;
+        if (normalizedPackageId) {
+          selectedPackage = packages.find((pkg) => pkg.id === normalizedPackageId) || null;
+          if (!selectedPackage) {
+            throw ApiError.badRequest('Seçilmiş tur paketi tapılmadı və ya yenilənib.');
+          }
+        } else if (requirePackage) {
+          throw ApiError.badRequest('Bu tur üçün paket seçilməlidir.');
+        } else {
+          selectedPackage = packages.reduce(
+            (minPkg, pkg) => (Number(pkg.price) < Number(minPkg.price) ? pkg : minPkg),
+            packages[0]
+          );
+        }
+        basePriceUnit = Number(selectedPackage.price);
+        resolvedPackageId = selectedPackage.id;
+        resolvedPackageName = selectedPackage.name;
+        resolvedPackagePrice = Number(selectedPackage.price);
+        resolvedPackageInclusions = selectedPackage.inclusions || [];
+      }
+    } else if (tour.type === 'FOREIGN') {
+      const hotelOptions = parseHotelOptions(tour.hotelOptions);
+      if (hotelOptions.length > 0) {
+        const rawRequestedOption = hotelId || packageId;
+        const requestedOptionId = rawRequestedOption ? String(rawRequestedOption).trim() : null;
+        let selectedHotel = null;
+        if (requestedOptionId) {
+          selectedHotel = hotelOptions.find((h) => h.id === requestedOptionId) || null;
+          if (!selectedHotel) {
+            throw ApiError.badRequest('Seçilmiş hotel variantı tapılmadı və ya yenilənib.');
+          }
+        } else {
+          selectedHotel = hotelOptions.reduce(
+            (minHtl, htl) => (Number(htl.price) < Number(minHtl.price) ? htl : minHtl),
+            hotelOptions[0]
+          );
+        }
+        basePriceUnit = Number(selectedHotel.price);
+        resolvedPackageId = selectedHotel.id;
+        resolvedPackageName = `${selectedHotel.hotelName} (${selectedHotel.hotelCategory || '4*'})`;
+        resolvedPackagePrice = Number(selectedHotel.price);
+        resolvedPackageInclusions = selectedHotel.mealPlan ? [selectedHotel.mealPlan] : [];
+      }
+    }
+
     const now = new Date();
     const startDate = new Date(tour.startDate);
     const diffMs = startDate - now;
@@ -95,6 +159,10 @@ class PricingEngine {
       tourId,
       seats,
       seatsCount: seats,
+      packageId: resolvedPackageId,
+      packageName: resolvedPackageName,
+      packagePrice: resolvedPackagePrice,
+      packageInclusions: resolvedPackageInclusions,
       basePrice: basePriceUnit,
       basePriceAZN: basePriceUnit,
       pricePerSeatAZN: Math.round(pricePerSeat * 100) / 100,

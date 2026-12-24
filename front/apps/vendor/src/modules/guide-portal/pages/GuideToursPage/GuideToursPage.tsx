@@ -20,8 +20,15 @@ import {
   Clock,
   Sparkles,
 } from 'lucide-react';
+import { buildGoogleMapsDirectionsUrl } from '@toursales/ui';
 import { guideApi } from '../../guideApi';
-import { GuideTourItem, GuideStaffItem, AssignGuidePayload } from '@toursales/types';
+import {
+  GuideTourItem,
+  GuideStaffItem,
+  AssignGuidePayload,
+  buildTourMapPoints,
+  formatTourRouteText,
+} from '@toursales/types';
 import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import { useVendorToast } from '@/shared/context/VendorToastContext';
 import './GuideToursPage.css';
@@ -76,7 +83,7 @@ export const GuideToursPage: React.FC = () => {
       setError(null);
       const [toursData, staffData] = await Promise.all([
         guideApi.getGuideTours(),
-        guideApi.getCompanyGuides().catch(() => []),
+        canAssignGuide ? guideApi.getCompanyGuides().catch(() => []) : Promise.resolve([]),
       ]);
       setTours(toursData);
       setStaff(staffData);
@@ -138,7 +145,8 @@ export const GuideToursPage: React.FC = () => {
       const matchesSearch =
         !q ||
         t.title.toLowerCase().includes(q) ||
-        t.meetingPointAddress.toLowerCase().includes(q) ||
+        formatTourRouteText(t).toLowerCase().includes(q) ||
+        (t.meetingPointAddress && t.meetingPointAddress.toLowerCase().includes(q)) ||
         (t.busPlateNumber && t.busPlateNumber.toLowerCase().includes(q)) ||
         (t.guide?.name && t.guide.name.toLowerCase().includes(q)) ||
         (t.driverName && t.driverName.toLowerCase().includes(q));
@@ -162,9 +170,18 @@ export const GuideToursPage: React.FC = () => {
   // Overall statistics
   const totalToursCount = tours.length;
   const totalBookedCount = tours.reduce((sum, t) => sum + (t.totalBookedSeats || 0), 0);
+  const totalSellableCapacity = tours.reduce((sum, t) => sum + (t.sellableCapacity ?? t.busCapacity ?? 0), 0);
+  const totalEmptyCount = tours.reduce(
+    (sum, t) =>
+      sum +
+      (t.emptySeatsCount ??
+        Math.max(0, (t.sellableCapacity ?? t.busCapacity ?? 0) - (t.totalBookedSeats || 0))),
+    0
+  );
   const totalCheckedInCount = tours.reduce((sum, t) => sum + (t.checkedInCount || 0), 0);
   const unassignedCount = tours.filter((t) => !t.guideId && !t.guide).length;
-  const overallCheckInPercent = totalBookedCount > 0 ? Math.round((totalCheckedInCount / totalBookedCount) * 100) : 0;
+  const overallCheckInPercent =
+    totalSellableCapacity > 0 ? Math.round((totalCheckedInCount / totalSellableCapacity) * 100) : 0;
 
   return (
     <div className="guide-tours-container">
@@ -202,8 +219,8 @@ export const GuideToursPage: React.FC = () => {
             <Users size={20} />
           </div>
           <div>
-            <span className="guide-kpi-value">{totalBookedCount}</span>
-            <span className="guide-kpi-label">Cəmi Sərnişin</span>
+            <span className="guide-kpi-value">{totalBookedCount} / {totalSellableCapacity}</span>
+            <span className="guide-kpi-label">Bronlu / Tutum ({totalEmptyCount} boş)</span>
           </div>
         </div>
 
@@ -212,7 +229,9 @@ export const GuideToursPage: React.FC = () => {
             <CheckCircle2 size={20} />
           </div>
           <div>
-            <span className="guide-kpi-value">{totalCheckedInCount} ({overallCheckInPercent}%)</span>
+            <span className="guide-kpi-value">
+              {totalCheckedInCount} / {totalSellableCapacity} ({overallCheckInPercent}%)
+            </span>
             <span className="guide-kpi-label">Minik Tamamlanıb</span>
           </div>
         </div>
@@ -292,10 +311,27 @@ export const GuideToursPage: React.FC = () => {
         <div className="guide-tour-grid">
           {filteredTours.map((t) => {
             const hasGuide = Boolean(t.guide?.name || t.guideId);
+            const sellableSeats = t.sellableCapacity ?? t.busCapacity ?? 0;
+            const emptySeats = t.emptySeatsCount ?? Math.max(0, sellableSeats - (t.totalBookedSeats || 0));
+            const boardingPercent =
+              t.boardingProgressPercent ??
+              (sellableSeats > 0 ? Math.round(((t.checkedInCount || 0) / sellableSeats) * 100) : 0);
             const isCompleted = t.progressPercent === 100 && t.totalBookedSeats > 0;
-            const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-              t.meetingPointAddress || 'Baku'
-            )}`;
+            const meetingPoint = t.meetingPointAddress?.trim() || 'Təyin edilməyib';
+            const hasMeetingPoint = Boolean(t.meetingPointAddress && t.meetingPointAddress.trim());
+            const busPlate = t.busPlateNumber?.trim() || 'Təyin edilməyib';
+            const driverName = t.driverName?.trim() || 'Təyin edilməyib';
+            const tourMapPoints = buildTourMapPoints({
+              meetingPoint: t.meetingPointAddress,
+              meetingLat: t.meetingPointLat,
+              meetingLng: t.meetingPointLng,
+              regions: t.regions,
+              routeStops: t.routeStops,
+            });
+            const canOpenMap = hasMeetingPoint || tourMapPoints.length > 0;
+            const googleMapsUrl = canOpenMap
+              ? buildGoogleMapsDirectionsUrl(tourMapPoints, t.meetingPointAddress)
+              : '';
 
             return (
               <div key={t.id} className="guide-tour-card">
@@ -332,16 +368,18 @@ export const GuideToursPage: React.FC = () => {
 
                     <div className="guide-tour-meta-item">
                       <MapPin size={15} color="#ef4444" />
-                      <span className="meeting-point-text">{t.meetingPointAddress}</span>
-                      <a
-                        href={googleMapsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="guide-map-link"
-                        title="Google Maps-də aç"
-                      >
-                        <ExternalLink size={12} /> Xəritə
-                      </a>
+                      <span className="meeting-point-text">{meetingPoint}</span>
+                      {canOpenMap && (
+                        <a
+                          href={googleMapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="guide-map-link"
+                          title="Google Maps-də aç"
+                        >
+                          <ExternalLink size={12} /> Xəritədə bax
+                        </a>
+                      )}
                     </div>
 
                     {/* Assigned Guide Row */}
@@ -349,7 +387,7 @@ export const GuideToursPage: React.FC = () => {
                       {hasGuide ? (
                         <div className="guide-assigned-chip">
                           <UserCheck size={14} color="#059669" />
-                          <span>Bələdçi: <strong>{t.guide?.name}</strong></span>
+                          <span>Bələdçi: <strong>{t.guide?.name?.trim() || 'Təyin edilməyib'}</strong></span>
                           {t.guide?.phoneNumber && (
                             <a href={`tel:${t.guide.phoneNumber}`} className="guide-call-icon" title="Bələdçiyə zəng et">
                               <Phone size={11} />
@@ -379,8 +417,7 @@ export const GuideToursPage: React.FC = () => {
                     <div className="guide-tour-meta-item">
                       <Bus size={15} color="#8b5cf6" />
                       <span>
-                        Avtobus: <strong>{t.busPlateNumber || 'Təyin edilməyib'}</strong>{' '}
-                        {t.driverName && `(${t.driverName})`}
+                        Avtobus: <strong>{busPlate}</strong> • Sürücü: <strong>{driverName}</strong>
                       </span>
                       {t.driverPhone && (
                         <a href={`tel:${t.driverPhone}`} className="guide-call-icon" title="Sürücüyə zəng et">
@@ -398,7 +435,7 @@ export const GuideToursPage: React.FC = () => {
                         <span>Minik Qeydiyyatı</span>
                       </span>
                       <span className="progress-counts">
-                        <strong>{t.checkedInCount}</strong> / {t.totalBookedSeats} sərnişin ({t.progressPercent}%)
+                        <strong>{t.checkedInCount}</strong> / {sellableSeats} yer ({emptySeats} boş)
                       </span>
                     </div>
 
@@ -406,7 +443,7 @@ export const GuideToursPage: React.FC = () => {
                       <div
                         className="guide-progress-bar-fill"
                         style={{
-                          width: `${t.progressPercent}%`,
+                          width: `${boardingPercent}%`,
                           background: isCompleted ? '#10b981' : 'linear-gradient(90deg, #0284c7, #10b981)'
                         }}
                       />
@@ -514,7 +551,7 @@ export const GuideToursPage: React.FC = () => {
                   <label>Toplanış Nöqtəsi Ünvanı</label>
                   <input
                     type="text"
-                    placeholder="Məs: Gənclik m/s, Caspian Shopping qarşısı"
+                    placeholder="Məs: Metro çıxışı, toplanış nöqtəsi"
                     value={assignMeetingPoint}
                     onChange={(e) => setAssignMeetingPoint(e.target.value)}
                   />

@@ -163,7 +163,12 @@ class AdsService {
     endDate.setDate(startDate.getDate() + adPackage.durationDays);
 
     const isBalancePayment = normalizedMethod === 'BALANCE';
-    const initialAdStatus = isBalancePayment ? 'Active' : 'PendingPayment';
+    const isCardPayment = normalizedMethod === 'CARD';
+    const isImmediateActivation = isBalancePayment || isCardPayment;
+    const initialAdStatus = isImmediateActivation ? 'Active' : 'PendingPayment';
+    const cardLast4 = isCardPayment
+      ? String(data.cardLast4 || '').replace(/\D/g, '').slice(-4)
+      : '';
 
     // Atomik tranzaksiya (Balans yoxlanışı və çıxılması daxildə atomik icra olunur)
     const ad = await prisma.$transaction(async (tx) => {
@@ -194,10 +199,10 @@ class AdsService {
       const txId = await generateUniqueId('TX', 'transaction');
       const invoiceRef = `INV-AD-${Date.now().toString().slice(-6)}`;
       let paymentDesc = `"${finalTitle}" üçün reklam paketi (${adPackage.name || adPackage.durationDays + ' Gün'}) alışı.`;
-      if (normalizedMethod === 'CARD') {
-        paymentDesc += ' (Ödəniş Metodu: Bank Kartı - Ödəniş təsdiqi gözlənilir)';
+      if (isCardPayment) {
+        paymentDesc += ` (Ödəniş Metodu: Bank Kartı${cardLast4 ? ` •••• ${cardLast4}` : ''} — Dərhal təsdiqləndi)`;
       } else if (normalizedMethod === 'INVOICE') {
-        paymentDesc += ` (Ödəniş Metodu: B2B Faktura #${invoiceRef} - Təsdiq gözlənilir)`;
+        paymentDesc += ` (Ödəniş Metodu: B2B Faktura #${invoiceRef} - Admin təsdiqi gözlənilir)`;
       }
 
       await tx.transaction.create({
@@ -207,12 +212,12 @@ class AdsService {
           type: 'MARKETING_AD',
           amount: price,
           netAmount: isBalancePayment ? -price : 0,
-          status: isBalancePayment ? 'Completed' : 'Pending_Verification',
+          status: isImmediateActivation ? 'Completed' : 'Pending_Verification',
           description: paymentDesc
         }
       });
 
-      // 3. Reklamı yaradırıq (Balansdan ödənilməyibsə 'PendingPayment' olaraq qalır)
+      // 3. Reklamı yaradırıq (Balans və Kart ödənişlərində dərhal 'Active', B2B Fakturada 'PendingPayment')
       const createdAd = await tx.ad.create({
         data: {
           id: adId,
@@ -223,7 +228,7 @@ class AdsService {
           imageUrl: finalImage || null,
           linkUrl: finalLink || null,
           position: position || 'HERO',
-          amountPaid: isBalancePayment ? price : 0,
+          amountPaid: isImmediateActivation ? price : 0,
           startDate,
           endDate,
           status: initialAdStatus,
@@ -319,7 +324,13 @@ class AdsService {
 
   // Status dəyişmə (Active <-> Paused; PendingPayment yalnız SuperAdmin təsdiqi ilə aktivləşir)
   async toggleAdStatus(companyId, adId, user = null) {
-    const ad = await prisma.ad.findUnique({ where: { id: adId } });
+    const ad = await prisma.ad.findUnique({
+      where: { id: adId },
+      include: {
+        package: true,
+        company: { include: { plan: true } }
+      }
+    });
     if (!ad) throw ApiError.notFound('Reklam tapılmadı.');
     if (companyId && ad.companyId !== companyId) throw ApiError.forbidden('Bu reklamı dəyişməyə icazəniz yoxdur.');
 
@@ -331,14 +342,66 @@ class AdsService {
       throw ApiError.badRequest('Ödənişi təsdiqlənməmiş reklam aktivləşdirilə bilməz.');
     }
 
-    const newStatus = ad.status === 'Active' ? 'Paused' : 'Active';
-    const updated = await prisma.ad.update({
-      where: { id: adId },
-      data: { status: newStatus },
-      include: {
-        tour: { select: { id: true, title: true, price: true, images: true } },
-        package: true
+    const isPendingPaymentActivation = ad.status === 'PendingPayment';
+    const newStatus = isPendingPaymentActivation
+      ? 'Active'
+      : ad.status === 'Active'
+        ? 'Paused'
+        : 'Active';
+
+    const updated = await prisma.$transaction(async (tx) => {
+      let resolvedAmountPaid = Number(ad.amountPaid || 0);
+
+      if (isPendingPaymentActivation) {
+        let pendingTx = await tx.transaction.findFirst({
+          where: {
+            companyId: ad.companyId,
+            type: 'MARKETING_AD',
+            status: 'Pending_Verification',
+            ...(ad.title ? { description: { contains: ad.title } } : {})
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+
+        if (!pendingTx) {
+          pendingTx = await tx.transaction.findFirst({
+            where: {
+              companyId: ad.companyId,
+              type: 'MARKETING_AD',
+              status: 'Pending_Verification'
+            },
+            orderBy: { createdAt: 'desc' }
+          });
+        }
+
+        if (pendingTx) {
+          resolvedAmountPaid = Number(pendingTx.amount || 0);
+          await tx.transaction.update({
+            where: { id: pendingTx.id },
+            data: {
+              status: 'Completed',
+              description: `${pendingTx.description || 'Reklam ödənişi'} (Admin təsdiqi: ${user?.email || user?.name || 'SuperAdmin'})`
+            }
+          });
+        } else if (resolvedAmountPaid <= 0 && ad.package) {
+          const plan = await resolveCompanyPlan(ad.company);
+          const { adDiscountPercent } = getPlanEntitlements(plan);
+          resolvedAmountPaid =
+            Math.round(Number(ad.package.price || 0) * (1 - adDiscountPercent / 100) * 100) / 100;
+        }
       }
+
+      return tx.ad.update({
+        where: { id: adId },
+        data: {
+          status: newStatus,
+          ...(isPendingPaymentActivation ? { amountPaid: resolvedAmountPaid } : {})
+        },
+        include: {
+          tour: { select: { id: true, title: true, price: true, images: true } },
+          package: true
+        }
+      });
     });
 
     await prisma.auditLog.create({
@@ -348,9 +411,9 @@ class AdsService {
         entityName: 'Ad',
         entityId: adId,
         action: 'TOGGLE_AD_STATUS',
-        performedBy: `${user?.name || 'Rəhbər'} (${(user?.agencyRole || 'OWNER').toUpperCase()})`,
-        oldValues: JSON.stringify({ status: ad.status }),
-        newValues: JSON.stringify({ status: newStatus })
+        performedBy: `${user?.name || 'Rəhbər'} (${(user?.agencyRole || user?.role || 'OWNER').toUpperCase()})`,
+        oldValues: JSON.stringify({ status: ad.status, amountPaid: Number(ad.amountPaid || 0) }),
+        newValues: JSON.stringify({ status: newStatus, amountPaid: Number(updated.amountPaid || 0) })
       }
     }).catch((err) => console.error('[AuditLog] TOGGLE_AD_STATUS xətası:', err));
 

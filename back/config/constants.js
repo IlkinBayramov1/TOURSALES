@@ -1,8 +1,18 @@
 export const ROLES = {
   SUPERADMIN: 'SuperAdmin',
+  SUPPORT_LEAD: 'SupportLead',
+  SUPPORT_AGENT: 'SupportAgent',
   VENDOR: 'Vendor',
   USER: 'User'
 };
+
+export const ADMIN_STAFF_ROLES = [
+  ROLES.SUPERADMIN,
+  ROLES.SUPPORT_LEAD,
+  ROLES.SUPPORT_AGENT
+];
+
+export const isAdminStaffRole = (role) => ADMIN_STAFF_ROLES.includes(role);
 
 export const STATUS_CODES = {
   OK: 200,

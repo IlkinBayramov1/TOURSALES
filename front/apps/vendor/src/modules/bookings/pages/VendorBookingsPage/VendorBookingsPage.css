@@ -8,9 +8,14 @@
 /* KPI Metrics Dashboard Cards */
 .vendor-bookings-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.25rem;
-  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .vendor-bookings-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .vendor-booking-kpi-card {
@@ -50,11 +55,6 @@
   color: #0d9488;
 }
 
-.vendor-kpi-icon-wrap.success {
-  background: #f0fdf4;
-  color: #16a34a;
-}
-
 .vendor-kpi-icon-wrap.warning {
   background: #fffbeb;
   color: #d97706;
@@ -64,6 +64,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  min-width: 0;
 }
 
 .vendor-kpi-label {
@@ -84,97 +85,141 @@
   color: var(--text-muted, #94a3b8);
 }
 
-/* Toolbar & Filter Bar */
-.vendor-bookings-toolbar {
+/* Filter Panel */
+.vendor-bookings-filters-panel {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  padding: 0.85rem 1.25rem;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem 1.25rem;
   background: var(--surface-card, #ffffff);
   border: 1px solid var(--border-light, #e2e8f0);
   border-radius: var(--radius-xl, 1rem);
 }
 
-.vendor-tabs {
+.vbp-filter-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  background: #f1f5f9;
-  padding: 0.25rem;
-  border-radius: var(--radius-lg, 0.75rem);
+  gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
-.vendor-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
+.vbp-search-box {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.vbp-search-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.vbp-filter-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 0.85rem 0 2.3rem;
+  border: 1px solid var(--border-light, #cbd5e1);
   border-radius: var(--radius-md, 0.5rem);
-  border: none;
-  background: transparent;
-  color: var(--text-secondary, #475569);
   font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
+  color: var(--text-primary, #0f172a);
+  background: #f8fafc;
+  outline: none;
   transition: all 0.2s ease;
 }
 
-.vendor-tab-btn:hover {
-  color: var(--text-primary, #0f172a);
-}
-
-.vendor-tab-btn.active {
+.vbp-filter-input:focus {
   background: #ffffff;
-  color: var(--primary-600, #2563eb);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border-color: var(--primary-600, #2563eb);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
-/* Tour Selector Dropdown */
-.vendor-tour-selector-box {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.vbp-select-box {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 300px;
 }
 
-.vendor-tour-selector-box label {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--text-secondary, #475569);
+.vbp-field-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748b;
+  pointer-events: none;
 }
 
-.vendor-tour-select {
-  padding: 0.5rem 1rem;
+.vbp-filter-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 0.85rem 0 2.2rem;
   border-radius: var(--radius-md, 0.5rem);
   border: 1px solid var(--border-light, #cbd5e1);
   background: #ffffff;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary, #0f172a);
   outline: none;
   cursor: pointer;
-  max-width: 320px;
-  transition: border-color 0.2s ease;
 }
 
-.vendor-tour-select:focus {
+.vbp-filter-select:focus {
   border-color: var(--primary-600, #2563eb);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
-/* Status Filter Pills */
+.vbp-date-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.vbp-date-type-select,
+.vbp-date-input {
+  height: 38px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border-light, #cbd5e1);
+  border-radius: var(--radius-md, 0.5rem);
+  background: #ffffff;
+  font-size: 0.8125rem;
+  color: var(--text-primary, #0f172a);
+  outline: none;
+}
+
+.vbp-date-type-select:focus,
+.vbp-date-input:focus {
+  border-color: var(--primary-600, #2563eb);
+}
+
+.vbp-date-sep {
+  color: #94a3b8;
+  font-size: 0.875rem;
+}
+
+.vbp-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
 .vendor-status-filter-pills {
   display: flex;
-  gap: 0.35rem;
+  gap: 0.4rem;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .vendor-filter-pill {
-  padding: 0.35rem 0.75rem;
+  padding: 0.375rem 0.85rem;
   border-radius: var(--radius-full, 9999px);
   border: 1px solid var(--border-light, #e2e8f0);
-  background: transparent;
+  background: #ffffff;
   color: var(--text-secondary, #64748b);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -193,11 +238,75 @@
   border-color: #93c5fd;
 }
 
-.vendor-bookings-actions {
+.vbp-reset-filters-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-md, 0.5rem);
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vbp-reset-filters-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.vbp-table-meta-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary, #64748b);
+}
+
+/* Table Cells */
+.vbp-customer-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.vbp-customer-link {
+  font-weight: 700;
+  color: #1d4ed8;
+  text-decoration: none;
+  font-size: 0.9375rem;
+}
+
+.vbp-customer-link:hover {
+  text-decoration: underline;
+}
+
+.vbp-customer-meta {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-left: auto;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary, #64748b);
+}
+
+.vbp-ticket-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: #334155;
+}
+
+.vbp-customer-contact {
+  font-size: 0.75rem;
+  color: var(--text-muted, #94a3b8);
+}
+
+.vbp-tour-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 .vendor-booking-title {
@@ -205,18 +314,35 @@
   font-weight: 700;
 }
 
+.vbp-tour-date {
+  font-size: 0.75rem;
+  color: var(--text-secondary, #64748b);
+}
+
+.vbp-package-badge-row {
+  display: flex;
+  align-items: center;
+  margin-top: 0.1rem;
+}
+
+.vbp-package-badge {
+  font-size: 0.7rem !important;
+  padding: 0.2rem 0.5rem !important;
+}
+
 .vendor-seat-tags {
   display: flex;
   gap: 0.3rem;
   flex-wrap: wrap;
+  margin-top: 0.15rem;
 }
 
 .vendor-seat-pill {
   background: #f1f5f9;
   color: #334155;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.2rem 0.45rem;
+  padding: 0.15rem 0.4rem;
   border-radius: 0.35rem;
   border: 1px solid #e2e8f0;
 }
@@ -227,55 +353,30 @@
   border-color: #bbf7d0;
 }
 
-.vendor-whatsapp-reminder-btn {
-  background: rgba(37, 211, 102, 0.08) !important;
-  color: #16a34a !important;
-  border: 1px solid rgba(37, 211, 102, 0.3) !important;
-  font-weight: 600 !important;
-  transition: all 0.2s ease !important;
+.vbp-payment-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
 }
 
-.vendor-whatsapp-reminder-btn:hover {
-  background: #25d366 !important;
-  color: #ffffff !important;
-  border-color: #25d366 !important;
-  box-shadow: 0 2px 8px rgba(37, 211, 102, 0.35) !important;
+.vbp-amount-pair {
+  font-size: 0.875rem;
+  color: var(--text-primary, #0f172a);
 }
 
-
-.vbp-ticket-link {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-weight: 700;
-  color: #1d4ed8;
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-}
-
-.vbp-ticket-link:hover {
-  text-decoration: underline;
-}
-
-.vbp-paid-note {
+.vbp-payment-type-note {
   font-size: 0.75rem;
-  color: #16a34a;
-  font-weight: 600;
-  margin-top: 0.15rem;
+  color: var(--text-secondary, #64748b);
 }
 
-.vbp-remaining-note {
-  font-size: 0.75rem;
-  color: #b45309;
-  font-weight: 600;
-  margin-top: 0.15rem;
+.vbp-debt-badge {
+  margin-top: 0.1rem;
 }
 
-.vbp-installment-note {
-  font-size: 0.75rem;
-  color: #1d4ed8;
-  margin-top: 0.15rem;
+.vbp-payment-masked {
+  display: flex;
+  align-items: center;
 }
 
 .vbp-payment-stack {
@@ -295,4 +396,20 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.vendor-whatsapp-reminder-btn {
+  background: rgba(37, 211, 102, 0.08) !important;
+  color: #16a34a !important;
+  border: 1px solid rgba(37, 211, 102, 0.3) !important;
+  font-weight: 600 !important;
+  transition: all 0.2s ease !important;
+}
+
+.vendor-whatsapp-reminder-btn:hover {
+  background: #25d366 !important;
+  color: #ffffff !important;
+  border-color: #25d366 !important;
+  box-shadow: 0 2px 8px rgba(37, 211, 102, 0.35) !important;
 }

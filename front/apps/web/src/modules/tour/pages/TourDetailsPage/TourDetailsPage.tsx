@@ -27,7 +27,10 @@ export const TourDetailsPage: React.FC = () => {
     setGalleryOpen,
     activeImageIndex,
     openGalleryAt,
-  } = useTourDetailsState();
+    packages,
+    selectedPackageId,
+    setSelectedPackageId,
+  } = useTourDetailsState(tour);
 
   if (loading) {
     return (
@@ -63,6 +66,21 @@ export const TourDetailsPage: React.FC = () => {
     'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80',
   ];
   const images = extractImageList(tour.images, FALLBACK_IMAGES);
+
+  const hasMeetingPoint = Boolean((tour.meetingPoint || tour.meetingPointAddress || '').trim());
+  const showMeetingTab = tour.type !== 'FOREIGN' || hasMeetingPoint;
+  const effectiveActiveTab: TourTab =
+    !showMeetingTab && activeTab === 'meeting' ? 'overview' : activeTab;
+
+  const tabs = (
+    [
+      { id: 'overview', label: 'Tur Haqqında' },
+      { id: 'itinerary', label: 'Proqram' },
+      { id: 'inclusions', label: 'Xidmətlər' },
+      ...(showMeetingTab ? [{ id: 'meeting' as TourTab, label: 'Toplanış Yeri' }] : []),
+      { id: 'reviews', label: `Rəylər (${tour.reviewsCount || 0})` },
+    ] as { id: TourTab; label: string }[]
+  );
 
   return (
     <div className="web-tour-details-page">
@@ -108,18 +126,10 @@ export const TourDetailsPage: React.FC = () => {
           <div className="web-tour-left-col">
             {/* Tabs Bar */}
             <div className="web-tour-tabs-bar">
-              {(
-                [
-                  { id: 'overview', label: 'Tur Haqqında' },
-                  { id: 'itinerary', label: 'Proqram' },
-                  { id: 'inclusions', label: 'Xidmətlər' },
-                  { id: 'meeting', label: 'Toplanış Yeri' },
-                  { id: 'reviews', label: `Rəylər (${tour.reviewsCount || 0})` },
-                ] as { id: TourTab; label: string }[]
-              ).map((tab) => (
+              {tabs.map((tab) => (
                 <button
                   key={tab.id}
-                  className={`web-tour-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                  className={`web-tour-tab-btn ${effectiveActiveTab === tab.id ? 'active' : ''}`}
                   onClick={() => setActiveTab(tab.id)}
                 >
                   {tab.label}
@@ -129,24 +139,37 @@ export const TourDetailsPage: React.FC = () => {
 
             {/* Tab Contents */}
             <div className="web-tour-tab-content">
-              {activeTab === 'overview' && <TourOverviewTab tour={tour} />}
-              {activeTab === 'itinerary' && (
-                <TourItineraryTimeline itinerary={tour.itinerary} />
+              {effectiveActiveTab === 'overview' && <TourOverviewTab tour={tour} />}
+              {effectiveActiveTab === 'itinerary' && (
+                <TourItineraryTimeline itinerary={tour.itinerary} tour={tour} />
               )}
-              {activeTab === 'inclusions' && (
+              {effectiveActiveTab === 'inclusions' && (
                 <TourInclusionsCard
                   inclusions={tour.inclusions}
                   exclusions={tour.exclusions}
+                  packages={packages.length > 0 ? packages : undefined}
+                  selectedPackageId={selectedPackageId}
+                  onSelectPackage={setSelectedPackageId}
                 />
               )}
-              {activeTab === 'meeting' && (
+              {effectiveActiveTab === 'meeting' && showMeetingTab && (
                 <TourMeetingLocation
-                  meetingPoint={tour.meetingPoint}
-                  meetingLat={tour.meetingLat}
-                  meetingLng={tour.meetingLng}
+                  meetingPoint={tour.meetingPoint || tour.meetingPointAddress || ''}
+                  meetingLat={tour.meetingLat ?? tour.meetingPointLat}
+                  meetingLng={tour.meetingLng ?? tour.meetingPointLng}
+                  regions={
+                    tour.type === 'DOMESTIC'
+                      ? tour.regions?.length
+                        ? tour.regions
+                        : tour.region
+                        ? [tour.region]
+                        : undefined
+                      : undefined
+                  }
+                  routeStops={tour.routeStops}
                 />
               )}
-              {activeTab === 'reviews' && (
+              {effectiveActiveTab === 'reviews' && (
                 <TourReviewsSection
                   tourId={tour.id}
                   rating={tour.rating}
@@ -163,7 +186,11 @@ export const TourDetailsPage: React.FC = () => {
 
           {/* Right Column: Sticky Booking Card & Licensed Agency Box */}
           <div className="web-tour-right-col">
-            <TourStickyBookingBar tour={tour} />
+            <TourStickyBookingBar
+              tour={tour}
+              selectedPackageId={selectedPackageId}
+              onSelectPackage={setSelectedPackageId}
+            />
             <TourAgencyCard company={tour.company} tourId={tour.id} />
           </div>
         </div>

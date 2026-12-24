@@ -5,13 +5,15 @@ import {
   ChatMessage,
   SupportTicket,
   CannedResponse,
+  CreateTicketPayload,
   ReplyTicketPayload,
-  UpdateTicketPayload
+  UpdateTicketPayload,
+  VendorTicketContext
 } from '@toursales/types';
 
 export const vendorSupportApi = {
   // Chat Conversations
-  getConversations: async (params?: { contextType?: string }): Promise<Conversation[]> => {
+  getConversations: async (params?: { filter?: 'ALL' | 'UNANSWERED'; search?: string }): Promise<Conversation[]> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.CHAT.CONVERSATIONS, { params });
     return res.data?.data || [];
   },
@@ -20,6 +22,7 @@ export const vendorSupportApi = {
     contextType: string;
     contextCustomTourRequestId?: string;
     contextCustomTourBidId?: string;
+    contextBookingId?: string;
     userId?: string;
   }): Promise<Conversation> => {
     const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.CHAT.CONVERSATIONS, payload);
@@ -69,6 +72,17 @@ export const vendorSupportApi = {
     return res.data;
   },
 
+  redirectSupport: async (
+    conversationId: string,
+    payload: { department?: string; bookingId?: string; reason?: string }
+  ): Promise<ChatMessage> => {
+    const res = await vendorAxiosClient.post(
+      `${VENDOR_ENDPOINTS.CHAT.CONVERSATIONS}/${conversationId}/redirect-support`,
+      payload
+    );
+    return res.data?.data;
+  },
+
   // Canned Responses
   getCannedResponses: async (): Promise<CannedResponse[]> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.CHAT.CANNED_RESPONSES);
@@ -89,45 +103,55 @@ export const vendorSupportApi = {
     return res.data;
   },
 
-  // Customer CRM Profile
+  // Customer Short Card (Ad, Sifarişlər, Səfər tarixi; Telefon/Email yalnız təsdiqlənmiş sifarişdən sonra)
   getCustomerProfile: async (conversationId: string): Promise<{
+    contactUnlocked: boolean;
     user: {
       id: string;
       name: string | null;
-      email: string;
+      email: string | null;
       phoneNumber: string | null;
-      loyaltyPoints: number;
       status: string;
       createdAt: string;
     };
     totalBookingsCount: number;
-    totalSpent: number;
     recentBookings: Array<{
       id: string;
-      passengerName: string;
-      passengerSurname: string;
-      totalAmount: number | string;
+      bookingNumber?: string;
+      kind?: string;
+      title: string;
+      tripDate?: string | null;
       status: string;
       paymentStatus: string;
-      bookingDate: string;
+      totalAmount: number | string;
       seats: number;
-      tour?: { id: string; title: string; startDate: string } | null;
+      createdAt: string;
+      requestId?: string;
     }>;
   }> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.CHAT.CUSTOMER_CRM(conversationId));
     return res.data?.data;
   },
 
-  updateConversationStatus: async (conversationId: string, status: string): Promise<any> => {
-    const res = await vendorAxiosClient.patch(VENDOR_ENDPOINTS.CHAT.UPDATE_STATUS(conversationId), { status });
+  updateConversationStatus: async (
+    conversationId: string,
+    status: 'ACTIVE' | 'BLOCKED',
+    reason?: string
+  ): Promise<Conversation> => {
+    const res = await vendorAxiosClient.patch(VENDOR_ENDPOINTS.CHAT.UPDATE_STATUS(conversationId), {
+      status,
+      reason,
+    });
     return res.data?.data;
   },
 
-  // Support Tickets
+  // Support Tickets (Agentlik -> Platforma Support)
   getTickets: async (params?: {
     status?: string;
     priority?: string;
     category?: string;
+    department?: string;
+    turnOwner?: string;
     search?: string;
   }): Promise<{ tickets: SupportTicket[]; stats?: any }> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.TICKETS.LIST, { params });
@@ -138,8 +162,33 @@ export const vendorSupportApi = {
     };
   },
 
+  getContext: async (): Promise<VendorTicketContext> => {
+    const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.TICKETS.CONTEXT);
+    return (
+      res.data?.data || {
+        tours: [],
+        bookings: [],
+        tenders: [],
+        payouts: [],
+      }
+    );
+  },
+
   getTicket: async (id: string): Promise<SupportTicket> => {
     const res = await vendorAxiosClient.get(VENDOR_ENDPOINTS.TICKETS.DETAIL(id));
+    return res.data?.data;
+  },
+
+  markTicketAsRead: async (id: string): Promise<SupportTicket> => {
+    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.TICKETS.READ(id));
+    return res.data?.data;
+  },
+
+  rateTicket: async (
+    id: string,
+    payload: { rating: number; comment?: string }
+  ): Promise<SupportTicket> => {
+    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.TICKETS.RATE(id), payload);
     return res.data?.data;
   },
 
@@ -153,19 +202,8 @@ export const vendorSupportApi = {
     return res.data?.data;
   },
 
-  createTicket: async (payload: {
-    subject: string;
-    description: string;
-    category?: string;
-    priority?: string;
-    attachments?: any;
-  }): Promise<SupportTicket> => {
-    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.TICKETS.LIST, payload);
-    return res.data?.data;
-  },
-
-  escalateTicket: async (id: string, reason: string): Promise<SupportTicket> => {
-    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.TICKETS.ESCALATE(id), { reason });
+  createTicket: async (payload: CreateTicketPayload): Promise<SupportTicket> => {
+    const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.TICKETS.CREATE, payload);
     return res.data?.data;
   },
 };

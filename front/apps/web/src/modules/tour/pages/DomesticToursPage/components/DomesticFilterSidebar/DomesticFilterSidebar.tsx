@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
+import { AZ_REGION_GROUPS, findAzRegion, getAzRegionLabel } from '@toursales/types';
 import './DomesticFilterSidebar.css';
 
 export interface DomesticSidebarFilters {
@@ -19,16 +20,6 @@ interface DomesticFilterSidebarProps {
   totalResults: number;
 }
 
-const REGION_OPTIONS = [
-  { id: 'Shusha', label: 'Şuşa & Qarabağ' },
-  { id: 'Qusar', label: 'Şahdağ & Qusar' },
-  { id: 'Sheki', label: 'Şəki & Qəbələ' },
-  { id: 'Quba', label: 'Quba & Xınalıq' },
-  { id: 'Lankaran', label: 'Lənkəran & Lerik' },
-  { id: 'Shamakhi', label: 'Şamaxı & İsmayıllı' },
-  { id: 'Goygol', label: 'Göygöl & Gəncə' },
-];
-
 const DURATION_OPTIONS = [
   { id: '1', label: '1 Günlük' },
   { id: 'weekend', label: 'Həftəsonu (1-2 gün)' },
@@ -36,8 +27,11 @@ const DURATION_OPTIONS = [
 ];
 
 const TRANSPORT_OPTIONS = [
-  { id: 'SPRINTER', label: 'VIP Sprinter' },
-  { id: 'STANDARD_48', label: 'Komfortlu Avtobus' },
+  { id: 'MINI', label: 'Mini Transfer (Vito 7 / Sedan 4)' },
+  { id: 'SPRINTER', label: 'Mikroavtobus (Sprinter / Viano 18-20)' },
+  { id: 'ISUZU_28', label: 'Midibus (Isuzu 28 Yer)' },
+  { id: 'VIP_30', label: 'VIP Avtobus (2+1 · 30 Yer)' },
+  { id: 'STANDARD_48', label: 'Böyük Avtobus (40-54 Yer)' },
 ];
 
 const RATING_OPTIONS = [
@@ -51,6 +45,48 @@ export const DomesticFilterSidebar: React.FC<DomesticFilterSidebarProps> = ({
   onReset,
   totalResults,
 }) => {
+  const [regionQuery, setRegionQuery] = useState('');
+
+  const filteredRegionGroups = useMemo(() => {
+    const q = regionQuery.trim().toLowerCase();
+    if (!q) return AZ_REGION_GROUPS;
+
+    return AZ_REGION_GROUPS.map((group) => ({
+      ...group,
+      options: group.options.filter(
+        (region) =>
+          region.nameAz.toLowerCase().includes(q) ||
+          region.code.toLowerCase().includes(q) ||
+          group.group.toLowerCase().includes(q) ||
+          (region.popularSpot || '').toLowerCase().includes(q) ||
+          region.aliases.some((alias) => alias.toLowerCase().includes(q))
+      ),
+    })).filter((group) => group.options.length > 0);
+  }, [regionQuery]);
+
+  const normalizedSelectedCodes = useMemo(
+    () =>
+      filters.selectedRegions.map((item) => {
+        const matched = findAzRegion(item);
+        return (matched ? matched.code : item).toLowerCase();
+      }),
+    [filters.selectedRegions]
+  );
+
+  const isRegionChecked = (code: string) =>
+    normalizedSelectedCodes.includes(code.toLowerCase());
+
+  const toggleRegionCode = (code: string) => {
+    const canonicalTarget = (findAzRegion(code)?.code || code).toLowerCase();
+    const exists = normalizedSelectedCodes.includes(canonicalTarget);
+    const next = exists
+      ? filters.selectedRegions.filter(
+          (item) => (findAzRegion(item)?.code || item).toLowerCase() !== canonicalTarget
+        )
+      : [...filters.selectedRegions, code];
+    onChange({ selectedRegions: next });
+  };
+
   const toggleArrayValue = (list: string[], value: string, key: keyof DomesticSidebarFilters) => {
     const next = list.includes(value)
       ? list.filter((item) => item !== value)
@@ -69,6 +105,11 @@ export const DomesticFilterSidebar: React.FC<DomesticFilterSidebarProps> = ({
     filters.minRating !== undefined
   );
 
+  const handleResetAll = () => {
+    setRegionQuery('');
+    onReset();
+  };
+
   return (
     <aside className="web-domestic-filter-sidebar">
       <div className="web-domestic-sidebar-header">
@@ -80,7 +121,7 @@ export const DomesticFilterSidebar: React.FC<DomesticFilterSidebarProps> = ({
           <button
             type="button"
             className="web-domestic-sidebar-reset-btn"
-            onClick={onReset}
+            onClick={handleResetAll}
           >
             Sıfırla
           </button>
@@ -89,24 +130,92 @@ export const DomesticFilterSidebar: React.FC<DomesticFilterSidebarProps> = ({
 
       {/* Bölgə */}
       <div className="web-domestic-sidebar-section">
-        <div className="web-domestic-section-label">Bölgə</div>
-        <div className="web-domestic-checkbox-list">
-          {REGION_OPTIONS.map((region) => {
-            const isChecked = filters.selectedRegions.includes(region.id);
-            return (
-              <label key={region.id} className="web-domestic-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={() =>
-                    toggleArrayValue(filters.selectedRegions, region.id, 'selectedRegions')
-                  }
-                  className="web-domestic-checkbox-input"
-                />
-                <span className="web-domestic-checkbox-text">{region.label}</span>
-              </label>
-            );
-          })}
+        <div className="web-domestic-section-header-row">
+          <div className="web-domestic-section-label">Bölgə</div>
+          {filters.selectedRegions.length > 0 && (
+            <button
+              type="button"
+              className="web-domestic-clear-regions-btn"
+              onClick={() => onChange({ selectedRegions: [] })}
+            >
+              Təmizlə ({filters.selectedRegions.length})
+            </button>
+          )}
+        </div>
+
+        {filters.selectedRegions.length > 0 && (
+          <div className="web-domestic-selected-chips">
+            {filters.selectedRegions.map((item) => {
+              const label = getAzRegionLabel(item) || item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  className="web-domestic-selected-chip"
+                  onClick={() => toggleRegionCode(item)}
+                  title={`${label} seçimini sil`}
+                >
+                  <span>{label}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="web-domestic-region-search-wrap">
+          <input
+            type="text"
+            placeholder="Rayon, şəhər və ya məkan axtar..."
+            value={regionQuery}
+            onChange={(e) => setRegionQuery(e.target.value)}
+            className="web-domestic-region-search-input"
+            aria-label="Bölgə axtarışı"
+          />
+          {regionQuery && (
+            <button
+              type="button"
+              onClick={() => setRegionQuery('')}
+              className="web-domestic-region-search-clear"
+              aria-label="Bölgə axtarışını təmizlə"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <div className="web-domestic-region-scroll">
+          {filteredRegionGroups.length === 0 ? (
+            <div className="web-domestic-region-empty">
+              "{regionQuery}" üzrə bölgə tapılmadı
+            </div>
+          ) : (
+            filteredRegionGroups.map((group) => (
+              <div key={group.group} className="web-domestic-region-group">
+                <div className="web-domestic-region-group-title">{group.group}</div>
+                <div className="web-domestic-checkbox-list">
+                  {group.options.map((region) => {
+                    const checked = isRegionChecked(region.code);
+                    return (
+                      <label
+                        key={region.code}
+                        className="web-domestic-checkbox-row"
+                        title={region.popularSpot ? `${region.nameAz} — ${region.popularSpot}` : region.nameAz}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRegionCode(region.code)}
+                          className="web-domestic-checkbox-input"
+                        />
+                        <span className="web-domestic-checkbox-text">{region.nameAz}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
 

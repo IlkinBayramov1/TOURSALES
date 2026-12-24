@@ -3,10 +3,12 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { VendorLayout } from './VendorLayout';
 import { RoleGuard } from './RoleGuard';
+import { useVendorAuth } from '../shared/context/VendorAuthContext';
 
 // Auth Pages
 import { LoginPage } from '../modules/auth/pages/LoginPage/LoginPage';
 import { RegisterPage } from '../modules/auth/pages/RegisterPage/RegisterPage';
+import { AcceptInvitePage } from '../modules/team-rbac/pages/AcceptInvitePage/AcceptInvitePage';
 
 // Dashboard
 import { DashboardPage } from '../modules/dashboard/pages/DashboardPage/DashboardPage';
@@ -15,12 +17,6 @@ import { DashboardPage } from '../modules/dashboard/pages/DashboardPage/Dashboar
 import { TourListPage } from '../modules/tour-manage/pages/TourListPage/TourListPage';
 import { CreateTourPage } from '../modules/tour-manage/pages/CreateTourPage/CreateTourPage';
 import { EditTourPage } from '../modules/tour-manage/pages/EditTourPage/EditTourPage';
-
-// Hotels & Accommodation (Faza 3)
-import { VendorHotelListPage } from '../modules/hotel-manage/pages/VendorHotelListPage/VendorHotelListPage';
-import { VendorHotelFormPage } from '../modules/hotel-manage/pages/VendorHotelFormPage/VendorHotelFormPage';
-import { RoomCalendarMatrixPage } from '../modules/hotel-manage/pages/RoomCalendarMatrixPage/RoomCalendarMatrixPage';
-import { VendorHotelBookingsPage } from '../modules/hotel-manage/pages/VendorHotelBookingsPage/VendorHotelBookingsPage';
 
 // Bookings & Passengers
 import { VendorBookingsPage } from '../modules/bookings/pages/VendorBookingsPage/VendorBookingsPage';
@@ -36,11 +32,7 @@ import { TeamPage } from '../modules/team-rbac/pages/TeamPage/TeamPage';
 // Ads
 import { AdsDashboardPage } from '../modules/ads/pages/AdsDashboardPage/AdsDashboardPage';
 
-// API Keys
-import { ApiKeysPage } from '../modules/api-keys/pages/ApiKeysPage/ApiKeysPage';
-
-// Guide Portal
-import { GuideToursPage } from '../modules/guide-portal/pages/GuideToursPage/GuideToursPage';
+// Boarding & Guide Manifest
 import { GuideManifestPage } from '../modules/guide-portal/pages/GuideManifestPage/GuideManifestPage';
 
 // Profile
@@ -49,13 +41,13 @@ import { VendorProfilePage } from '../modules/profile/pages/VendorProfilePage/Ve
 // Support & Live Chat (Faza 4)
 import { VendorChatPage } from '../modules/support-chat/pages/VendorChatPage/VendorChatPage';
 import { VendorTicketsPage } from '../modules/support-chat/pages/VendorTicketsPage/VendorTicketsPage';
+import { VendorCreateTicketPage } from '../modules/support-chat/pages/VendorTicketsPage/VendorCreateTicketPage';
+import { VendorTicketDetailsPage } from '../modules/support-chat/pages/VendorTicketsPage/VendorTicketDetailsPage';
 
-// Custom Tours & B2B Tenders (Faza 5)
-import { VendorTenderBoardPage } from '../modules/custom-tours/pages/VendorTenderBoardPage/VendorTenderBoardPage';
-import { VendorMyBidsPage } from '../modules/custom-tours/pages/VendorMyBidsPage/VendorMyBidsPage';
-
-// Deep Analytics & Smart Yield (Faza 6)
-import { VendorAnalyticsDashboardPage } from '../modules/analytics/pages/VendorAnalyticsDashboardPage/VendorAnalyticsDashboardPage';
+const GuideHomeRedirect: React.FC = () => {
+  const { activeAgencyRole } = useVendorAuth();
+  return <Navigate to={activeAgencyRole === 'GUIDE' ? '/boarding' : '/'} replace />;
+};
 
 export const router = createBrowserRouter([
   {
@@ -65,6 +57,10 @@ export const router = createBrowserRouter([
   {
     path: '/register',
     element: <RegisterPage />
+  },
+  {
+    path: '/join',
+    element: <AcceptInvitePage />
   },
   {
     element: <ProtectedRoute />,
@@ -91,8 +87,24 @@ export const router = createBrowserRouter([
           {
             path: '/tickets',
             element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
                 <VendorTicketsPage />
+              </RoleGuard>
+            )
+          },
+          {
+            path: '/tickets/new',
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
+                <VendorCreateTicketPage />
+              </RoleGuard>
+            )
+          },
+          {
+            path: '/tickets/:id',
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
+                <VendorTicketDetailsPage />
               </RoleGuard>
             )
           },
@@ -100,7 +112,7 @@ export const router = createBrowserRouter([
             path: '/analytics',
             element: (
               <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
-                <VendorAnalyticsDashboardPage />
+                <Navigate to="/?tab=analytics" replace />
               </RoleGuard>
             )
           },
@@ -125,62 +137,6 @@ export const router = createBrowserRouter([
             element: (
               <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
                 <EditTourPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/tenders',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorTenderBoardPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/tenders/my-bids',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorMyBidsPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/hotels',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorHotelListPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/hotels/create',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorHotelFormPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/hotels/edit/:id',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorHotelFormPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/hotels/:id/calendar',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <RoomCalendarMatrixPage />
-              </RoleGuard>
-            )
-          },
-          {
-            path: '/hotels/bookings',
-            element: (
-              <RoleGuard allowedRoles={['OWNER', 'MANAGER']}>
-                <VendorHotelBookingsPage />
               </RoleGuard>
             )
           },
@@ -233,14 +189,6 @@ export const router = createBrowserRouter([
             )
           },
           {
-            path: '/api-keys',
-            element: (
-              <RoleGuard allowedRoles={['OWNER']}>
-                <ApiKeysPage />
-              </RoleGuard>
-            )
-          },
-          {
             path: '/profile',
             element: (
               <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'ACCOUNTANT']}>
@@ -249,10 +197,18 @@ export const router = createBrowserRouter([
             )
           },
           {
+            path: '/boarding',
+            element: (
+              <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'GUIDE']}>
+                <GuideManifestPage />
+              </RoleGuard>
+            )
+          },
+          {
             path: '/guide',
             element: (
               <RoleGuard allowedRoles={['OWNER', 'MANAGER', 'GUIDE']}>
-                <GuideToursPage />
+                <Navigate to="/boarding" replace />
               </RoleGuard>
             )
           },
@@ -270,7 +226,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '*',
-    element: <Navigate to="/" replace />
+    element: <GuideHomeRedirect />
   }
 ], {
   basename: '/vendor'

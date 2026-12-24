@@ -54,6 +54,8 @@
   left: 12px;
   display: flex;
   align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   z-index: 5;
 }
 
@@ -69,6 +71,15 @@
   letter-spacing: 0.04em;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.web-floating-packages-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
 }
 
 .web-wishlist-btn {
@@ -154,6 +165,16 @@
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.web-transport-badge svg {
+  flex-shrink: 0;
+}
+
+.web-transport-badge span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -251,6 +272,33 @@
 
 .web-tour-title-heading a:hover {
   color: #1d4ed8;
+}
+
+.web-tour-route-subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 9px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background-color: #eff6ff;
+  border: 1px solid #dbeafe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.web-tour-route-subtitle svg {
+  flex-shrink: 0;
+}
+
+.web-tour-route-subtitle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .web-tour-calendar-timeline {

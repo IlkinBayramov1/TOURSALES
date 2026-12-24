@@ -2,8 +2,9 @@ import prisma from '../../config/db.js';
 import { calculateDynamicRoomRate } from '../../utils/yield-engine.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
+import { AZ_REGIONS_CATALOG, getAllRegionSynonymsMap } from '../../config/azRegions.js';
 
-const HOTEL_REGION_SYNONYMS = {
+const LEGACY_HOTEL_REGION_SYNONYMS = {
   qəbələ: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ', 'Tufandag', 'Nohurgöl'],
   qebele: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ'],
   gabala: ['Qəbələ', 'Qebele', 'Gabala', 'Tufandağ'],
@@ -28,6 +29,23 @@ const HOTEL_REGION_SYNONYMS = {
   ismayıllı: ['İsmayıllı', 'Ismayilli', 'Lahıc'],
   şamaxı: ['Şamaxı', 'Shamakhi', 'Samaxi'],
 };
+
+const HOTEL_REGION_SYNONYMS = (() => {
+  const merged = {};
+  const azMap = getAllRegionSynonymsMap();
+  for (const [key, terms] of Object.entries(azMap)) {
+    merged[key] = [...terms];
+  }
+  for (const [key, terms] of Object.entries(LEGACY_HOTEL_REGION_SYNONYMS)) {
+    const k = key.toLowerCase();
+    merged[k] = Array.from(new Set([...(merged[k] || []), ...terms]));
+  }
+  const karabakhTerms = AZ_REGIONS_CATALOG.filter((r) => r.isKarabakh).flatMap((r) => [r.code, r.nameAz]);
+  for (const key of ['qarabağ', 'karabakh', 'qarabag']) {
+    merged[key] = Array.from(new Set([...(merged[key] || []), 'Qarabağ', 'Karabakh', ...karabakhTerms]));
+  }
+  return merged;
+})();
 
 class HotelsService {
   _formatHotelForClient(hotel, minPrice = null) {
@@ -465,7 +483,7 @@ class HotelsService {
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
       select: {
-        regions: { select: { name: true } },
+        regions: { orderBy: { sortOrder: 'asc' }, select: { name: true } },
         destinationCountry: true,
         type: true
       }
@@ -483,7 +501,12 @@ class HotelsService {
       .filter(Boolean);
 
     if (tour.type === 'DOMESTIC' && regionNames.length > 0) {
-      where.OR = regionNames.flatMap((rn) => [
+      const expandedTerms = Array.from(
+        new Set(
+          regionNames.flatMap((rn) => HOTEL_REGION_SYNONYMS[rn.toLowerCase()] || [rn])
+        )
+      );
+      where.OR = expandedTerms.flatMap((rn) => [
         { region: { contains: rn } },
         { city: { contains: rn } }
       ]);

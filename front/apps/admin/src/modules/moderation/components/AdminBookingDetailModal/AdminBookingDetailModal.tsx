@@ -6,18 +6,20 @@ import {
   Bus,
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   CreditCard,
   ExternalLink,
   FileText,
   Mail,
   MapPin,
+  Package,
   Phone,
   QrCode,
   User,
   Users,
 } from 'lucide-react';
-import { AdminBookingItem, moderationApi } from '../../moderationApi';
+import { AdminBookingItem, moderationApi, parseStringArray } from '../../moderationApi';
 import { adminAxiosClient } from '../../../../shared/api/adminAxiosClient';
 import { formatAzDate, formatCurrency, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './AdminBookingDetailModal.css';
@@ -90,6 +92,11 @@ export const AdminBookingDetailModal: React.FC<AdminBookingDetailModalProps> = (
 
   const statusMeta = getStatusBadgeProps(current?.status);
   const payMeta = getPaymentBadgeProps(current?.paymentStatus);
+  const packageInclusions = parseStringArray(current?.packageInclusions);
+  const hasPackageUnitPrice =
+    current?.packageUnitPrice !== undefined &&
+    current?.packageUnitPrice !== null &&
+    Number.isFinite(Number(current.packageUnitPrice));
 
   const passengers =
     current?.passengers && current.passengers.length > 0
@@ -235,6 +242,17 @@ export const AdminBookingDetailModal: React.FC<AdminBookingDetailModalProps> = (
                       <strong>{current.tour?.title || '—'}</strong>
                     )}
                   </div>
+                  {current.packageName && (
+                    <div className="abm-kv">
+                      <span>Seçilmiş Paket:</span>
+                      <strong>
+                        <Badge variant="info" size="sm">{current.packageName}</Badge>
+                        {hasPackageUnitPrice && (
+                          <span>({formatCurrency(current.packageUnitPrice, currency)} / nəfər)</span>
+                        )}
+                      </strong>
+                    </div>
+                  )}
                   <div className="abm-kv">
                     <span>Turizm Agentliyi:</span>
                     {current.company?.id ? (
@@ -271,6 +289,39 @@ export const AdminBookingDetailModal: React.FC<AdminBookingDetailModalProps> = (
                 </div>
               </div>
             </div>
+
+            {/* Selected Package Snapshot */}
+            {current.packageName && (
+              <div className="abm-card abm-package-card">
+                <div className="abm-card-head-row">
+                  <h4 className="abm-card-title" style={{ marginBottom: 0 }}>
+                    <Package size={15} /> Seçilmiş Paket Snapshot
+                  </h4>
+                  <div className="abm-package-meta">
+                    <Badge variant="info" size="sm">{current.packageName}</Badge>
+                    {hasPackageUnitPrice && (
+                      <strong className="abm-package-unit-price">
+                        {formatCurrency(current.packageUnitPrice, currency)} / nəfər
+                      </strong>
+                    )}
+                  </div>
+                </div>
+                {packageInclusions.length > 0 ? (
+                  <ul className="abm-package-inclusions">
+                    {packageInclusions.map((item, idx) => (
+                      <li key={idx}>
+                        <CheckCircle2 size={13} color="#059669" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="abm-muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                    Bu paket üzrə daxil olan xidmətlər snapshot-ı qeyd edilməyib.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Financial & Payment Breakdown */}
             <div className="abm-card">

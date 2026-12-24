@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@toursales/ui';
-import { Calculator, Infinity as InfinityIcon, ShieldCheck, Sparkles, Wand2 } from 'lucide-react';
-import { AdminPlanItem, subscriptionsAdminApi } from '../../subscriptionsAdminApi';
+import { Calculator, Info, Infinity as InfinityIcon, ShieldCheck, Sparkles, Wand2, Zap } from 'lucide-react';
+import { AdminPlanItem, AdminPlanPayload, subscriptionsAdminApi } from '../../subscriptionsAdminApi';
 import { useAdminToast } from '../../../../shared/context/AdminToastContext';
 import { getApiErrorMessage } from '../../../../shared/utils/errorUtils';
 import './PlanModal.css';
@@ -17,14 +17,44 @@ interface QuotaInputRowProps {
   label: string;
   hint?: string;
   value: number;
+  defaultRestoreValue?: number;
   onChange: (val: number) => void;
   disabled?: boolean;
+  helperNote?: string;
 }
 
-const QuotaInputRow: React.FC<QuotaInputRowProps> = ({ label, hint, value, onChange, disabled }) => {
+const QuotaInputRow: React.FC<QuotaInputRowProps> = ({
+  label,
+  hint,
+  value,
+  defaultRestoreValue = 5,
+  onChange,
+  disabled,
+  helperNote,
+}) => {
   const isUnlimited = value === -1;
+  const lastPositiveRef = useRef<number>(value >= 0 ? value : defaultRestoreValue);
+
+  useEffect(() => {
+    if (value >= 0) {
+      lastPositiveRef.current = value;
+    }
+  }, [value]);
+
+  const handleToggleUnlimited = () => {
+    if (isUnlimited) {
+      const restored = lastPositiveRef.current >= 0 ? lastPositiveRef.current : defaultRestoreValue;
+      onChange(restored);
+    } else {
+      if (value >= 0) {
+        lastPositiveRef.current = value;
+      }
+      onChange(-1);
+    }
+  };
+
   return (
-    <div className="plan-quota-box">
+    <div className={`plan-quota-box ${disabled ? 'is-muted' : ''}`}>
       <div className="plan-quota-head">
         <div>
           <span className="plan-quota-label">{label}</span>
@@ -33,29 +63,113 @@ const QuotaInputRow: React.FC<QuotaInputRowProps> = ({ label, hint, value, onCha
         <button
           type="button"
           className={`plan-unlimited-btn ${isUnlimited ? 'active' : ''}`}
-          onClick={() => onChange(isUnlimited ? 5 : -1)}
+          onClick={handleToggleUnlimited}
           disabled={disabled}
-          title="Limitsiz et"
+          title={isUnlimited ? 'Limitsiz rejimi söndür' : 'Limitsiz et (-1)'}
         >
           <InfinityIcon size={13} />
-          <span>Limitsiz</span>
+          <span>{isUnlimited ? 'Limitsiz (-1)' : 'Limitsiz'}</span>
         </button>
       </div>
-      <input
-        type="number"
-        min={0}
-        step={1}
-        disabled={disabled || isUnlimited}
-        value={isUnlimited ? '' : value}
-        placeholder={isUnlimited ? 'Limitsiz (-1)' : '0'}
-        onChange={(e) => {
-          const num = parseInt(e.target.value || '0', 10);
-          onChange(Number.isFinite(num) && num >= 0 ? num : 0);
-        }}
-      />
+
+      {isUnlimited ? (
+        <div className="plan-quota-unlimited-display" aria-label={`${label}: Limitsiz`}>
+          <InfinityIcon size={15} />
+          <span>Limitsiz (-1) — Məhdudiyyət yoxdur</span>
+        </div>
+      ) : (
+        <input
+          type="number"
+          min={0}
+          step={1}
+          readOnly={disabled}
+          aria-disabled={disabled}
+          className={disabled ? 'plan-quota-readonly' : ''}
+          value={value}
+          onChange={(e) => {
+            if (disabled) return;
+            const raw = e.target.value;
+            if (raw === '') {
+              onChange(0);
+              return;
+            }
+            const num = parseInt(raw, 10);
+            onChange(Number.isFinite(num) && num >= 0 ? num : 0);
+          }}
+        />
+      )}
+
+      {helperNote && (
+        <div className="plan-quota-helper-note">
+          <Info size={13} />
+          <span>{helperNote}</span>
+        </div>
+      )}
     </div>
   );
 };
+
+interface FeatureRuleParams {
+  domesticCommission: number;
+  foreignCommission: number;
+  adDiscountPercent: number;
+  maxTours: number;
+  maxMembers: number;
+  maxPromos: number;
+  maxApiKeys: number;
+  canUseTeamRBAC: boolean;
+  canUsePromos: boolean;
+  canUseTenderBoard: boolean;
+  canUseYieldAnalytics: boolean;
+  canExportManifest: boolean;
+  canExportEQaime: boolean;
+  allowInstantPayout: boolean;
+}
+
+function buildFeatureLines(params: FeatureRuleParams): string[] {
+  const {
+    domesticCommission,
+    foreignCommission,
+    adDiscountPercent,
+    maxTours,
+    maxMembers,
+    maxPromos,
+    maxApiKeys,
+    canUseTeamRBAC,
+    canUsePromos,
+    canUseTenderBoard,
+    canUseYieldAnalytics,
+    canExportManifest,
+    canExportEQaime,
+    allowInstantPayout,
+  } = params;
+
+  const lines = [
+    maxTours === -1 ? 'Limitsiz aktiv tur elanları' : `${maxTours} aktiv tur elanı`,
+    !canUseTeamRBAC
+      ? '1 hesab (Yalnız rəhbər)'
+      : maxMembers === -1
+        ? 'Limitsiz işçi hesabı & RBAC'
+        : `${maxMembers} işçi hesabı & RBAC rol bölgüsü`,
+    !canUsePromos || maxPromos === 0
+      ? 'Promokod yaratma bağlıdır'
+      : maxPromos === -1
+        ? 'Limitsiz aktiv promokodlar'
+        : `${maxPromos} aktiv promokod`,
+    `${domesticCommission}% daxili, ${foreignCommission}% xarici komissiya`,
+  ];
+
+  if (canUseTenderBoard) lines.push('Fərdi Tur Tender Masasına çıxış');
+  if (canUseYieldAnalytics) lines.push('Dərin Analitika & Dinamik Yield Qiymətqoyma');
+  if (canExportManifest) lines.push('Sərnişin Manifesti Excel/PDF ixracı');
+  if (canExportEQaime) lines.push('Avtomatlaşdırılmış e-Qaimə XML ixracı');
+  if (allowInstantPayout) lines.push('Anında Çıxarış (Instant Payout) imkanı');
+  if (adDiscountPercent > 0) lines.push(`Reklam kampaniyalarında ${adDiscountPercent}% endirim`);
+  if (maxApiKeys === -1) lines.push('Limitsiz API Açar inteqrasiyası');
+  else if (maxApiKeys > 0) lines.push(`${maxApiKeys} API Açar inteqrasiyası`);
+
+  return lines;
+}
 
 export const PlanModal: React.FC<PlanModalProps> = ({
   plan,
@@ -65,6 +179,9 @@ export const PlanModal: React.FC<PlanModalProps> = ({
 }) => {
   const toast = useAdminToast();
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [sortOrder, setSortOrder] = useState('0');
+  const [isActive, setIsActive] = useState(true);
   const [monthlyPrice, setMonthlyPrice] = useState('0');
   const [yearlyDiscountPercent, setYearlyDiscountPercent] = useState('20');
   const [domesticCommission, setDomesticCommission] = useState('5');
@@ -85,15 +202,23 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   const [canUseYieldAnalytics, setCanUseYieldAnalytics] = useState(false);
   const [canExportManifest, setCanExportManifest] = useState(false);
   const [canExportEQaime, setCanExportEQaime] = useState(false);
+  const [allowInstantPayout, setAllowInstantPayout] = useState(false);
   const [isPopular, setIsPopular] = useState(false);
 
+  const [autoSyncFeatures, setAutoSyncFeatures] = useState(true);
   const [features, setFeatures] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const skipNextAutoSyncRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    skipNextAutoSyncRef.current = Boolean(plan);
+
     setName(plan?.name || '');
+    setDescription(plan?.description || '');
+    setSortOrder(String(plan?.sortOrder ?? 0));
+    setIsActive(plan?.isActive ?? true);
     setMonthlyPrice(String(plan?.monthlyPrice ?? 0));
     setYearlyDiscountPercent(String(plan?.yearlyDiscountPercent ?? 20));
     setDomesticCommission(String(plan?.domesticCommission ?? plan?.commissionRate ?? 5));
@@ -109,10 +234,55 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     setCanUseYieldAnalytics(plan?.canUseYieldAnalytics ?? false);
     setCanExportManifest(plan?.canExportManifest ?? false);
     setCanExportEQaime(plan?.canExportEQaime ?? false);
+    setAllowInstantPayout(plan?.allowInstantPayout ?? false);
     setIsPopular(plan?.isPopular ?? false);
+    setAutoSyncFeatures(plan?.autoSyncFeatures ?? true);
     setFeatures((plan?.features || []).join('\n'));
     setError(null);
   }, [plan, isOpen]);
+
+  const generatedFeaturesText = useMemo(() => {
+    return buildFeatureLines({
+      domesticCommission: Number(domesticCommission) || 0,
+      foreignCommission: Number(foreignCommission) || 0,
+      adDiscountPercent: Number(adDiscountPercent) || 0,
+      maxTours,
+      maxMembers,
+      maxPromos,
+      maxApiKeys,
+      canUseTeamRBAC,
+      canUsePromos,
+      canUseTenderBoard,
+      canUseYieldAnalytics,
+      canExportManifest,
+      canExportEQaime,
+      allowInstantPayout,
+    }).join('\n');
+  }, [
+    domesticCommission,
+    foreignCommission,
+    adDiscountPercent,
+    maxTours,
+    maxMembers,
+    maxPromos,
+    maxApiKeys,
+    canUseTeamRBAC,
+    canUsePromos,
+    canUseTenderBoard,
+    canUseYieldAnalytics,
+    canExportManifest,
+    canExportEQaime,
+    allowInstantPayout,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || !autoSyncFeatures) return;
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+    setFeatures(generatedFeaturesText);
+  }, [isOpen, autoSyncFeatures, generatedFeaturesText]);
 
   // Live Financial & Commission Preview
   const calc = useMemo(() => {
@@ -134,36 +304,14 @@ export const PlanModal: React.FC<PlanModalProps> = ({
   if (!isOpen) return null;
 
   const handleAutoFillFeatures = () => {
-    const domRate = Number(domesticCommission) || 0;
-    const forRate = Number(foreignCommission) || 0;
-    const adDisc = Number(adDiscountPercent) || 0;
-    const lines = [
-      maxTours === -1 ? 'Limitsiz aktiv tur elanları' : `${maxTours} aktiv tur elanı`,
-      maxMembers === -1
-        ? 'Limitsiz işçi hesabı & RBAC'
-        : maxMembers <= 1 && !canUseTeamRBAC
-          ? '1 hesab (Yalnız rəhbər)'
-          : `${maxMembers} işçi hesabı${canUseTeamRBAC ? ' & RBAC rol bölgüsü' : ''}`,
-      !canUsePromos || maxPromos === 0
-        ? 'Promokod yaratma bağlıdır'
-        : maxPromos === -1
-          ? 'Limitsiz aktiv promokodlar'
-          : `${maxPromos} aktiv promokod`,
-      `${domRate}% daxili, ${forRate}% xarici komissiya`,
-    ];
-    if (canUseTenderBoard) lines.push('Fərdi Tur Tender Masasına çıxış');
-    if (canUseYieldAnalytics) lines.push('Dərin Analitika & Dinamik Yield Qiymətqoyma');
-    if (canExportManifest) lines.push('Sərnişin Manifesti Excel/PDF ixracı');
-    if (canExportEQaime) lines.push('Avtomatlaşdırılmış e-Qaimə XML ixracı');
-    if (adDisc > 0) lines.push(`Reklam kampaniyalarında ${adDisc}% endirim`);
-    if (maxApiKeys === -1) lines.push('Limitsiz API Açar inteqrasiyası');
-    else if (maxApiKeys > 0) lines.push(`${maxApiKeys} API Açar inteqrasiyası`);
-    setFeatures(lines.join('\n'));
+    setFeatures(generatedFeaturesText);
+    setAutoSyncFeatures(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedPrice = Number(monthlyPrice);
+    const parsedSortOrder = Number(sortOrder);
     const parsedYearlyDisc = Number(yearlyDiscountPercent);
     const parsedDomestic = Number(domesticCommission);
     const parsedForeign = Number(foreignCommission);
@@ -175,6 +323,10 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     }
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       setError('Aylıq qiymət düzgün daxil edilməyib.');
+      return;
+    }
+    if (!Number.isInteger(parsedSortOrder) || parsedSortOrder < 0) {
+      setError('Sıralama nömrəsi 0 və ya müsbət tam ədəd olmalıdır.');
       return;
     }
     if (!Number.isFinite(parsedDomestic) || parsedDomestic < 0 || parsedDomestic > 100) {
@@ -197,20 +349,23 @@ export const PlanModal: React.FC<PlanModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const featureList = features
+      const featureList = (autoSyncFeatures ? generatedFeaturesText : features)
         .split('\n')
         .map((f) => f.trim())
         .filter(Boolean);
 
-      const payload = {
+      const payload: AdminPlanPayload = {
         name: name.trim(),
+        description: description.trim() || undefined,
+        sortOrder: parsedSortOrder,
+        isActive,
         monthlyPrice: parsedPrice,
         yearlyDiscountPercent: Math.round(parsedYearlyDisc),
         domesticCommission: parsedDomestic,
         foreignCommission: parsedForeign,
         maxTours,
-        maxMembers: canUseTeamRBAC ? maxMembers : Math.min(maxMembers, 1),
-        maxPromos: canUsePromos ? maxPromos : 0,
+        maxMembers,
+        maxPromos,
         maxApiKeys,
         adDiscountPercent: Math.round(parsedAdDisc),
         canUseTeamRBAC,
@@ -219,7 +374,9 @@ export const PlanModal: React.FC<PlanModalProps> = ({
         canUseYieldAnalytics,
         canExportManifest,
         canExportEQaime,
+        allowInstantPayout,
         isPopular,
+        autoSyncFeatures,
         features: featureList,
       };
 
@@ -267,7 +424,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
           {/* 1. Əsas Məlumatlar və Qiymət */}
           <div className="plan-section">
             <div className="plan-section-title">1. Əsas Parametrlər & Qiymət</div>
-            <div className="plan-grid-3">
+            <div className="plan-grid-4">
               <div className="plan-form-group" style={{ gridColumn: 'span 1' }}>
                 <label>Planın Adı</label>
                 <input
@@ -290,7 +447,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 />
               </div>
               <div className="plan-form-group">
-                <label>İllik Ödəniş Endirimi (%)</label>
+                <label>İllik Endirim (%)</label>
                 <input
                   type="number"
                   min="0"
@@ -300,6 +457,26 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                   onChange={(e) => setYearlyDiscountPercent(e.target.value)}
                 />
               </div>
+              <div className="plan-form-group">
+                <label>Sıra (Sort Order)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="plan-form-group">
+              <label>Plan Təsviri (opsional)</label>
+              <textarea
+                rows={2}
+                placeholder="Məs: Böyüyən turizm agentlikləri üçün komissiya endirimi və RBAC imkanları..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </div>
 
             <div className="plan-price-summary-bar">
@@ -307,15 +484,25 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 İllik abunəlik haqqı ({calc.yDisc}% endirimlə):{' '}
                 <strong>{calc.yearlyPrice} AZN / il</strong>
               </span>
-              <label className="plan-popular-toggle">
-                <input
-                  type="checkbox"
-                  checked={isPopular}
-                  onChange={(e) => setIsPopular(e.target.checked)}
-                />
-                <Sparkles size={14} />
-                <span>"Ən Məşhur" nişanı göstər</span>
-              </label>
+              <div className="plan-summary-toggles">
+                <label className="plan-active-toggle">
+                  <input
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                  />
+                  <span>{isActive ? 'Aktiv (Vitrinə çıxarılır)' : 'Arxivləşdirilib'}</span>
+                </label>
+                <label className="plan-popular-toggle">
+                  <input
+                    type="checkbox"
+                    checked={isPopular}
+                    onChange={(e) => setIsPopular(e.target.checked)}
+                  />
+                  <Sparkles size={14} />
+                  <span>"Ən Məşhur" nişanı göstər</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -396,26 +583,40 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 label="Aktiv Tur Limiti"
                 hint="Eyni anda aktiv ola biləcək turlar"
                 value={maxTours}
+                defaultRestoreValue={10}
                 onChange={setMaxTours}
               />
               <QuotaInputRow
                 label="İşçi Hesabı Limiti"
                 hint="Rəhbər + əməkdaş hesabları"
                 value={maxMembers}
+                defaultRestoreValue={3}
                 onChange={setMaxMembers}
                 disabled={!canUseTeamRBAC}
+                helperNote={
+                  !canUseTeamRBAC
+                    ? 'RBAC söndürüldükdə şirkətdə yalnız 1 rəhbər hesabı aktiv olacaq'
+                    : undefined
+                }
               />
               <QuotaInputRow
                 label="Aktiv Promokod Limiti"
                 hint="Şirkətin yarada biləcəyi kupon sayı"
                 value={maxPromos}
+                defaultRestoreValue={5}
                 onChange={setMaxPromos}
                 disabled={!canUsePromos}
+                helperNote={
+                  !canUsePromos
+                    ? 'Promokod icazəsi söndürüldükdə kupon yaratmaq bağlı olacaq'
+                    : undefined
+                }
               />
               <QuotaInputRow
                 label="API Açar Limiti"
                 hint="Aktiv inteqrasiya açarları"
                 value={maxApiKeys}
+                defaultRestoreValue={1}
                 onChange={setMaxApiKeys}
               />
             </div>
@@ -432,12 +633,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 <input
                   type="checkbox"
                   checked={canUseTeamRBAC}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setCanUseTeamRBAC(checked);
-                    if (checked && maxMembers <= 1) setMaxMembers(5);
-                    if (!checked) setMaxMembers(1);
-                  }}
+                  onChange={(e) => setCanUseTeamRBAC(e.target.checked)}
                 />
                 <div>
                   <span className="perm-name">İşçi Hesabları & RBAC</span>
@@ -449,11 +645,7 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 <input
                   type="checkbox"
                   checked={canUsePromos}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setCanUsePromos(checked);
-                    if (checked && maxPromos === 0) setMaxPromos(5);
-                  }}
+                  onChange={(e) => setCanUsePromos(e.target.checked)}
                 />
                 <div>
                   <span className="perm-name">Promokod Yaratmaq</span>
@@ -508,6 +700,21 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                   <span className="perm-desc">Rəsmi vergi qaiməsi ixracı</span>
                 </div>
               </label>
+
+              <label className="plan-perm-toggle">
+                <input
+                  type="checkbox"
+                  checked={allowInstantPayout}
+                  onChange={(e) => setAllowInstantPayout(e.target.checked)}
+                />
+                <div>
+                  <span className="perm-name" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <Zap size={13} color="#d97706" />
+                    Anında Çıxarış (Instant Payout)
+                  </span>
+                  <span className="perm-desc">Gözləmə müddəti olmadan sürətli balans çıxarışı</span>
+                </div>
+              </label>
             </div>
 
             <div className="plan-form-group" style={{ marginTop: '0.875rem', marginBottom: 0 }}>
@@ -538,13 +745,39 @@ export const PlanModal: React.FC<PlanModalProps> = ({
                 <span>Qaydalardan Avtomatik Doldur</span>
               </button>
             </div>
+
+            <label className="plan-autosync-toggle">
+              <input
+                type="checkbox"
+                checked={autoSyncFeatures}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAutoSyncFeatures(checked);
+                  if (checked) {
+                    setFeatures(generatedFeaturesText);
+                  }
+                }}
+              />
+              <span>Qaydalardan Vitrin Maddələrini Avtomatik Yenilə</span>
+            </label>
+
             <div className="plan-form-group" style={{ marginBottom: 0 }}>
               <textarea
                 rows={4}
                 placeholder="Boş buraxsanız yuxarıdakı limit və icazələrdən avtomatik yaradılacaq"
                 value={features}
-                onChange={(e) => setFeatures(e.target.value)}
+                onChange={(e) => {
+                  setFeatures(e.target.value);
+                  if (autoSyncFeatures) {
+                    setAutoSyncFeatures(false);
+                  }
+                }}
               />
+              {!autoSyncFeatures && (
+                <div className="plan-features-hint">
+                  Xüsusi redaktə aktivdir: dəyişiklikləriniz qaydalardan avtomatik əvəzlənməyəcək.
+                </div>
+              )}
             </div>
           </div>
 

@@ -38,6 +38,179 @@
   min-width: 0;
 }
 
+.web-booking-hotel-selector {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+
+.web-booking-hotel-selector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.web-booking-hotel-selector-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.web-booking-hotel-selector-title svg {
+  color: #1d4ed8;
+}
+
+.web-booking-hotel-selector-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.web-booking-hotel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.web-booking-hotel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.web-booking-hotel-card:hover {
+  border-color: #93c5fd;
+  background: #ffffff;
+}
+
+.web-booking-hotel-card.selected {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.1);
+}
+
+.web-booking-hotel-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.web-booking-hotel-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.web-booking-hotel-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.web-booking-hotel-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.web-booking-hotel-star-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.web-booking-hotel-selected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.web-booking-hotel-price-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.web-booking-hotel-price {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.web-booking-hotel-card.selected .web-booking-hotel-price {
+  color: #1d4ed8;
+}
+
+.web-booking-hotel-unit {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.web-booking-hotel-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.web-booking-hotel-meal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.web-booking-hotel-meal svg {
+  color: #059669;
+  flex-shrink: 0;
+}
+
+.web-booking-hotel-notes {
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
 @media (max-width: 1024px) {
   .web-booking-layout {
     grid-template-columns: 1fr;

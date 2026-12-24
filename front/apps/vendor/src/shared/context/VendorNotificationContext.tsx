@@ -1,11 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Conversation, SupportTicket } from '@toursales/types';
 import { vendorSupportApi } from '../../modules/support-chat/api/vendorSupportApi';
+import { isAccountantFinanceDepartment } from '../../modules/support-chat/utils/vendorTicketLabels';
 import { vendorSocketService } from '../services/vendorSocketService';
 import { useVendorAuth } from './VendorAuthContext';
 
 interface VendorNotificationContextType {
   unreadChatCount: number;
+  unreadTicketsCount: number;
   openTicketsCount: number;
   totalNotificationsCount: number;
   recentUnreadConversations: Conversation[];
@@ -33,10 +35,25 @@ export const VendorNotificationProvider: React.FC<{ children: React.ReactNode }>
     conversationsRef.current = conversations;
   }, [conversations]);
 
-  const canAccessSupport = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const canAccessChat = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const canAccessTickets =
+    activeAgencyRole === 'OWNER' ||
+    activeAgencyRole === 'MANAGER' ||
+    activeAgencyRole === 'ACCOUNTANT';
+  const isAccountant = activeAgencyRole === 'ACCOUNTANT';
+
+  const isTicketVisibleToRole = useCallback(
+    (t?: SupportTicket | null): boolean => {
+      if (!t || !canAccessTickets) return false;
+      if (t.requesterType && t.requesterType !== 'AGENCY') return false;
+      if (isAccountant && !isAccountantFinanceDepartment(t.department || t.category)) return false;
+      return true;
+    },
+    [canAccessTickets, isAccountant]
+  );
 
   const refreshNotifications = useCallback(async () => {
-    if (!token || !user?.id || !canAccessSupport) {
+    if (!token || !user?.id || (!canAccessChat && !canAccessTickets)) {
       setConversations([]);
       setTickets([]);
       return;
@@ -45,125 +62,137 @@ export const VendorNotificationProvider: React.FC<{ children: React.ReactNode }>
     setIsLoading(true);
     try {
       const [convsRes, ticketsRes] = await Promise.allSettled([
-        vendorSupportApi.getConversations(),
-        vendorSupportApi.getTickets(),
+        canAccessChat ? vendorSupportApi.getConversations() : Promise.resolve([]),
+        canAccessTickets ? vendorSupportApi.getTickets() : Promise.resolve({ tickets: [] }),
       ]);
 
       if (convsRes.status === 'fulfilled') {
         setConversations(Array.isArray(convsRes.value) ? convsRes.value : []);
       }
       if (ticketsRes.status === 'fulfilled') {
-        setTickets(Array.isArray(ticketsRes.value?.tickets) ? ticketsRes.value.tickets : []);
+        const list = Array.isArray(ticketsRes.value?.tickets) ? ticketsRes.value.tickets : [];
+        setTickets(list.filter((t) => isTicketVisibleToRole(t)));
       }
     } catch {
       // silent
     } finally {
       setIsLoading(false);
     }
-  }, [token, user?.id, canAccessSupport]);
+  }, [token, user?.id, canAccessChat, canAccessTickets, isTicketVisibleToRole]);
 
   useEffect(() => {
     refreshNotifications();
   }, [refreshNotifications]);
 
   useEffect(() => {
-    if (!token || !user?.id || !canAccessSupport) return;
+    if (!token || !user?.id || (!canAccessChat && !canAccessTickets)) return;
 
-    const unsubNewMessage = vendorSocketService.onNewMessage((newMsg) => {
-      const exists = conversationsRef.current.some((c) => c.id === newMsg.conversationId);
-      if (!exists) {
-        refreshNotifications();
-        return;
-      }
-
-      const lastText = newMsg.content || '[Fayl]';
-      setConversations((prev) =>
-        prev
-          .map((c) =>
-            c.id === newMsg.conversationId
-              ? {
-                  ...c,
-                  unreadCountVendor:
-                    newMsg.senderRole === 'USER'
-                      ? (c.unreadCountVendor || 0) + 1
-                      : c.unreadCountVendor || 0,
-                  lastMessageText: lastText,
-                  lastMessage: lastText,
-                  lastMessageAt: newMsg.createdAt || new Date().toISOString(),
-                }
-              : c
-          )
-          .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
-      );
-    });
-
-    const unsubConvUpdated = vendorSocketService.onConversationUpdated(
-      ({ conversationId, lastMessageText, lastMessageAt }) => {
-        const exists = conversationsRef.current.some((c) => c.id === conversationId);
-        if (!exists) {
-          refreshNotifications();
-          return;
-        }
-
-        setConversations((prev) =>
-          prev
-            .map((c) =>
-              c.id === conversationId
-                ? {
-                    ...c,
-                    lastMessageText,
-                    lastMessage: lastMessageText,
-                    lastMessageAt,
-                  }
-                : c
-            )
-            .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
-        );
-      }
-    );
-
-    const unsubChatRead = vendorSocketService.onChatRead(({ conversationId, readerRole }) => {
-      if (readerRole === 'VENDOR') {
-        setConversations((prev) =>
-          prev.map((c) => (c.id === conversationId ? { ...c, unreadCountVendor: 0 } : c))
-        );
-      }
-    });
-
-    const unsubTicketReply = vendorSocketService.onTicketReply(({ ticketId, ticket }) => {
-      if (ticket) {
-        setTickets((prev) => {
-          const exists = prev.some((t) => t.id === ticketId);
-          if (exists) {
-            return prev.map((t) => (t.id === ticketId ? { ...t, ...ticket } : t));
+    const unsubNewMessage = canAccessChat
+      ? vendorSocketService.onNewMessage((newMsg) => {
+          const exists = conversationsRef.current.some((c) => c.id === newMsg.conversationId);
+          if (!exists) {
+            refreshNotifications();
+            return;
           }
-          return [ticket, ...prev];
-        });
-      } else {
-        refreshNotifications();
-      }
-    });
 
-    const unsubTicketCreated = vendorSocketService.onTicketCreated((ticket) => {
-      if (ticket?.id) {
-        setTickets((prev) => {
-          if (prev.some((t) => t.id === ticket.id)) return prev;
-          return [ticket, ...prev];
-        });
-      } else {
-        refreshNotifications();
-      }
-    });
+          const lastText = newMsg.content || '[Fayl]';
+          setConversations((prev) =>
+            prev
+              .map((c) =>
+                c.id === newMsg.conversationId
+                  ? {
+                      ...c,
+                      unreadCountVendor:
+                        newMsg.senderRole === 'USER'
+                          ? (c.unreadCountVendor || 0) + 1
+                          : c.unreadCountVendor || 0,
+                      lastMessageText: lastText,
+                      lastMessage: lastText,
+                      lastMessageAt: newMsg.createdAt || new Date().toISOString(),
+                    }
+                  : c
+              )
+              .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+          );
+        })
+      : () => {};
 
-    const unsubTicketStatus = vendorSocketService.onTicketStatusChange(({ ticketId, ticket }) => {
-      if (ticket) {
-        setTickets((prev) =>
-          prev.map((t) => (t.id === ticketId ? { ...t, ...ticket } : t))
-        );
-      } else {
-        refreshNotifications();
-      }
-    });
+    const unsubConvUpdated = canAccessChat
+      ? vendorSocketService.onConversationUpdated(
+          ({ conversationId, lastMessageText, lastMessageAt }) => {
+            const exists = conversationsRef.current.some((c) => c.id === conversationId);
+            if (!exists) {
+              refreshNotifications();
+              return;
+            }
+
+            setConversations((prev) =>
+              prev
+                .map((c) =>
+                  c.id === conversationId
+                    ? {
+                        ...c,
+                        lastMessageText,
+                        lastMessage: lastMessageText,
+                        lastMessageAt,
+                      }
+                    : c
+                )
+                .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+            );
+          }
+        )
+      : () => {};
+
+    const unsubChatRead = canAccessChat
+      ? vendorSocketService.onChatRead(({ conversationId, readerRole }) => {
+          if (readerRole === 'VENDOR') {
+            setConversations((prev) =>
+              prev.map((c) => (c.id === conversationId ? { ...c, unreadCountVendor: 0 } : c))
+            );
+          }
+        })
+      : () => {};
+
+    const unsubTicketReply = canAccessTickets
+      ? vendorSocketService.onTicketReply(({ ticketId, ticket }) => {
+          if (ticket && !isTicketVisibleToRole(ticket)) return;
+          if (ticket) {
+            setTickets((prev) => {
+              const exists = prev.some((t) => t.id === ticketId);
+              if (exists) {
+                return prev.map((t) => (t.id === ticketId ? { ...t, ...ticket } : t));
+              }
+              return [ticket, ...prev];
+            });
+          } else {
+            refreshNotifications();
+          }
+        })
+      : () => {};
+
+    const unsubTicketCreated = canAccessTickets
+      ? vendorSocketService.onTicketCreated((ticket) => {
+          if (!isTicketVisibleToRole(ticket)) return;
+          setTickets((prev) => {
+            if (prev.some((t) => t.id === ticket.id)) return prev;
+            return [ticket, ...prev];
+          });
+        })
+      : () => {};
+
+    const unsubTicketStatus = canAccessTickets
+      ? vendorSocketService.onTicketStatusChange(({ ticketId, ticket }) => {
+          if (ticket && !isTicketVisibleToRole(ticket)) return;
+          if (ticket) {
+            setTickets((prev) =>
+              prev.map((t) => (t.id === ticketId ? { ...t, ...ticket } : t))
+            );
+          } else {
+            refreshNotifications();
+          }
+        })
+      : () => {};
 
     return () => {
       unsubNewMessage();
@@ -173,28 +202,40 @@ export const VendorNotificationProvider: React.FC<{ children: React.ReactNode }>
       unsubTicketCreated();
       unsubTicketStatus();
     };
-  }, [token, user?.id, canAccessSupport, refreshNotifications]);
+  }, [token, user?.id, canAccessChat, canAccessTickets, refreshNotifications, isTicketVisibleToRole]);
 
   const unreadChatCount = useMemo(
-    () => conversations.reduce((sum, c) => sum + (c.unreadCountVendor || 0), 0),
-    [conversations]
+    () => (canAccessChat ? conversations.reduce((sum, c) => sum + (c.unreadCountVendor || 0), 0) : 0),
+    [conversations, canAccessChat]
   );
 
   const recentUnreadConversations = useMemo(
     () =>
-      conversations
-        .filter((c) => (c.unreadCountVendor || 0) > 0)
-        .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
-        .slice(0, 6),
-    [conversations]
+      canAccessChat
+        ? conversations
+            .filter((c) => (c.unreadCountVendor || 0) > 0)
+            .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+            .slice(0, 6)
+        : [],
+    [conversations, canAccessChat]
   );
 
   const openTickets = useMemo(
     () =>
-      tickets
-        .filter((t) => isTicketOpen(t.status))
-        .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()),
-    [tickets]
+      canAccessTickets
+        ? tickets
+            .filter((t) => isTicketVisibleToRole(t) && isTicketOpen(t.status))
+            .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
+        : [],
+    [tickets, canAccessTickets, isTicketVisibleToRole]
+  );
+
+  const unreadTicketsCount = useMemo(
+    () =>
+      canAccessTickets
+        ? tickets.filter((t) => isTicketVisibleToRole(t) && Boolean(t.unreadByRequester || t.hasUnreadReply)).length
+        : 0,
+    [tickets, canAccessTickets, isTicketVisibleToRole]
   );
 
   const openTicketsCount = openTickets.length;
@@ -210,6 +251,7 @@ export const VendorNotificationProvider: React.FC<{ children: React.ReactNode }>
     <VendorNotificationContext.Provider
       value={{
         unreadChatCount,
+        unreadTicketsCount,
         openTicketsCount,
         totalNotificationsCount,
         recentUnreadConversations,

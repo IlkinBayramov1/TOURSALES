@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Button } from '@toursales/ui';
 import { Building2, ShieldCheck, ArrowLeft } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useVendorAuth } from '../../../../shared/context/VendorAuthContext';
 import './LoginPage.css';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { login, verify2FA } = useVendorAuth();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => searchParams.get('email') || '');
   const [password, setPassword] = useState('');
   const [twoFactorTempToken, setTwoFactorTempToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');

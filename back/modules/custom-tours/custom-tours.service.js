@@ -951,7 +951,6 @@ export const customToursService = {
 
     const bookingId = await generateUniqueId('CTB', 'customTourBooking');
     const voucherCode = `VOUCHER-${bookingId}`;
-    const isEscrow = Boolean(request.startDate && new Date(request.startDate) > new Date());
 
     const paymentTypeLabel =
       normalizedPaymentType === 'DEPOSIT_30'
@@ -999,9 +998,7 @@ export const customToursService = {
 
       await tx.company.update({
         where: { id: bid.companyId },
-        data: isEscrow
-          ? { pendingBalance: { increment: netAmount } }
-          : { availableBalance: { increment: netAmount } },
+        data: { availableBalance: { increment: netAmount } },
       });
 
       return created;

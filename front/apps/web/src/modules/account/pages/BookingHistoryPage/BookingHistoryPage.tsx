@@ -12,6 +12,7 @@ import {
   Star,
   Search,
   MessageSquarePlus,
+  MessageCircle,
   Info,
   ShieldAlert,
   ArrowRight,
@@ -404,6 +405,27 @@ export const BookingHistoryPage: React.FC = () => {
                             )}
                           </div>
                           <div className="web-booking-actions">
+                            {(hb.companyId || (hb.hotel as any)?.companyId) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  window.dispatchEvent(
+                                    new CustomEvent('open-chat', {
+                                      detail: {
+                                        companyId: hb.companyId || (hb.hotel as any)?.companyId,
+                                        contextType: 'BOOKING',
+                                        contextBookingId: hb.id,
+                                        contextHotelId: hb.hotelId,
+                                      },
+                                    })
+                                  )
+                                }
+                              >
+                                <MessageCircle size={14} />
+                                <span>Agentliyə yaz</span>
+                              </Button>
+                            )}
                             <Link to={`/voucher/${hb.id}`}>
                               <Button variant="primary" size="sm">
                                 QR Vauçer
@@ -494,6 +516,12 @@ export const BookingHistoryPage: React.FC = () => {
                               {booking.installmentMonths} Ay Taksit
                             </Badge>
                           )}
+
+                          {booking.packageName && (
+                            <Badge variant="info" pill>
+                              Paket: {booking.packageName}
+                            </Badge>
+                          )}
                         </div>
 
                         <h3 className="web-booking-tour-title">
@@ -570,6 +598,29 @@ export const BookingHistoryPage: React.FC = () => {
                             <Ticket size={16} />
                             <span>Bileti Aç / QR</span>
                           </Button>
+
+                          {/* Message Agency Button */}
+                          {(booking.companyId || booking.tour?.companyId) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                window.dispatchEvent(
+                                  new CustomEvent('open-chat', {
+                                    detail: {
+                                      companyId: booking.companyId || booking.tour?.companyId,
+                                      contextType: 'BOOKING',
+                                      contextBookingId: booking.id,
+                                      contextTourId: booking.tourId,
+                                    },
+                                  })
+                                )
+                              }
+                            >
+                              <MessageCircle size={15} />
+                              <span>Agentliyə yaz</span>
+                            </Button>
+                          )}
 
                           {/* Write Review Button */}
                           {isCompletedOrConfirmed && tourStarted && (

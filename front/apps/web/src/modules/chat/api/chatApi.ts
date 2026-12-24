@@ -23,6 +23,13 @@ export const chatApi = {
     return res.data?.data || [];
   },
 
+  getConversationById: async (conversationId: string): Promise<Conversation> => {
+    const res = await axiosClient.get<{ success: boolean; data: Conversation }>(
+      `/api/v1/chat/conversations/${conversationId}`
+    );
+    return res.data?.data;
+  },
+
   getMessages: async (conversationId: string): Promise<ChatMessage[]> => {
     const res = await axiosClient.get<{ success: boolean; data: ChatMessage[] }>(
       API_ENDPOINTS.CHAT.MESSAGES(conversationId)

@@ -3,6 +3,7 @@ import { Button, Spinner } from '@toursales/ui';
 import { vendorFinanceApi, CurrentSubscriptionInfo, VendorSubscriptionPlan } from '../../vendorFinanceApi';
 import { SubscriptionUsageCard } from '../../components/SubscriptionUsageCard/SubscriptionUsageCard';
 import { PlanUpgradeModal } from '../../components/PlanUpgradeModal/PlanUpgradeModal';
+import { WalletTopUpModal } from '../../components/WalletTopUpModal/WalletTopUpModal';
 import { PlanComparisonMatrix } from '../../components/PlanComparisonMatrix/PlanComparisonMatrix';
 import { BillingInvoicesTable } from '../../components/BillingInvoicesTable/BillingInvoicesTable';
 import { InvoicePrintModal } from '../../components/InvoicePrintModal/InvoicePrintModal';
@@ -15,6 +16,7 @@ import './SubscriptionPage.css';
 export const SubscriptionPage: React.FC = () => {
   const { activeAgencyRole } = useVendorAuth();
   const canManageSubscription = activeAgencyRole === 'OWNER';
+  const canTopUpWallet = activeAgencyRole === 'OWNER' || activeAgencyRole === 'ACCOUNTANT';
   const [plans, setPlans] = useState<VendorSubscriptionPlan[]>([]);
   const [currentSub, setCurrentSub] = useState<CurrentSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,6 +29,7 @@ export const SubscriptionPage: React.FC = () => {
   // Modals state
   const [selectedTargetPlan, setSelectedTargetPlan] = useState<VendorSubscriptionPlan | null>(null);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+  const [isTopUpModalOpen, setIsTopUpModalOpen] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [refreshCounter, setRefreshCounter] = useState(0);
 
@@ -58,6 +61,17 @@ export const SubscriptionPage: React.FC = () => {
   };
 
   const currentPlanId = currentSub?.planId;
+  const paidPlanDiscounts = plans
+    .filter((p) => Number(p.monthlyPrice ?? 0) > 0)
+    .map((p) => p.yearlyDiscountPercent ?? p.entitlements?.yearlyDiscountPercent ?? 20);
+  const maxYearlyDiscount = paidPlanDiscounts.length > 0 ? Math.max(...paidPlanDiscounts) : 20;
+  const minYearlyDiscount = paidPlanDiscounts.length > 0 ? Math.min(...paidPlanDiscounts) : 20;
+  const yearlyToggleBadge =
+    maxYearlyDiscount > 0
+      ? minYearlyDiscount === maxYearlyDiscount
+        ? `${maxYearlyDiscount}% Qənaət`
+        : `${maxYearlyDiscount}%-dək Qənaət`
+      : null;
 
   return (
     <div className="subscription-page">
@@ -112,6 +126,8 @@ export const SubscriptionPage: React.FC = () => {
             <SubscriptionUsageCard
               subscription={currentSub}
               canManageSubscription={canManageSubscription}
+              canTopUpWallet={canTopUpWallet}
+              onOpenTopUp={() => setIsTopUpModalOpen(true)}
               onRefresh={() => {
                 loadData();
                 setRefreshCounter((c) => c + 1);
@@ -135,7 +151,7 @@ export const SubscriptionPage: React.FC = () => {
                 onClick={() => setBillingCycle('YEARLY')}
               >
                 <span>İllik Hesablaşma</span>
-                <span className="sub-save-badge">20% Qənaət</span>
+                {yearlyToggleBadge && <span className="sub-save-badge">{yearlyToggleBadge}</span>}
               </button>
             </div>
           </div>
@@ -170,7 +186,7 @@ export const SubscriptionPage: React.FC = () => {
 
                   {billingCycle === 'YEARLY' && monthly > 0 && (
                     <div className="plan-annual-sub">
-                      İllik cəmi: <strong>{annualTotal} AZN</strong> (2 ay pulsuz)
+                      İllik cəmi: <strong>{annualTotal} AZN</strong> ({yearlyDisc}% qənaət)
                     </div>
                   )}
 
@@ -229,6 +245,7 @@ export const SubscriptionPage: React.FC = () => {
           <BillingInvoicesTable
             onViewInvoice={(paymentId) => setSelectedPaymentId(paymentId)}
             refreshKey={refreshCounter}
+            onActionSuccess={loadData}
           />
 
           {/* 6. FAQ Accordion */}
@@ -243,8 +260,23 @@ export const SubscriptionPage: React.FC = () => {
         currentSubscription={currentSub}
         billingCycle={billingCycle}
         onClose={() => setIsUpgradeModalOpen(false)}
+        onOpenTopUp={canTopUpWallet ? () => setIsTopUpModalOpen(true) : undefined}
         onSuccess={(msg) => {
           setSuccessMsg(msg);
+          loadData();
+          setRefreshCounter((c) => c + 1);
+          setTimeout(() => setSuccessMsg(null), 5000);
+        }}
+      />
+
+      {/* Wallet Top-Up Modal */}
+      <WalletTopUpModal
+        isOpen={isTopUpModalOpen}
+        onClose={() => setIsTopUpModalOpen(false)}
+        currentBalance={currentSub?.availableBalance || 0}
+        currency="AZN"
+        onSuccess={(res) => {
+          setSuccessMsg(res.message || 'Balans artırma əməliyyatı tamamlandı.');
           loadData();
           setRefreshCounter((c) => c + 1);
           setTimeout(() => setSuccessMsg(null), 5000);

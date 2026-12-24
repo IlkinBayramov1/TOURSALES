@@ -1,5 +1,12 @@
 import React from 'react';
-import { SeatMatrix, BusSeat } from '@toursales/types';
+import {
+  SeatMatrix,
+  BusSeat,
+  VehicleSeatLayout,
+  formatVehicleDisplayName,
+  resolveVehicleSpec,
+  groupSeatsIntoLayoutRows,
+} from '@toursales/types';
 import { ShieldCheck, Wifi, Clock, RefreshCw, UserCheck, Lock } from 'lucide-react';
 import './BusSeatPicker.css';
 
@@ -34,128 +41,157 @@ export const BusSeatPicker: React.FC<BusSeatPickerProps> = ({
   const seconds = lockTimeRemaining % 60;
   const formattedTimer = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
 
-  const totalSeats = seatMatrix.totalSeats || 48;
-  const isSprinter = seatMatrix.busType === 'SPRINTER' || totalSeats <= 20;
-  const isVip30 = seatMatrix.busType === 'VIP_30' || (totalSeats > 20 && totalSeats <= 32);
+  const totalSeats = seatMatrix.totalSeats || seatMatrix.busCapacity || 48;
+  const hasSpecificTransport = Boolean(
+    seatMatrix.transportType &&
+      !['bus', 'flight'].includes(seatMatrix.transportType.trim().toLowerCase())
+  );
+  const isLegacyGenericBusType =
+    !hasSpecificTransport &&
+    seatMatrix.busType === 'STANDARD_48' &&
+    totalSeats > 0 &&
+    totalSeats <= 35;
+  const rawVehicleType = hasSpecificTransport
+    ? seatMatrix.transportType
+    : isLegacyGenericBusType
+    ? undefined
+    : seatMatrix.busType || seatMatrix.transportType;
+  const vehicleSpec = resolveVehicleSpec(rawVehicleType, totalSeats);
+  const layout: VehicleSeatLayout = seatMatrix.seatLayout || vehicleSpec.seatLayout;
 
   // All seats list
-  const allSeats = seatMatrix.seats || (seatMatrix as any).matrix || [];
-  const getSeatObj = (seatNumber: number): BusSeat => {
-    const existing = allSeats.find((s: BusSeat) => s.seatNumber === seatNumber);
+  const allSeats: BusSeat[] = seatMatrix.seats || (seatMatrix as any).matrix || [];
+  const seatsList: BusSeat[] =
+    allSeats.length > 0
+      ? allSeats
+      : Array.from({ length: totalSeats }, (_, idx) => {
+          const seatNumber = idx + 1;
+          const perRow = Math.max(2, layout.perRow || (layout.leftCols || 2) + (layout.rightCols || 2));
+          return {
+            seatNumber,
+            row: Math.floor(idx / perRow) + 1,
+            column: (idx % perRow) + 1,
+            status: 'AVAILABLE' as const,
+          };
+        });
+
+  // Live Counts
+  const availableCount = seatsList.filter((s: BusSeat) => s.status === 'AVAILABLE').length;
+  const lockedCount = seatsList.filter(
+    (s: BusSeat) => s.status === 'LOCKED' && !s.isVendorHold
+  ).length;
+  const computedVendorHoldCount = seatsList.filter(
+    (s: BusSeat) => s.status === 'LOCKED' && Boolean(s.isVendorHold)
+  ).length;
+  const vendorHoldCount =
+    allSeats.length > 0 ? computedVendorHoldCount : (seatMatrix.vendorHoldCount ?? 0);
+  const sellableCapacity = Math.max(0, totalSeats - vendorHoldCount);
+  const displayedAvailableSeats =
+    allSeats.length > 0 ? availableCount : (seatMatrix.availableSeats ?? availableCount);
+  const dynamicVehicleLabel = formatVehicleDisplayName(vehicleSpec, sellableCapacity);
+  const windshieldLabel =
+    vendorHoldCount > 0 &&
+    sellableCapacity < totalSeats &&
+    seatMatrix.vehicleLabel?.includes(`${totalSeats} Yer`)
+      ? dynamicVehicleLabel
+      : seatMatrix.vehicleLabel || dynamicVehicleLabel;
+
+  const renderSeatButton = (seat: BusSeat) => {
+    const isSelected = selectedSeats.includes(seat.seatNumber);
+    const isBooked = seat.status === 'BOOKED';
+    const isVendorHold = seat.status === 'LOCKED' && Boolean(seat.isVendorHold);
+    const isOtherLocked = seat.status === 'LOCKED' && !isSelected && !isVendorHold;
+
+    let seatClass = 'web-bus-seat';
+    let seatTooltip = `Yer #${seat.seatNumber}`;
+
+    if (isSelected) {
+      seatClass += ' selected';
+      seatTooltip += ' (Sizin seçiminiz - 10 dəqiqəlik qorunur)';
+    } else if (isBooked) {
+      seatClass += ' booked';
+      seatTooltip += ' (Satılıb)';
+    } else if (isVendorHold) {
+      seatClass += ' vendor-hold';
+      seatTooltip += ` (Xidməti/VIP Yer: ${seat.holdReason || 'Agentlik tərəfindən rezerv edilib'})`;
+    } else if (isOtherLocked) {
+      seatClass += ' locked-pulse';
+      seatTooltip += ' (Başqa müştəri tərəfindən indicə kilidlənib)';
+    } else {
+      seatClass += ' available';
+      seatTooltip += ' (Boşdur - seçmək üçün klikləyin)';
+    }
+
     return (
-      existing || {
-        seatNumber,
-        row: Math.ceil(seatNumber / 4),
-        column: ((seatNumber - 1) % 4) + 1,
-        status: 'AVAILABLE',
-      }
+      <button
+        key={seat.seatNumber}
+        type="button"
+        className={seatClass}
+        disabled={isBooked || isVendorHold || isOtherLocked}
+        onClick={() => onToggleSeat(seat.seatNumber)}
+        title={seatTooltip}
+        aria-label={seatTooltip}
+      >
+        {isSelected ? (
+          <UserCheck size={14} className="web-seat-icon" />
+        ) : isVendorHold ? (
+          <ShieldCheck size={14} className="web-seat-icon" />
+        ) : isOtherLocked ? (
+          <Lock size={12} className="web-seat-icon" />
+        ) : (
+          <span className="web-bus-seat-num">{seat.seatNumber}</span>
+        )}
+      </button>
     );
   };
 
-  // Live Counts
-  const availableCount = allSeats.filter((s: BusSeat) => s.status === 'AVAILABLE').length;
-  const bookedCount = allSeats.filter((s: BusSeat) => s.status === 'BOOKED').length;
-  const lockedCount = allSeats.filter((s: BusSeat) => s.status === 'LOCKED').length;
-
-  // Render seats grid based on vehicle category
+  // Render seats grid based on dynamic VehicleSeatLayout (1+2, 2+1, 2+2)
   const renderSeatsGrid = () => {
-    // 3 per row for Sprinter / VIP 30 (1 left, aisle, 2 right)
-    // 4 per row for Standard 48 (2 left, aisle, 2 right)
-    const seatsPerRow = isSprinter || isVip30 ? 3 : 4;
-    const totalRows = Math.ceil(totalSeats / seatsPerRow);
-    const rows = [];
+    const layoutRows = groupSeatsIntoLayoutRows(seatsList, layout);
+    const leftCols = Math.max(1, layout.leftCols || 2);
+    const rightCols = Math.max(1, layout.rightCols || 2);
 
-    for (let r = 1; r <= totalRows; r++) {
-      const rowSeats: (BusSeat | null)[] = [];
+    return layoutRows.map((row) => {
+      const leftMissing = Math.max(0, leftCols - row.leftSeats.length);
+      const rightMissing = Math.max(0, rightCols - row.rightSeats.length);
 
-      if (isSprinter || isVip30) {
-        // 1 + 2 configuration
-        const s1 = (r - 1) * 3 + 1;
-        const s2 = (r - 1) * 3 + 2;
-        const s3 = (r - 1) * 3 + 3;
-
-        rowSeats.push(s1 <= totalSeats ? getSeatObj(s1) : null);
-        rowSeats.push(null); // Aisle
-        rowSeats.push(s2 <= totalSeats ? getSeatObj(s2) : null);
-        rowSeats.push(s3 <= totalSeats ? getSeatObj(s3) : null);
-      } else {
-        // 2 + 2 Standard configuration
-        const s1 = (r - 1) * 4 + 1;
-        const s2 = (r - 1) * 4 + 2;
-        const s3 = (r - 1) * 4 + 3;
-        const s4 = (r - 1) * 4 + 4;
-
-        rowSeats.push(s1 <= totalSeats ? getSeatObj(s1) : null);
-        rowSeats.push(s2 <= totalSeats ? getSeatObj(s2) : null);
-        rowSeats.push(null); // Aisle
-        rowSeats.push(s3 <= totalSeats ? getSeatObj(s3) : null);
-        rowSeats.push(s4 <= totalSeats ? getSeatObj(s4) : null);
-      }
-
-      rows.push(
-        <div key={r} className="web-bus-row">
-          <span className="web-bus-row-num" title={`Sıra ${r}`}>
-            {r}
+      return (
+        <div key={row.rowNumber} className="web-bus-row">
+          <span className="web-bus-row-num" title={`Sıra ${row.rowNumber}`}>
+            {row.rowNumber}
           </span>
-          {rowSeats.map((seat, idx) => {
-            if (seat === null) {
-              return <div key={`aisle-${idx}`} className="web-bus-aisle" />;
-            }
 
-            const isSelected = selectedSeats.includes(seat.seatNumber);
-            const isBooked = seat.status === 'BOOKED';
-            const isVendorHold = seat.status === 'LOCKED' && Boolean(seat.isVendorHold);
-            const isOtherLocked = seat.status === 'LOCKED' && !isSelected && !isVendorHold;
-            const isAvailable = seat.status === 'AVAILABLE' && !isSelected;
+          <div className="web-bus-side-group web-bus-side-left">
+            {row.leftSeats.map(renderSeatButton)}
+            {Array.from({ length: leftMissing }).map((_, idx) => (
+              <div
+                key={`left-empty-${row.rowNumber}-${idx}`}
+                className="web-bus-seat-placeholder"
+                aria-hidden="true"
+              />
+            ))}
+          </div>
 
-            let seatClass = 'web-bus-seat';
-            let seatTooltip = `Yer #${seat.seatNumber}`;
+          <div className="web-bus-aisle" aria-hidden="true">
+            <span className="web-bus-aisle-track" />
+          </div>
 
-            if (isSelected) {
-              seatClass += ' selected';
-              seatTooltip += ' (Sizin seçiminiz - 10 dəqiqəlik qorunur)';
-            } else if (isBooked) {
-              seatClass += ' booked';
-              seatTooltip += ' (Satılıb)';
-            } else if (isVendorHold) {
-              seatClass += ' vendor-hold';
-              seatTooltip += ` (Xidməti/VIP Yer: ${seat.holdReason || 'Agentlik tərəfindən rezerv edilib'})`;
-            } else if (isOtherLocked) {
-              seatClass += ' locked-pulse';
-              seatTooltip += ' (Başqa müştəri tərəfindən indicə kilidlənib)';
-            } else {
-              seatClass += ' available';
-              seatTooltip += ' (Boşdur - seçmək üçün klikləyin)';
-            }
-
-            return (
-              <button
-                key={seat.seatNumber}
-                type="button"
-                className={seatClass}
-                disabled={isBooked || isVendorHold || isOtherLocked}
-                onClick={() => onToggleSeat(seat.seatNumber)}
-                title={seatTooltip}
-                aria-label={seatTooltip}
-              >
-                {isSelected ? (
-                  <UserCheck size={14} className="web-seat-icon" />
-                ) : isVendorHold ? (
-                  <ShieldCheck size={14} className="web-seat-icon" />
-                ) : isOtherLocked ? (
-                  <Lock size={12} className="web-seat-icon" />
-                ) : (
-                  <span className="web-bus-seat-num">{seat.seatNumber}</span>
-                )}
-              </button>
-            );
-          })}
+          <div className="web-bus-side-group web-bus-side-right">
+            {row.rightSeats.map(renderSeatButton)}
+            {Array.from({ length: rightMissing }).map((_, idx) => (
+              <div
+                key={`right-empty-${row.rowNumber}-${idx}`}
+                className="web-bus-seat-placeholder"
+                aria-hidden="true"
+              />
+            ))}
+          </div>
         </div>
       );
-    }
-
-    return rows;
+    });
   };
+
+  const layoutClass = `layout-${(layout.code || '2+2').replace(/[^a-zA-Z0-9]+/g, '-')}`;
 
   return (
     <div className="web-bus-picker-container">
@@ -224,11 +260,16 @@ export const BusSeatPicker: React.FC<BusSeatPickerProps> = ({
       </div>
 
       {/* Bus Graphic Exterior Chassis */}
-      <div className={`web-bus-chassis ${isSprinter ? 'sprinter-layout' : isVip30 ? 'vip-layout' : 'standard-layout'}`}>
+      <div className={`web-bus-chassis ${layoutClass}`} data-layout={layout.code}>
         {/* Front of the Bus (Windshield & Driver) */}
         <div className="web-bus-front">
           <div className="web-bus-windshield">
-            <span>{isSprinter ? 'Sprinter (VIP Transfer)' : isVip30 ? 'VIP Neoplan (30 Yer)' : 'Komfort Avtobus (Hərəkət İstiqaməti)'}</span>
+            <span>{windshieldLabel}</span>
+            {vendorHoldCount > 0 && (
+              <span className="web-bus-windshield-hint">
+                {`${displayedAvailableSeats} boş · ${sellableCapacity} satış yer`}
+              </span>
+            )}
           </div>
           <div className="web-bus-driver-row">
             <div className="web-bus-driver-seat" title="Sürücü kabinəsi">

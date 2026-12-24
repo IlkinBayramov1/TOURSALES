@@ -20,6 +20,12 @@ export const ADMIN_ENDPOINTS = {
   SUBSCRIPTIONS: {
     PLANS: '/subscriptions/plans',
     PLAN_DETAIL: (id: string) => `/subscriptions/plans/${id}`,
+    TOGGLE_PLAN_ACTIVE: (id: string) => `/subscriptions/plans/${id}/toggle-active`,
+    INVOICES: '/subscriptions/admin/invoices',
+    CONFIRM_PAYMENT: (paymentId: string) => `/subscriptions/payments/${paymentId}/confirm`,
+    REJECT_PAYMENT: (paymentId: string) => `/subscriptions/payments/${paymentId}/reject`,
+    SUBSCRIBERS: '/subscriptions/subscribers',
+    ASSIGN_PLAN: '/subscriptions/admin/assign-plan',
   },
   FINANCE: {
     SUMMARY: '/finance/stats',

@@ -25,21 +25,25 @@ interface AdminSidebarProps {
 }
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen = false, onClose }) => {
-  const { user, logout } = useAdminAuth();
+  const { user, logout, isSuperAdmin, isSupportLead } = useAdminAuth();
 
-  const navItems = [
-    { to: '/', label: 'İdarə Paneli', icon: <LayoutDashboard size={18} strokeWidth={1.75} />, end: true },
-    { to: '/companies', label: 'Turizm Agentlikləri', icon: <Building2 size={18} strokeWidth={1.75} /> },
-    { to: '/users', label: 'İstifadəçilər', icon: <Users size={18} strokeWidth={1.75} /> },
-    { to: '/moderation', label: 'Turlar & Rezervasiya', icon: <Compass size={18} strokeWidth={1.75} /> },
-    { to: '/custom-tours', label: 'Fərdi Turlar & Tenderlər', icon: <Briefcase size={18} strokeWidth={1.75} /> },
-    { to: '/conversations', label: 'Mesajlaşma Nəzarəti', icon: <MessageSquare size={18} strokeWidth={1.75} /> },
-    { to: '/subscriptions', label: 'Abunəlik Planları', icon: <CreditCard size={18} strokeWidth={1.75} /> },
-    { to: '/finance-audit', label: 'Maliyyə & Çıxarışlar', icon: <Scale size={18} strokeWidth={1.75} /> },
-    { to: '/disputes', label: 'Arbitraj & Şikayətlər', icon: <LifeBuoy size={18} strokeWidth={1.75} /> },
-    { to: '/audit-logs', label: 'Təhlükəsizlik & Audit', icon: <ShieldAlert size={18} strokeWidth={1.75} /> },
-    { to: '/cms', label: 'CMS Məzmun İdarəsi', icon: <FileText size={18} strokeWidth={1.75} /> },
+  const allNavItems = [
+    { to: '/', label: 'İdarə Paneli', icon: <LayoutDashboard size={18} strokeWidth={1.75} />, end: true, supportVisible: false },
+    { to: '/companies', label: 'Turizm Agentlikləri', icon: <Building2 size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/users', label: 'İstifadəçilər', icon: <Users size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/moderation', label: 'Turlar & Rezervasiya', icon: <Compass size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/custom-tours', label: 'Fərdi Turlar & Tenderlər', icon: <Briefcase size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/conversations', label: 'Mesajlaşma Nəzarəti', icon: <MessageSquare size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/subscriptions', label: 'Abunəlik Planları', icon: <CreditCard size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/finance-audit', label: 'Maliyyə & Çıxarışlar', icon: <Scale size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/disputes', label: 'Support Mərkəzi', icon: <LifeBuoy size={18} strokeWidth={1.75} />, supportVisible: true },
+    { to: '/audit-logs', label: 'Təhlükəsizlik & Audit', icon: <ShieldAlert size={18} strokeWidth={1.75} />, supportVisible: false },
+    { to: '/cms', label: 'CMS Məzmun İdarəsi', icon: <FileText size={18} strokeWidth={1.75} />, supportVisible: false },
   ];
+
+  const navItems = isSuperAdmin ? allNavItems : allNavItems.filter((item) => item.supportVisible);
+  const roleBadgeLabel = isSuperAdmin ? 'SUPERADMIN' : isSupportLead ? 'SUPPORT RƏHBƏRİ' : 'SUPPORT İŞÇİSİ';
+  const roleSubtitle = isSuperAdmin ? 'Sistem Administratoru' : isSupportLead ? 'Support Komanda Rəhbəri' : 'Support Mütəxəssisi';
 
   return (
     <>
@@ -56,7 +60,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen = false, onCl
           <div className="admin-brand-row">
             <div className="admin-brand-title">
               <span>TOURSALES</span>
-              <span className="admin-role-pill">SUPERADMIN</span>
+              <span className="admin-role-pill">{roleBadgeLabel}</span>
             </div>
             {onClose && (
               <button
@@ -95,8 +99,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen = false, onCl
               <ShieldCheck size={18} strokeWidth={1.75} />
             </div>
             <div className="admin-user-details">
-              <span className="admin-user-name">{user?.name || 'Super Admin'}</span>
-              <span className="admin-user-role">Sistem Administratoru</span>
+              <span className="admin-user-name">{user?.name || 'Admin'}</span>
+              <span className="admin-user-role">{roleSubtitle}</span>
             </div>
           </div>
 

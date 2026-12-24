@@ -1,80 +1,91 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button, Badge, Spinner } from '@toursales/ui';
 import {
-  Scale,
   Search,
   AlertTriangle,
   AlertCircle,
   RefreshCw,
-  Send,
-  MessageSquare,
-  X,
+  UserCheck,
+  Clock,
+  Inbox,
+  BarChart3,
+  Settings,
 } from 'lucide-react';
-import { adminDisputesApi } from '../../api/adminDisputesApi';
 import { SupportTicket } from '@toursales/types';
+import { adminDisputesApi } from '../../api/adminDisputesApi';
+import { useAdminAuth } from '../../../../shared/context/AdminAuthContext';
 import { useAdminToast } from '../../../../shared/context/AdminToastContext';
-import { formatAzDateTime, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
+import { getApiErrorMessage } from '../../../../shared/utils/errorUtils';
+import {
+  CUSTOMER_DEPARTMENTS,
+  AGENCY_DEPARTMENTS,
+  ALL_DEPARTMENTS_MAP,
+  isClosedStatus,
+  getStatusVariant,
+  getStatusLabel,
+  getTurnMeta,
+  getPriorityMeta,
+} from '../../utils/supportCenterConstants';
+import { SupportTicketModal } from '../../components/SupportTicketModal/SupportTicketModal';
+import { SupportReportsView } from '../../components/SupportReportsView/SupportReportsView';
+import { SupportSettingsView } from '../../components/SupportSettingsView/SupportSettingsView';
 import './DisputesArbitrationPage.css';
 
-const STATUS_LABELS: Record<string, string> = {
-  OPEN: 'Açıq',
-  IN_PROGRESS: 'İcradadır',
-  WAITING_CUSTOMER: 'Müştəri Cavabı Gözlənilir',
-  WAITING_VENDOR: 'Agentlik Cavabı Gözlənilir',
-  RESOLVED: 'Həll Edildi',
-  CLOSED: 'Bağlandı',
-  ESCALATED: 'Arbitraja Verilib',
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  REFUND: 'Geri Ödəniş',
-  BOOKING_ISSUE: 'Rezervasiya Problemi',
-  TOUR_QUALITY: 'Tur Keyfiyyəti',
-  PAYMENT: 'Ödəniş',
-  OTHER: 'Digər',
-};
+type SectionView = 'QUEUES' | 'REPORTS' | 'SETTINGS';
+type QueueTab = 'CUSTOMER' | 'AGENCY' | 'ALL';
+type OwnershipFilter = 'ALL' | 'MINE' | 'UNASSIGNED';
 
 export const DisputesArbitrationPage: React.FC = () => {
   const toast = useAdminToast();
+  const { isSuperAdmin } = useAdminAuth();
+
+  const [section, setSection] = useState<SectionView>('QUEUES');
+  const [queueTab, setQueueTab] = useState<QueueTab>('CUSTOMER');
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('ALL');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [stats, setStats] = useState<any>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterEscalated, setFilterEscalated] = useState(true);
+
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [turnFilter, setTurnFilter] = useState<string>('ALL');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
-  const [resolutionReason, setResolutionReason] = useState('');
-  const [approvedRefund, setApprovedRefund] = useState('');
-  const [rulingStatus, setRulingStatus] = useState('RESOLVED');
-  const [submittingRuling, setSubmittingRuling] = useState(false);
-
-  const [replyText, setReplyText] = useState('');
-  const [sendingReply, setSendingReply] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery.trim());
-    }, 350);
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
   const fetchTickets = useCallback(async () => {
+    if (section !== 'QUEUES') return;
     setLoading(true);
     setError(null);
     try {
-      const data = await adminDisputesApi.getTickets({
-        escalatedOnly: filterEscalated ? true : undefined,
+      const res = await adminDisputesApi.getTickets({
+        requesterType: queueTab === 'ALL' ? undefined : queueTab,
+        ownership: ownershipFilter !== 'ALL' ? ownershipFilter : undefined,
+        overdueOnly: overdueOnly || undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        turnOwner: turnFilter !== 'ALL' ? turnFilter : undefined,
+        department: departmentFilter !== 'ALL' ? departmentFilter : undefined,
         search: debouncedSearch || undefined,
       });
-      setTickets(Array.isArray(data) ? data : []);
+      setTickets(Array.isArray(res.tickets) ? res.tickets : []);
+      if (res.stats) setStats(res.stats);
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, 'Mübahisəli biletlər yüklənmədi.'));
+      setError(getApiErrorMessage(err, 'Dəstək biletləri yüklənmədi.'));
     } finally {
       setLoading(false);
     }
-  }, [filterEscalated, debouncedSearch]);
+  }, [section, queueTab, ownershipFilter, overdueOnly, statusFilter, turnFilter, departmentFilter, debouncedSearch]);
 
   useEffect(() => {
     fetchTickets();
@@ -85,10 +96,6 @@ export const DisputesArbitrationPage: React.FC = () => {
     try {
       const full = await adminDisputesApi.getTicket(id);
       setSelectedTicket(full);
-      setResolutionReason(full.resolutionReason || '');
-      setApprovedRefund(full.approvedRefund != null ? String(full.approvedRefund) : '');
-      setRulingStatus(full.status || 'RESOLVED');
-      setReplyText('');
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, 'Bilet detalları yüklənmədi.'));
     } finally {
@@ -96,349 +103,354 @@ export const DisputesArbitrationPage: React.FC = () => {
     }
   };
 
-  const handleSendReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedTicket || !replyText.trim() || sendingReply) return;
-
-    setSendingReply(true);
+  const handleClaimTicket = async (id: string) => {
+    setClaimingId(id);
     try {
-      await adminDisputesApi.replyTicket(selectedTicket.id, {
-        message: replyText.trim(),
-      });
-      setReplyText('');
-      const refreshed = await adminDisputesApi.getTicket(selectedTicket.id);
-      setSelectedTicket(refreshed);
-      toast.success('Cavab göndərildi.');
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Cavab göndərilmədi.'));
-    } finally {
-      setSendingReply(false);
-    }
-  };
-
-  const handleApplyRuling = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedTicket || submittingRuling) return;
-
-    setSubmittingRuling(true);
-    try {
-      const refundNum = approvedRefund ? parseFloat(approvedRefund) : undefined;
-      const updated = await adminDisputesApi.updateTicketRuling(selectedTicket.id, {
-        status: rulingStatus,
-        approvedRefund: refundNum,
-        resolutionReason: resolutionReason.trim(),
-      });
-      setSelectedTicket(updated);
-      toast.success('Arbitraj qərarı tətbiq edildi.');
+      const updated = await adminDisputesApi.claimTicket(id);
+      toast.success('Bilet icraya götürüldü.');
+      if (selectedTicket?.id === id) setSelectedTicket(updated);
       fetchTickets();
     } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Qərar tətbiq edilərkən xəta baş verdi.'));
+      toast.error(getApiErrorMessage(err, 'Bilet icraya götürülə bilmədi.'));
     } finally {
-      setSubmittingRuling(false);
+      setClaimingId(null);
     }
   };
 
-  const getStatusVariant = (status?: string) => {
-    const s = String(status || '').toUpperCase();
-    if (s === 'RESOLVED') return 'success';
-    if (s === 'CLOSED') return 'neutral';
-    if (s === 'WAITING_CUSTOMER' || s === 'WAITING_VENDOR') return 'warning';
-    return 'error';
-  };
+  const statusTabs = [
+    { key: 'ALL', label: 'Hamısı', count: stats.total ?? tickets.length },
+    { key: 'OPEN', label: 'Açıq', count: stats.open ?? 0 },
+    { key: 'IN_PROGRESS', label: 'Araşdırılır', count: stats.inProgress ?? 0 },
+    { key: 'CUSTOMER_REPLY', label: 'Müştəri cavabı', count: stats.customerReply ?? 0 },
+    { key: 'AGENCY_REPLY', label: 'Agentlik cavabı', count: stats.agencyReply ?? 0 },
+    { key: 'ANSWERED', label: 'Cavablandırıldı', count: stats.answered ?? 0 },
+    { key: 'CLOSED', label: 'Bağlı', count: stats.closed ?? 0 },
+  ];
 
   return (
     <div className="disputes-page">
+      {/* Main Support Center Header + Section Switcher */}
       <div className="disputes-header">
         <div>
-          <h1 className="disputes-title">Arbitraj və Mübahisəli Biletlər</h1>
+          <h1 className="disputes-title">Support Mərkəzi</h1>
           <p className="disputes-subtitle">
-            Müştəri və turizm agentliyi arasında razılaşdırılmayan eskalasiya olunmuş şikayətlər
+            Müştəri və Agentlik növbələri, SLA nəzarəti, geri ödənişlər, hesabatlar və ayarlar
           </p>
         </div>
 
         <div className="disputes-tabs">
           <button
             type="button"
-            onClick={() => setFilterEscalated(true)}
-            className={`disputes-tab-btn ${filterEscalated ? 'active' : ''}`}
+            className={`disputes-tab-btn ${section === 'QUEUES' ? 'active' : ''}`}
+            onClick={() => setSection('QUEUES')}
           >
-            Yalnız Arbitraja Verilənlər
+            <Inbox size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 5 }} />
+            Növbələr
           </button>
           <button
             type="button"
-            onClick={() => setFilterEscalated(false)}
-            className={`disputes-tab-btn ${!filterEscalated ? 'active' : ''}`}
+            className={`disputes-tab-btn ${section === 'REPORTS' ? 'active' : ''}`}
+            onClick={() => setSection('REPORTS')}
           >
-            Bütün Biletlər
+            <BarChart3 size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 5 }} />
+            Hesabat
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              className={`disputes-tab-btn ${section === 'SETTINGS' ? 'active' : ''}`}
+              onClick={() => setSection('SETTINGS')}
+            >
+              <Settings size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 5 }} />
+              Ayarlar
+            </button>
+          )}
         </div>
       </div>
 
-      {error && (
-        <div className="disputes-error-banner">
-          <span className="disputes-error-text">
-            <AlertCircle size={18} strokeWidth={1.75} />
-            {error}
-          </span>
-          <Button variant="secondary" size="sm" onClick={fetchTickets}>
-            <RefreshCw size={14} strokeWidth={1.75} />
-            Yenidən cəhd et
-          </Button>
-        </div>
-      )}
+      {section === 'REPORTS' && <SupportReportsView />}
+      {section === 'SETTINGS' && isSuperAdmin && <SupportSettingsView />}
 
-      <div className="disputes-search-bar">
-        <div className="disputes-search-input-wrap">
-          <Search size={16} strokeWidth={1.75} className="disputes-search-icon" />
-          <input
-            type="text"
-            className="disputes-search-input"
-            placeholder="Bilet №, müştəri və ya mövzu üzrə axtarış..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-        <Button variant="primary" size="md" onClick={fetchTickets}>
-          Axtar
-        </Button>
-      </div>
+      {section === 'QUEUES' && (
+        <>
+          {/* Ayrı Növbələr: Müştəri Biletləri, Agentlik Biletləri + Mənim / Sahibsiz / Gecikənlər */}
+          <div className="support-queue-bar">
+            <div className="disputes-tabs">
+              <button
+                type="button"
+                className={`disputes-tab-btn ${queueTab === 'CUSTOMER' ? 'active' : ''}`}
+                onClick={() => setQueueTab('CUSTOMER')}
+              >
+                Müştəri Biletləri ({stats.customerCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`disputes-tab-btn ${queueTab === 'AGENCY' ? 'active' : ''}`}
+                onClick={() => setQueueTab('AGENCY')}
+              >
+                Agentlik Biletləri ({stats.agencyCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`disputes-tab-btn ${queueTab === 'ALL' ? 'active' : ''}`}
+                onClick={() => setQueueTab('ALL')}
+              >
+                Hamısı ({stats.total ?? 0})
+              </button>
+            </div>
 
-      <div className="disputes-table-card">
-        {loading ? (
-          <div className="disputes-loading-box">
-            <Spinner size="lg" />
-            <span>Biletlər yüklənir...</span>
+            <div className="support-ownership-pills">
+              <button
+                type="button"
+                className={`support-own-pill ${ownershipFilter === 'ALL' && !overdueOnly ? 'active' : ''}`}
+                onClick={() => {
+                  setOwnershipFilter('ALL');
+                  setOverdueOnly(false);
+                }}
+              >
+                Bütün Növbə
+              </button>
+              <button
+                type="button"
+                className={`support-own-pill ${ownershipFilter === 'MINE' ? 'active' : ''}`}
+                onClick={() => {
+                  setOwnershipFilter((p) => (p === 'MINE' ? 'ALL' : 'MINE'));
+                  setOverdueOnly(false);
+                }}
+              >
+                Mənim biletlərim ({stats.mineCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`support-own-pill ${ownershipFilter === 'UNASSIGNED' ? 'active' : ''}`}
+                onClick={() => {
+                  setOwnershipFilter((p) => (p === 'UNASSIGNED' ? 'ALL' : 'UNASSIGNED'));
+                  setOverdueOnly(false);
+                }}
+              >
+                Sahibsiz biletlər ({stats.unassignedCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`support-own-pill danger ${overdueOnly ? 'active' : ''}`}
+                onClick={() => {
+                  setOverdueOnly((p) => !p);
+                  setOwnershipFilter('ALL');
+                }}
+              >
+                <Clock size={13} /> Gecikənlər ({stats.overdueCount ?? 0})
+              </button>
+            </div>
           </div>
-        ) : tickets.length === 0 ? (
-          <div className="disputes-empty-box">
-            Arbitrajda gözləyən bilet tapılmadı.
+
+          {/* Status Filter Row */}
+          <div className="support-status-pills-row">
+            {statusTabs.map((st) => (
+              <button
+                key={st.key}
+                type="button"
+                className={`support-status-pill ${statusFilter === st.key ? 'active' : ''}`}
+                onClick={() => setStatusFilter(st.key)}
+              >
+                <span>{st.label}</span>
+                <span className="support-status-count">{st.count}</span>
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className="disputes-table-scroll">
-            <table className="disputes-table">
-              <thead>
-                <tr>
-                  <th>Bilet №</th>
-                  <th>Müştəri</th>
-                  <th>Agentlik</th>
-                  <th>Mövzu</th>
-                  <th>Status</th>
-                  <th>Geri Qaytarılma</th>
-                  <th>Əməliyyat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tickets.map((ticket) => (
-                  <tr key={ticket.id}>
-                    <td>
-                      <span className="disputes-ticket-num">{ticket.ticketNumber}</span>
-                      {ticket.escalatedToAdmin && (
-                        <span className="disputes-escalated-tag">
-                          <AlertTriangle size={12} strokeWidth={2} />
-                          Arbitraj
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="disputes-cell-main">{ticket.user?.name || 'Müştəri'}</div>
-                      <div className="disputes-cell-sub">
-                        {ticket.user?.phoneNumber || ticket.user?.email || '-'}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="disputes-cell-main">{ticket.company?.name || '-'}</div>
-                    </td>
-                    <td>
-                      <div className="disputes-cell-main">{ticket.subject}</div>
-                      <div className="disputes-cell-sub">
-                        {CATEGORY_LABELS[ticket.category] || ticket.category}
-                      </div>
-                    </td>
-                    <td>
-                      <Badge variant={getStatusVariant(ticket.status)}>
-                        {STATUS_LABELS[ticket.status] || ticket.status}
-                      </Badge>
-                    </td>
-                    <td>
-                      <div>Tələb: {ticket.requestedRefund ? `${ticket.requestedRefund} AZN` : '0 AZN'}</div>
-                      {ticket.approvedRefund != null && (
-                        <div className="disputes-refund-approved">
-                          Təsdiq: {ticket.approvedRefund} AZN
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => openTicketModal(ticket.id)}
-                      >
-                        Arbitraj Qərarı
-                      </Button>
-                    </td>
-                  </tr>
+
+          {error && (
+            <div className="disputes-error-banner">
+              <span className="disputes-error-text">
+                <AlertCircle size={18} strokeWidth={1.75} />
+                {error}
+              </span>
+              <Button variant="secondary" size="sm" onClick={fetchTickets}>
+                <RefreshCw size={14} strokeWidth={1.75} />
+                Yenidən cəhd et
+              </Button>
+            </div>
+          )}
+
+          <div className="disputes-search-bar">
+            <div className="disputes-search-input-wrap">
+              <Search size={16} strokeWidth={1.75} className="disputes-search-icon" />
+              <input
+                type="text"
+                className="disputes-search-input"
+                placeholder="Bilet №, müştəri, agentlik və ya mövzu üzrə axtarış..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <select
+              className="disputes-form-control"
+              style={{ width: 'auto', minWidth: 190 }}
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+            >
+              <option value="ALL">Bütün Şöbələr</option>
+              <optgroup label="Müştəri Şöbələri">
+                {CUSTOMER_DEPARTMENTS.map((d) => (
+                  <option key={`c-${d.key}`} value={d.key}>
+                    {d.label}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              </optgroup>
+              <optgroup label="Agentlik Şöbələri">
+                {AGENCY_DEPARTMENTS.map((d) => (
+                  <option key={`a-${d.key}`} value={d.key}>
+                    {d.label}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
 
-      {(selectedTicket || modalLoading) && (
-        <div
-          className="disputes-modal-overlay"
-          onClick={() => !modalLoading && setSelectedTicket(null)}
-        >
-          <div className="disputes-modal-card" onClick={(e) => e.stopPropagation()}>
-            {modalLoading && !selectedTicket ? (
+            <select
+              className="disputes-form-control"
+              style={{ width: 'auto', minWidth: 170 }}
+              value={turnFilter}
+              onChange={(e) => setTurnFilter(e.target.value)}
+            >
+              <option value="ALL">Növbə: Hamısı</option>
+              <option value="SUPPORT">Növbə Supportdadır</option>
+              <option value="REQUESTER">Növbə Bileti Açandadır</option>
+            </select>
+
+            <Button variant="primary" size="md" onClick={fetchTickets}>
+              Yenilə
+            </Button>
+          </div>
+
+          <div className="disputes-table-card">
+            {loading ? (
               <div className="disputes-loading-box">
                 <Spinner size="lg" />
+                <span>Biletlər yüklənir...</span>
               </div>
-            ) : selectedTicket ? (
-              <>
-                <div className="disputes-modal-header">
-                  <div className="disputes-modal-title-wrap">
-                    <Scale size={18} strokeWidth={1.75} color="#475569" />
-                    <h3 className="disputes-modal-title">
-                      SuperAdmin Arbitraj Qərarı: {selectedTicket.ticketNumber}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    className="disputes-modal-close"
-                    onClick={() => setSelectedTicket(null)}
-                    aria-label="Bağla"
-                  >
-                    <X size={20} strokeWidth={1.75} />
-                  </button>
-                </div>
+            ) : tickets.length === 0 ? (
+              <div className="disputes-empty-box">Seçilmiş filtrlərə uyğun dəstək bileti tapılmadı.</div>
+            ) : (
+              <div className="disputes-table-scroll">
+                <table className="disputes-table">
+                  <thead>
+                    <tr>
+                      <th>Bilet № & SLA</th>
+                      <th>Tərəf & Açan</th>
+                      <th>Şöbə & Mövzu</th>
+                      <th>Status</th>
+                      <th>Növbə</th>
+                      <th>İcraçı İşçi</th>
+                      <th>Əməliyyat</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tickets.map((ticket) => {
+                      const turn = getTurnMeta(ticket.status, ticket.requesterType);
+                      const isAgency = ticket.requesterType === 'AGENCY';
+                      const deptKey = (ticket.department || ticket.category || 'OTHER').toUpperCase();
+                      const deptLabel = (ticket as any).departmentLabel || ALL_DEPARTMENTS_MAP[deptKey] || deptKey;
+                      const priMeta = getPriorityMeta(ticket.priority);
+                      const canClaim = !isClosedStatus(ticket.status) && !ticket.assignedAdminId;
 
-                <div className="disputes-claim-box">
-                  <div className="disputes-claim-label">Müştəri İddiası / Təsvir:</div>
-                  <div className="disputes-claim-text">{selectedTicket.description}</div>
-                </div>
-
-                {selectedTicket.internalNotes && (
-                  <div className="disputes-internal-box">
-                    <div className="disputes-internal-label">Agentliyin Daxili Qeydləri:</div>
-                    <div className="disputes-internal-text">{selectedTicket.internalNotes}</div>
-                  </div>
-                )}
-
-                <div className="disputes-thread-section">
-                  <div className="disputes-thread-header">
-                    <MessageSquare size={15} strokeWidth={1.75} />
-                    <span>Yazışma Tarixçəsi ({selectedTicket.messages?.length || 0})</span>
-                  </div>
-
-                  <div className="disputes-thread-messages">
-                    {!selectedTicket.messages || selectedTicket.messages.length === 0 ? (
-                      <div className="disputes-thread-empty">Hələ mesaj yoxdur.</div>
-                    ) : (
-                      selectedTicket.messages.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className={`disputes-msg-item ${msg.isInternalNote ? 'internal' : ''} ${
-                            msg.sender?.role === 'SuperAdmin' ? 'admin' : ''
-                          }`}
-                        >
-                          <div className="disputes-msg-meta">
-                            <strong>
-                              {msg.sender?.name || 'İstifadəçi'}{' '}
-                              {msg.sender?.role ? `(${msg.sender.role})` : ''}
-                            </strong>
-                            <span>{formatAzDateTime(msg.createdAt)}</span>
-                          </div>
-                          <div className="disputes-msg-body">{msg.message}</div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <form onSubmit={handleSendReply} className="disputes-reply-form">
-                    <input
-                      type="text"
-                      className="disputes-reply-input"
-                      placeholder="Müştəri və agentliyə rəsmi arbitraj mesajı yazın..."
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                    />
-                    <Button
-                      type="submit"
-                      variant="secondary"
-                      size="sm"
-                      isLoading={sendingReply}
-                      disabled={!replyText.trim()}
-                    >
-                      <Send size={14} strokeWidth={1.75} />
-                      <span>Göndər</span>
-                    </Button>
-                  </form>
-                </div>
-
-                <form onSubmit={handleApplyRuling} className="disputes-ruling-form">
-                  <div className="disputes-form-group">
-                    <label>Arbitraj Qərarı (Status)</label>
-                    <select
-                      className="disputes-form-control"
-                      value={rulingStatus}
-                      onChange={(e) => setRulingStatus(e.target.value)}
-                    >
-                      <option value="RESOLVED">Həll Edildi (Müştəri lehinə və ya qarşılıqlı razılıq)</option>
-                      <option value="CLOSED">Bağlandı (Agentlik lehinə / Şikayət əsassız)</option>
-                      <option value="WAITING_CUSTOMER">Müştəridən Əlavə Sübut Tələb Edilir</option>
-                      <option value="WAITING_VENDOR">Agentlikdən Əlavə Məlumat Tələb Edilir</option>
-                    </select>
-                  </div>
-
-                  <div className="disputes-form-group">
-                    <label>Təsdiq Edilən Platforma Qaytarılma Məbləği (AZN)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="disputes-form-control"
-                      placeholder="Məsələn: 45"
-                      value={approvedRefund}
-                      onChange={(e) => setApprovedRefund(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="disputes-form-group">
-                    <label>Arbitraj Qərarının Rəsmi Əsaslandırması</label>
-                    <textarea
-                      rows={3}
-                      required
-                      className="disputes-form-control"
-                      placeholder="Platforma qaydalarına və tərəflərin təqdim etdiyi sübutlara əsasən..."
-                      value={resolutionReason}
-                      onChange={(e) => setResolutionReason(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="disputes-form-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setSelectedTicket(null)}
-                      disabled={submittingRuling}
-                    >
-                      Ləğv et
-                    </Button>
-                    <Button
-                      type="submit"
-                      variant="danger"
-                      isLoading={submittingRuling}
-                    >
-                      Qərarı Təsdiq Et
-                    </Button>
-                  </div>
-                </form>
-              </>
-            ) : null}
+                      return (
+                        <tr key={ticket.id} className={ticket.isOverdue ? 'support-row-overdue' : ''}>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="disputes-ticket-num">{ticket.ticketNumber}</span>
+                              <span className={`support-pri-badge ${priMeta.cls}`}>{priMeta.label}</span>
+                            </div>
+                            {ticket.isOverdue ? (
+                              <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 700, marginTop: 3 }}>
+                                <AlertTriangle size={11} style={{ display: 'inline' }} /> {ticket.overdueHours}s gecikib
+                              </div>
+                            ) : !ticket.firstResponseAt && !isClosedStatus(ticket.status) && ticket.firstResponseDueAt ? (
+                              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 3 }}>
+                                SLA: {ticket.remainingSlaHours}s qalıb
+                              </div>
+                            ) : null}
+                            {ticket.sourceCustomerTicket && (
+                              <div style={{ fontSize: '0.7rem', color: '#1d4ed8', marginTop: 2 }}>
+                                Sorğu ← {ticket.sourceCustomerTicket.ticketNumber}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`support-requester-tag ${isAgency ? 'agency' : 'customer'}`}>
+                              {isAgency ? 'Agentlik' : 'Müştəri'}
+                            </span>
+                            <div className="disputes-cell-main" style={{ marginTop: 4 }}>
+                              {isAgency ? ticket.company?.name || ticket.user?.name : ticket.user?.name || 'Müştəri'}
+                            </div>
+                            <div className="disputes-cell-sub">
+                              {ticket.user?.email || ticket.user?.phoneNumber || '-'}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="disputes-cell-main">{ticket.subject}</div>
+                            <div className="disputes-cell-sub">{deptLabel}</div>
+                          </td>
+                          <td>
+                            <Badge variant={getStatusVariant(ticket.status)}>
+                              {getStatusLabel(ticket.status)}
+                            </Badge>
+                            {ticket.refundStageLabel && ticket.requesterType !== 'AGENCY' && (
+                              <div style={{ fontSize: '0.7rem', color: '#0369a1', marginTop: 3, fontWeight: 600 }}>
+                                {ticket.refundStageLabel}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`support-turn-badge ${turn.owner.toLowerCase()}`}>
+                              {turn.label}
+                            </span>
+                          </td>
+                          <td>
+                            {ticket.assignedAdmin ? (
+                              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#0f172a' }}>
+                                {ticket.assignedAdmin.name || ticket.assignedAdmin.email}
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Sahibsiz</span>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {canClaim && (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  isLoading={claimingId === ticket.id}
+                                  onClick={() => handleClaimTicket(ticket.id)}
+                                >
+                                  <UserCheck size={14} /> Götür
+                                </Button>
+                              )}
+                              <Button variant="secondary" size="sm" onClick={() => openTicketModal(ticket.id)}>
+                                İdarə et
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
+        </>
       )}
+
+      <SupportTicketModal
+        ticket={selectedTicket}
+        loading={modalLoading}
+        allTickets={tickets}
+        onClose={() => setSelectedTicket(null)}
+        onOpenTicket={openTicketModal}
+        onRefreshList={fetchTickets}
+        onTicketUpdated={(updated) => setSelectedTicket(updated)}
+      />
     </div>
   );
 };

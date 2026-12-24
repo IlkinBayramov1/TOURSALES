@@ -7,10 +7,11 @@ import {
   Wallet,
   Clock,
   Users,
-  Key,
   Compass,
   Ticket,
+  KeyRound,
   Lock,
+  PlusCircle,
   Infinity as InfinityIcon,
 } from 'lucide-react';
 import './SubscriptionUsageCard.css';
@@ -18,12 +19,16 @@ import './SubscriptionUsageCard.css';
 interface SubscriptionUsageCardProps {
   subscription: CurrentSubscriptionInfo;
   canManageSubscription?: boolean;
+  canTopUpWallet?: boolean;
+  onOpenTopUp?: () => void;
   onRefresh?: () => void;
 }
 
 export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
   subscription,
   canManageSubscription = true,
+  canTopUpWallet = false,
+  onOpenTopUp,
   onRefresh,
 }) => {
   const [autoRenew, setAutoRenew] = useState<boolean>(subscription.autoRenewSubscription ?? true);
@@ -53,15 +58,6 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
       ? Math.min(100, Math.round((activeMembers / maxMembers) * 100))
       : 0;
 
-  const maxApiKeys = subscription.maxApiKeys ?? 0;
-  const activeApiKeys = subscription.activeApiKeysCount ?? 0;
-  const isUnlimitedApiKeys = maxApiKeys === -1;
-  const apiKeysPercentage = isUnlimitedApiKeys
-    ? 10
-    : maxApiKeys > 0
-      ? Math.min(100, Math.round((activeApiKeys / maxApiKeys) * 100))
-      : 0;
-
   const canUsePromos = subscription.entitlements?.canUsePromos ?? true;
   const maxPromos = canUsePromos ? (subscription.maxPromos ?? 2) : 0;
   const activePromos = subscription.activePromosCount ?? 0;
@@ -70,6 +66,15 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
     ? 15
     : maxPromos > 0
       ? Math.min(100, Math.round((activePromos / maxPromos) * 100))
+      : 0;
+
+  const maxApiKeys = subscription.maxApiKeys ?? 0;
+  const activeApiKeys = subscription.activeApiKeysCount ?? 0;
+  const isUnlimitedApiKeys = maxApiKeys === -1;
+  const apiKeysPercentage = isUnlimitedApiKeys
+    ? 15
+    : maxApiKeys > 0
+      ? Math.min(100, Math.round((activeApiKeys / maxApiKeys) * 100))
       : 0;
 
   const handleToggleAutoRenew = async () => {
@@ -84,7 +89,7 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
       if (onRefresh) onRefresh();
     } catch (err: any) {
       console.error('Auto renewal toggle error:', err);
-      setAutoRenew(prevVal); // rollback
+      setAutoRenew(prevVal);
       setToggleError(
         err?.response?.data?.message ||
         err?.response?.data?.msg ||
@@ -96,7 +101,6 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
     }
   };
 
-  // Safe Azerbaijani Date Formatter (Prevents "2026 M10 12" Windows glitch)
   const formatAzeriDate = (dateStr: string | null | undefined): string => {
     if (!dateStr) return 'Təyin edilməyib';
     const d = new Date(dateStr);
@@ -113,8 +117,8 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
 
   const isFreeOrUnbilled = subscription.monthlyPrice === 0 || !subscription.nextBillingDate;
   const formattedDate = formatAzeriDate(subscription.nextBillingDate);
-  const daysLeft = subscription.daysLeft ?? (subscription.nextBillingDate 
-    ? Math.max(0, Math.ceil((new Date(subscription.nextBillingDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))) 
+  const daysLeft = subscription.daysLeft ?? (subscription.nextBillingDate
+    ? Math.max(0, Math.ceil((new Date(subscription.nextBillingDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : 0);
 
   const isRenewalNear = !isFreeOrUnbilled && daysLeft <= 3;
@@ -144,7 +148,6 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
         </div>
 
         <div className="sub-usage-meta-actions">
-          {/* Next Billing Date (hidden for free/unbilled plans) */}
           {!isFreeOrUnbilled && (
             <div className="sub-meta-pill">
               <Calendar size={15} />
@@ -152,7 +155,6 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
             </div>
           )}
 
-          {/* Auto Renew Switch (hidden for free plans, disabled for non-OWNER) */}
           {subscription.monthlyPrice > 0 && (
             <div className="sub-auto-renew-wrap">
               <label
@@ -236,45 +238,7 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
             </div>
           </div>
 
-          {/* Quota 3: API Keys */}
-          <div className={`sub-quota-box ${maxApiKeys === 0 ? 'locked' : ''}`}>
-            <div className="sub-quota-title-row">
-              <span className="sub-quota-title">
-                <Key size={14} className="text-warning-600" />
-                <span>API Açar Kvotası</span>
-              </span>
-              {maxApiKeys === 0 ? (
-                <span className="sub-quota-locked-badge">
-                  <Lock size={12} />
-                  <span>Kilidli</span>
-                </span>
-              ) : (
-                <span className="sub-quota-numbers">
-                  <strong>{activeApiKeys}</strong> / {isUnlimitedApiKeys ? 'Limitsiz' : maxApiKeys}
-                </span>
-              )}
-            </div>
-            {maxApiKeys === 0 ? (
-              <div className="sub-quota-locked-state">
-                <Lock size={15} />
-                <span>Pro / Korporativ planda aktivdir</span>
-              </div>
-            ) : (
-              <>
-                <div className="sub-progress-track">
-                  <div
-                    className="sub-progress-bar warning"
-                    style={{ width: `${apiKeysPercentage}%` }}
-                  />
-                </div>
-                <div className="sub-quota-footer">
-                  <small>{isUnlimitedApiKeys ? 'Limitsiz açar' : `${apiKeysPercentage}% istifadə`}</small>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Quota 4: Promo Codes */}
+          {/* Quota 3: Promo Codes */}
           <div className={`sub-quota-box ${maxPromos === 0 ? 'locked' : ''}`}>
             <div className="sub-quota-title-row">
               <span className="sub-quota-title">
@@ -311,6 +275,44 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
               </>
             )}
           </div>
+
+          {/* Quota 4: API Keys */}
+          <div className={`sub-quota-box ${maxApiKeys === 0 ? 'locked' : ''}`}>
+            <div className="sub-quota-title-row">
+              <span className="sub-quota-title">
+                <KeyRound size={14} className="text-primary-600" />
+                <span>API Açarlar</span>
+              </span>
+              {maxApiKeys === 0 ? (
+                <span className="sub-quota-locked-badge">
+                  <Lock size={12} />
+                  <span>Kilidli</span>
+                </span>
+              ) : (
+                <span className="sub-quota-numbers">
+                  <strong>{activeApiKeys}</strong> / {isUnlimitedApiKeys ? 'Limitsiz' : maxApiKeys}
+                </span>
+              )}
+            </div>
+            {maxApiKeys === 0 ? (
+              <div className="sub-quota-locked-state">
+                <Lock size={15} />
+                <span>Bu planda API açar bağlıdır</span>
+              </div>
+            ) : (
+              <>
+                <div className="sub-progress-track">
+                  <div
+                    className={`sub-progress-bar ${apiKeysPercentage >= 90 ? 'warning' : ''}`}
+                    style={{ width: `${apiKeysPercentage}%` }}
+                  />
+                </div>
+                <div className="sub-quota-footer">
+                  <small>{isUnlimitedApiKeys ? 'Limitsiz API açar' : `${apiKeysPercentage}% istifadə olunub`}</small>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Warning hint if tours almost full */}
@@ -336,7 +338,19 @@ export const SubscriptionUsageCard: React.FC<SubscriptionUsageCardProps> = ({
             <span className="sub-perk-val">{subscription.monthlyPrice} AZN</span>
           </div>
           <div className="sub-perk-item balance">
-            <span className="sub-perk-label">Mövcud Çıxarış Balansı</span>
+            <div className="sub-balance-top">
+              <span className="sub-perk-label">Mövcud Çıxarış Balansı</span>
+              {canTopUpWallet && onOpenTopUp && (
+                <button
+                  type="button"
+                  className="sub-topup-inline-btn"
+                  onClick={onOpenTopUp}
+                >
+                  <PlusCircle size={13} />
+                  <span>Balansı Artır</span>
+                </button>
+              )}
+            </div>
             <span className="sub-perk-val text-primary">
               <Wallet size={15} />
               {(subscription.availableBalance || 0).toFixed(2)} AZN

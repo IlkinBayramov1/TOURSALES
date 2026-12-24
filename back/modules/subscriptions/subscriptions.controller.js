@@ -12,7 +12,9 @@ const resolveCompanyId = (req) => {
 
 class SubscriptionsController {
   getAllPlans = asyncHandler(async (req, res) => {
-    const plans = await subscriptionsService.getAllPlans();
+    const includeArchived =
+      req.user?.role === ROLES.SUPERADMIN && String(req.query.includeArchived) === 'true';
+    const plans = await subscriptionsService.getAllPlans({ includeArchived });
     return res.json({
       status: 'success',
       msg: 'Abunəlik planları gətirildi.',
@@ -34,6 +36,15 @@ class SubscriptionsController {
     return res.json({
       status: 'success',
       msg: 'Plan yeniləndi.',
+      data: plan
+    });
+  });
+
+  togglePlanActive = asyncHandler(async (req, res) => {
+    const plan = await subscriptionsService.togglePlanActive(req.params.id, req.body?.isActive);
+    return res.json({
+      status: 'success',
+      msg: plan.isActive ? 'Plan aktivləşdirildi.' : 'Plan arxivləşdirildi.',
       data: plan
     });
   });
@@ -82,9 +93,9 @@ class SubscriptionsController {
   });
 
   getInvoiceDetails = asyncHandler(async (req, res) => {
-    const companyId = resolveCompanyId(req);
+    const companyId = req.user.role === ROLES.SUPERADMIN ? (req.query.companyId || null) : resolveCompanyId(req);
     const { paymentId } = req.params;
-    if (!companyId || !paymentId) {
+    if (!paymentId || (req.user.role !== ROLES.SUPERADMIN && !companyId)) {
       throw ApiError.badRequest('Məlumatlar tam deyil.');
     }
     const invoice = await subscriptionsService.getInvoiceDetails(companyId, paymentId);
@@ -131,7 +142,69 @@ class SubscriptionsController {
     const result = await subscriptionsService.confirmPendingPayment(paymentId, req.user);
     return res.json({
       status: 'success',
-      msg: 'Abunəlik ödənişi uğurla təsdiqləndi və plan aktivləşdirildi.',
+      msg:
+        result.type === 'WALLET_TOPUP'
+          ? 'Balans artımı ödənişi uğurla təsdiqləndi və balans artırıldı.'
+          : 'Abunəlik ödənişi uğurla təsdiqləndi və plan aktivləşdirildi.',
+      data: result
+    });
+  });
+
+  uploadPaymentProof = asyncHandler(async (req, res) => {
+    const companyId = req.user.role === ROLES.SUPERADMIN ? (req.body?.companyId || null) : resolveCompanyId(req);
+    const { paymentId } = req.params;
+    if (!paymentId || (req.user.role !== ROLES.SUPERADMIN && !companyId)) {
+      throw ApiError.badRequest('Faktura və şirkət məlumatları tələb olunur.');
+    }
+    const result = await subscriptionsService.uploadPaymentProof(companyId, paymentId, req.body, req.user);
+    return res.json({
+      status: 'success',
+      msg: result.message,
+      data: result
+    });
+  });
+
+  cancelPendingPayment = asyncHandler(async (req, res) => {
+    const companyId = req.user.role === ROLES.SUPERADMIN ? (req.body?.companyId || null) : resolveCompanyId(req);
+    const { paymentId } = req.params;
+    if (!paymentId || (req.user.role !== ROLES.SUPERADMIN && !companyId)) {
+      throw ApiError.badRequest('Faktura və şirkət məlumatları tələb olunur.');
+    }
+    const result = await subscriptionsService.cancelPendingPayment(companyId, paymentId, req.user);
+    return res.json({
+      status: 'success',
+      msg: result.message,
+      data: result
+    });
+  });
+
+  getAdminInvoices = asyncHandler(async (req, res) => {
+    const result = await subscriptionsService.getAdminInvoices(req.query);
+    return res.json({
+      status: 'success',
+      msg: 'Fakturalar siyahısı gətirildi.',
+      data: result
+    });
+  });
+
+  rejectPendingPayment = asyncHandler(async (req, res) => {
+    const { paymentId } = req.params;
+    if (!paymentId) {
+      throw ApiError.badRequest('Ödəniş ID tələb olunur.');
+    }
+    const result = await subscriptionsService.rejectPendingPayment(paymentId, req.body?.reason, req.user);
+    return res.json({
+      status: 'success',
+      msg: result.message,
+      data: result
+    });
+  });
+
+  assignCompanyPlan = asyncHandler(async (req, res) => {
+    const result = await subscriptionsService.assignCompanyPlan(req.body, req.user);
+    return res.json({
+      status: 'success',
+      msg: result.message,
       data: result
     });
   });

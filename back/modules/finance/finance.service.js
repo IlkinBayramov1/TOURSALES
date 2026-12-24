@@ -6,7 +6,7 @@ import ApiError from '../../core/api.error.js';
 import { ledgerService } from './ledger.service.js';
 import { resolveCompanyPlan, getCommissionRateForTour } from '../subscriptions/plan.helper.js';
 
-const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
+const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE', 'WALLET_TOPUP'];
 
 const generateDistinctLedgerId = async (prefix, modelName, usedIds = new Set()) => {
   let id = await generateUniqueId(prefix, modelName);
@@ -21,12 +21,14 @@ class FinanceService {
   async getBalances(companyId) {
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      select: { availableBalance: true, pendingBalance: true, deletedAt: true }
+      select: { availableBalance: true, pendingBalance: true, frozenBalance: true, frozenReason: true, deletedAt: true }
     });
     if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
     return {
       availableBalance: Number(company.availableBalance || 0),
-      pendingBalance: Number(company.pendingBalance || 0)
+      pendingBalance: Number(company.pendingBalance || 0),
+      frozenBalance: Number(company.frozenBalance || 0),
+      frozenReason: company.frozenReason || null
     };
   }
 
@@ -494,75 +496,53 @@ class FinanceService {
 
   // --- VENDOR SPECIFIC FINANCE METHODS ---
 
+  // Köhnə gözləmədə qalmış escrow vəsaitlərini tur bitməsini gözləmədən dərhal əsas balansa keçirir
   async releaseCompletedTourEscrow(companyId = null) {
-    const now = new Date();
-    const candidateTxs = await prisma.transaction.findMany({
+    const companiesWithPending = await prisma.company.findMany({
       where: {
-        type: { in: SALES_TYPES },
-        status: 'Completed',
-        netAmount: { gt: 0 },
-        ...(companyId ? { companyId } : {}),
-        booking: {
-          deletedAt: null,
-          status: { in: ['CONFIRMED', 'COMPLETED'] },
-          tour: { endDate: { lte: now } }
-        }
+        deletedAt: null,
+        pendingBalance: { gt: 0 },
+        ...(companyId ? { id: companyId } : {})
       },
-      select: {
-        id: true,
-        companyId: true,
-        bookingId: true,
-        netAmount: true
-      }
+      select: { id: true, pendingBalance: true }
     });
 
-    if (candidateTxs.length === 0) {
+    if (companiesWithPending.length === 0) {
       return { releasedCount: 0, totalReleased: 0 };
     }
-
-    const markerRefs = candidateTxs.map((t) => `ESCROW_RELEASE:${t.id}`);
-    const existingMarkers = await prisma.ledgerEntry.findMany({
-      where: { referenceId: { in: markerRefs } },
-      select: { referenceId: true }
-    });
-    const releasedSet = new Set(existingMarkers.map((m) => m.referenceId));
-    const pendingReleaseTxs = candidateTxs.filter((t) => !releasedSet.has(`ESCROW_RELEASE:${t.id}`));
 
     let releasedCount = 0;
     let totalReleased = 0;
 
-    for (const t of pendingReleaseTxs) {
-      const markerRef = `ESCROW_RELEASE:${t.id}`;
+    for (const target of companiesWithPending) {
       await prisma.$transaction(async (tx) => {
-        const alreadyReleased = await tx.ledgerEntry.findFirst({
-          where: { referenceId: markerRef },
-          select: { id: true }
-        });
-        if (alreadyReleased) return;
-
-        const company = await tx.company.findUnique({
-          where: { id: t.companyId },
+        const fresh = await tx.company.findUnique({
+          where: { id: target.id },
           select: { id: true, pendingBalance: true, deletedAt: true }
         });
-        if (!company || company.deletedAt) return;
+        if (!fresh || fresh.deletedAt) return;
 
-        const net = Number(t.netAmount || 0);
-        const currentPending = Number(company.pendingBalance || 0);
-        const releaseAmount = Number(Math.min(Math.max(0, currentPending), net).toFixed(4));
+        const releaseAmount = Number(Number(fresh.pendingBalance || 0).toFixed(4));
+        if (releaseAmount <= 0) return;
 
-        if (releaseAmount > 0) {
-          await tx.company.update({
-            where: { id: t.companyId },
-            data: {
-              pendingBalance: { decrement: releaseAmount },
-              availableBalance: { increment: releaseAmount }
-            }
-          });
-          releasedCount++;
-          totalReleased = Number((totalReleased + releaseAmount).toFixed(4));
-        }
+        const updated = await tx.company.updateMany({
+          where: {
+            id: target.id,
+            deletedAt: null,
+            pendingBalance: { gte: releaseAmount }
+          },
+          data: {
+            pendingBalance: { decrement: releaseAmount },
+            availableBalance: { increment: releaseAmount }
+          }
+        });
 
-        const accounts = await ledgerService.getOrCreateCompanyAccounts(t.companyId, tx);
+        if (updated.count === 0) return;
+
+        releasedCount++;
+        totalReleased = Number((totalReleased + releaseAmount).toFixed(4));
+
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(target.id, tx);
         const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
         if (liabilityAccount) {
           const usedIds = new Set();
@@ -574,17 +554,13 @@ class FinanceService {
               id: entryId,
               journalId,
               accountId: liabilityAccount.id,
-              bookingId: t.bookingId || null,
               entryType: 'DEBIT',
               debit: zero,
               credit: zero,
               currency: 'AZN',
               referenceType: 'ESCROW_RELEASE',
-              referenceId: markerRef,
-              description:
-                releaseAmount > 0
-                  ? `Tur tamamlandı - Escrow azad edildi: ${releaseAmount.toFixed(2)} AZN (${t.id})`
-                  : `Tur tamamlandı - Tarixi balans artıq əlçatan idi (${t.id})`
+              referenceId: `ESCROW_CLEAR:${target.id}:${Date.now()}`,
+              description: `Gözləmədəki balans dərhal əsas balansa keçirildi: ${releaseAmount.toFixed(2)} AZN`
             }
           });
         }
@@ -605,6 +581,8 @@ class FinanceService {
       select: {
         availableBalance: true,
         pendingBalance: true,
+        frozenBalance: true,
+        frozenReason: true,
         iban: true,
         bankName: true,
         voen: true,
@@ -644,10 +622,13 @@ class FinanceService {
         : grossSales - totalCommissions;
     const netEarnings = Number((rawNetSales - totalRefunds).toFixed(2));
     const pendingBalance = Number(Number(company.pendingBalance || 0).toFixed(2));
+    const frozenBalance = Number(Number(company.frozenBalance || 0).toFixed(2));
 
     return {
       availableBalance: Number(company.availableBalance || 0),
       pendingBalance,
+      frozenBalance,
+      frozenReason: company.frozenReason || null,
       totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
       totalTurnover,
       totalCommissions,
@@ -733,6 +714,7 @@ class FinanceService {
       else if (t.type === 'TICKET_SALE_BALANCE') accountName = 'Qalıq Ödənişi';
       else if (t.type === 'HOTEL_SALE') accountName = 'Otel Otaq Satışı';
       else if (t.type === 'CUSTOM_TOUR_SALE') accountName = 'Fərdi Tur Tenderi';
+      else if (t.type === 'WALLET_TOPUP') accountName = 'Balans Artımı (Top-up)';
       else if (t.type === 'PAYOUT') accountName = 'Bank Hesabına Çıxarış';
       else if (t.type === 'REFUND') accountName = 'Ləğv / Geri Qaytarılma';
       else if (t.type === 'SUBSCRIPTION') accountName = 'Abunəlik / Xidmət Haqqı';
@@ -780,60 +762,10 @@ class FinanceService {
     }));
   }
 
-  // Escrow (Gözləmədəki Balans) tərkibinin detalları
+  // Müştəri ödənişləri artıq dərhal əsas balansa düşdüyü üçün gözləmədə escrow qeydi saxlanılmır
   async getVendorEscrowDetails(companyId) {
-    const now = new Date();
-    const [company, upcomingBookings] = await Promise.all([
-      prisma.company.findUnique({
-        where: { id: companyId },
-        include: { plan: true }
-      }),
-      prisma.booking.findMany({
-        where: {
-          companyId,
-          status: 'CONFIRMED',
-          paidAmount: { gt: 0 },
-          deletedAt: null,
-          tour: { endDate: { gte: now } }
-        },
-        include: {
-          tour: {
-            select: { id: true, title: true, type: true, startDate: true, endDate: true }
-          },
-          transactions: {
-            where: { type: { in: SALES_TYPES }, status: 'Completed' },
-            select: { netAmount: true }
-          }
-        },
-        orderBy: { tour: { startDate: 'asc' } }
-      })
-    ]);
-
-    const plan = company ? await resolveCompanyPlan(company) : null;
-
-    return upcomingBookings.map((b) => {
-      const endDate = b.tour?.endDate ? new Date(b.tour.endDate) : new Date();
-      const daysLeft = Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
-
-      const txNetSum = (b.transactions || []).reduce((sum, t) => sum + Number(t.netAmount || 0), 0);
-      let escrowAmount = txNetSum;
-      if (escrowAmount <= 0) {
-        const commissionRate = getCommissionRateForTour(plan, b.tour?.type);
-        escrowAmount = Number(b.paidAmount || 0) * (1 - commissionRate / 100);
-      }
-
-      return {
-        bookingId: b.id,
-        tourTitle: b.tour?.title || 'Fərdi / Paket Tur',
-        tourStartDate: b.tour?.startDate || null,
-        tourEndDate: b.tour?.endDate || null,
-        passengerName: `${b.passengerName} ${b.passengerSurname}`,
-        amount: Number(escrowAmount.toFixed(2)),
-        daysLeft,
-        releaseDate: endDate.toISOString().split('T')[0],
-        status: 'GÖZLƏMƏDƏ (ESCROW)'
-      };
-    });
+    await this.releaseCompletedTourEscrow(companyId);
+    return [];
   }
 
   // Şirkətin bank rekvizitlərini yeniləmə
@@ -867,6 +799,206 @@ class FinanceService {
         bankCode: true
       }
     });
+  }
+
+  getPlatformBankDetails() {
+    return {
+      bankName: process.env.PLATFORM_BANK_NAME || 'Kapital Bank ASC',
+      bankVoen: process.env.PLATFORM_BANK_VOEN || '9900003611',
+      iban: process.env.PLATFORM_BANK_IBAN || process.env.PLATFORM_IBAN || 'AZ00AIIB00000000000000000000',
+      swift: process.env.PLATFORM_BANK_SWIFT || 'AIIBAZ2X',
+      recipientName: process.env.PLATFORM_LEGAL_NAME || 'TOURSALES MMC',
+      recipientVoen: process.env.PLATFORM_VOEN || '1405987121',
+      currency: 'AZN',
+      supportNote:
+        process.env.PLATFORM_BANK_NOTE ||
+        'Köçürmə təyinatında faktura nömrəsini (INV-...) mütləq qeyd edin.'
+    };
+  }
+
+  async topUpWallet(companyId, payload = {}) {
+    const rawAmount = Number(payload?.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount < 10 || rawAmount > 50000) {
+      throw ApiError.badRequest('Balans artımı məbləği 10 AZN ilə 50,000 AZN arasında olmalıdır.');
+    }
+    const amount = Number(rawAmount.toFixed(2));
+
+    const paymentMethod = String(payload?.paymentMethod || 'CARD').trim().toUpperCase();
+    if (!['CARD', 'BANK_TRANSFER'].includes(paymentMethod)) {
+      throw ApiError.badRequest('Keçərsiz ödəniş üsulu. Yalnız CARD və ya BANK_TRANSFER dəstəklənir.');
+    }
+
+    let cardLast4 = payload?.cardLast4 ? String(payload.cardLast4).replace(/\D/g, '') : null;
+    if (paymentMethod === 'CARD') {
+      if (payload?.cardNumber) {
+        const digits = String(payload.cardNumber).replace(/\D/g, '');
+        if (digits.length < 12 || digits.length > 19) {
+          throw ApiError.badRequest('Kart nömrəsi düzgün formatda deyil.');
+        }
+        cardLast4 = digits.slice(-4);
+      } else if (cardLast4 && cardLast4.length !== 4) {
+        throw ApiError.badRequest('Kartın son 4 rəqəmi düzgün formatda deyil.');
+      }
+    }
+
+    const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
+    const invoiceNumber = `INV-${paymentId.replace('SPY-', '')}`;
+    const txId = await generateUniqueId('TX', 'transaction');
+    const now = new Date();
+    const dueDate = paymentMethod === 'CARD' ? now : new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const proofUrl = payload?.proofUrl ? String(payload.proofUrl).trim() : null;
+    const paymentReference = payload?.paymentReference
+      ? String(payload.paymentReference).trim()
+      : paymentMethod === 'CARD' && cardLast4
+        ? `CARD-****${cardLast4}`
+        : null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const company = await tx.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, availableBalance: true, deletedAt: true }
+      });
+      if (!company || company.deletedAt) {
+        throw ApiError.notFound('Şirkət tapılmadı.');
+      }
+
+      if (paymentMethod === 'CARD') {
+        const updatedCompany = await tx.company.update({
+          where: { id: companyId },
+          data: {
+            availableBalance: { increment: amount }
+          },
+          select: { availableBalance: true }
+        });
+
+        await tx.subscriptionPayment.create({
+          data: {
+            id: paymentId,
+            companyId,
+            type: 'WALLET_TOPUP',
+            planId: null,
+            amount,
+            paymentMethod: 'CARD',
+            billingCycle: 'MONTHLY',
+            invoiceNumber,
+            paymentReference,
+            status: 'Paid',
+            paymentDate: now,
+            dueDate
+          }
+        });
+
+        await tx.transaction.create({
+          data: {
+            id: txId,
+            companyId,
+            type: 'WALLET_TOPUP',
+            amount,
+            commission: 0,
+            netAmount: amount,
+            status: 'Completed',
+            description: `Balans artımı - Onlayn Kart${cardLast4 ? ` *${cardLast4}` : ''} (${invoiceNumber}, ${paymentId})`
+          }
+        });
+
+        const accounts = await ledgerService.getOrCreateCompanyAccounts(companyId, tx);
+        const assetAccount = accounts.find((a) => a.type === 'ASSET');
+        const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+        if (assetAccount && liabilityAccount) {
+          const usedIds = new Set();
+          const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+          const debitId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const creditId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+          const amtDec = new Prisma.Decimal(amount.toFixed(4));
+          const zero = new Prisma.Decimal('0.0000');
+
+          await tx.ledgerEntry.create({
+            data: {
+              id: debitId,
+              journalId,
+              accountId: assetAccount.id,
+              entryType: 'DEBIT',
+              debit: amtDec,
+              credit: zero,
+              currency: 'AZN',
+              referenceType: 'WALLET_TOPUP',
+              referenceId: paymentId,
+              description: `Vendor balans artımı kart ödənişi (Asset): ${amtDec.toFixed(2)} AZN (${invoiceNumber})`
+            }
+          });
+          await tx.ledgerEntry.create({
+            data: {
+              id: creditId,
+              journalId,
+              accountId: liabilityAccount.id,
+              entryType: 'CREDIT',
+              debit: zero,
+              credit: amtDec,
+              currency: 'AZN',
+              referenceType: 'WALLET_TOPUP',
+              referenceId: paymentId,
+              description: `Vendor əlçatan balans artırıldı (Liability): ${amtDec.toFixed(2)} AZN (${invoiceNumber})`
+            }
+          });
+        }
+
+        return {
+          status: 'Paid',
+          balanceCredited: true,
+          availableBalance: Number(updatedCompany.availableBalance || 0)
+        };
+      }
+
+      // BANK_TRANSFER -> Pending invoice
+      await tx.subscriptionPayment.create({
+        data: {
+          id: paymentId,
+          companyId,
+          type: 'WALLET_TOPUP',
+          planId: null,
+          amount,
+          paymentMethod: 'BANK_TRANSFER',
+          billingCycle: 'MONTHLY',
+          invoiceNumber,
+          proofUrl,
+          paymentReference,
+          status: 'Pending',
+          paymentDate: now,
+          dueDate
+        }
+      });
+
+      await tx.transaction.create({
+        data: {
+          id: txId,
+          companyId,
+          type: 'WALLET_TOPUP',
+          amount,
+          commission: 0,
+          netAmount: 0,
+          status: 'Pending',
+          description: `Balans artımı sorğusu - Bank Köçürməsi (${invoiceNumber}, ${paymentId}) - Təsdiq gözlənilir`
+        }
+      });
+
+      return {
+        status: 'Pending',
+        balanceCredited: false,
+        availableBalance: Number(company.availableBalance || 0)
+      };
+    });
+
+    return {
+      success: true,
+      paymentId,
+      invoiceNumber,
+      status: result.status,
+      balanceCredited: result.balanceCredited,
+      availableBalance: result.availableBalance,
+      message: result.balanceCredited
+        ? `Balansınıza ${amount.toFixed(2)} AZN uğurla əlavə edildi.`
+        : `#${invoiceNumber} nömrəli balans artımı fakturası yaradıldı. Ödəniş təsdiqləndikdən sonra balansınız artırılacaq.`
+    };
   }
 }
 

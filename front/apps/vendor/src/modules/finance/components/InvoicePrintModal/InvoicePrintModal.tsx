@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Spinner } from '@toursales/ui';
 import { SubscriptionInvoice, vendorFinanceApi } from '../../vendorFinanceApi';
-import { Printer, CheckCircle2, Clock, AlertCircle, RefreshCw } from 'lucide-react';
+import { Printer, CheckCircle2, Clock, AlertCircle, RefreshCw, XCircle } from 'lucide-react';
 import './InvoicePrintModal.css';
 
 interface InvoicePrintModalProps {
@@ -72,14 +72,51 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const upperStatus = invoice?.status?.toUpperCase() || '';
   const isPaid = upperStatus === 'PAID';
   const isOverdue = upperStatus === 'OVERDUE';
-  const statusClass = isPaid ? 'paid' : isOverdue ? 'overdue' : 'pending';
-  const statusLabel = isPaid ? 'ÖDƏNİLİB' : isOverdue ? 'VAXTI KEÇİB' : 'GÖZLƏMƏDƏ';
+  const isRejected = upperStatus === 'REJECTED';
+  const isCancelled = upperStatus === 'CANCELLED';
+  const statusClass = isPaid
+    ? 'paid'
+    : isOverdue || isRejected
+      ? 'overdue'
+      : isCancelled
+        ? 'cancelled'
+        : 'pending';
+  const statusLabel = isPaid
+    ? 'ÖDƏNİLİB'
+    : isOverdue
+      ? 'VAXTI KEÇİB'
+      : isRejected
+        ? 'RƏDD EDİLİB'
+        : isCancelled
+          ? 'LƏĞV EDİLİB'
+          : 'GÖZLƏMƏDƏ';
+
+  const isWalletTopUp = invoice?.type === 'WALLET_TOPUP' || (!invoice?.planName && invoice?.items?.some((i) => i.description?.toLowerCase().includes('balans')));
+
+  const invoiceItems =
+    invoice?.items && invoice.items.length > 0
+      ? invoice.items
+      : invoice
+        ? [
+            {
+              description: isWalletTopUp
+                ? 'Şirkət cüzdanı balans artırma'
+                : `${invoice.planName || 'Abunəlik Planı'} xidməti üzrə lisenziya haqqı`,
+              period: isWalletTopUp ? 'Birdəfəlik' : '1 Ay',
+              quantity: 1,
+              unitPrice: invoice.total,
+              total: invoice.total,
+            },
+          ]
+        : [];
 
   return (
     <div className="invoice-modal-overlay" onClick={onClose}>
       <div className="invoice-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="invoice-modal-top-bar no-print">
-          <div className="invoice-top-title">Elektron Faktura / Qəbz</div>
+          <div className="invoice-top-title">
+            {isWalletTopUp ? 'Elektron Balans Artırma Fakturası' : 'Elektron Faktura / Qəbz'}
+          </div>
           <div className="invoice-top-actions">
             <Button variant="outline" size="sm" onClick={onClose}>
               Bağla
@@ -112,17 +149,36 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               <div>
                 <div className="invoice-brand-title">TOURSALES</div>
                 <div className="invoice-brand-sub">Turizm və Bilet Satışı Sistemi</div>
-                <div className="invoice-doc-type">RƏSMİ ELEKTRON FAKTURA</div>
+                <div className="invoice-doc-type">
+                  {isWalletTopUp ? 'BALANS ARTIRMA FAKTURASI' : 'RƏSMİ ELEKTRON FAKTURA'}
+                </div>
               </div>
               <div className="invoice-number-box">
                 <div className="invoice-number-label">Faktura Nömrəsi:</div>
                 <div className="invoice-number-val">{invoice.invoiceNumber}</div>
                 <div className={`invoice-status-tag ${statusClass}`}>
-                  {isPaid ? <CheckCircle2 size={13} /> : isOverdue ? <AlertCircle size={13} /> : <Clock size={13} />}
+                  {isPaid ? (
+                    <CheckCircle2 size={13} />
+                  ) : isCancelled ? (
+                    <XCircle size={13} />
+                  ) : isOverdue || isRejected ? (
+                    <AlertCircle size={13} />
+                  ) : (
+                    <Clock size={13} />
+                  )}
                   <span>{statusLabel}</span>
                 </div>
               </div>
             </div>
+
+            {invoice.rejectedReason && (
+              <div className="invoice-rejection-banner">
+                <AlertCircle size={15} />
+                <span>
+                  <strong>Rədd səbəbi:</strong> {invoice.rejectedReason}
+                </span>
+              </div>
+            )}
 
             {/* Parties Info */}
             <div className="invoice-parties-grid">
@@ -151,14 +207,22 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                 <span className="meta-lbl">Tərtib Tarixi:</span>
                 <strong>{formatAzeriDate(invoice.issueDate)}</strong>
               </div>
-              <div>
-                <span className="meta-lbl">Növbəti Yenilənmə:</span>
-                <strong>{formatAzeriDate(invoice.dueDate)}</strong>
-              </div>
+              {!isWalletTopUp && (
+                <div>
+                  <span className="meta-lbl">Növbəti Yenilənmə:</span>
+                  <strong>{formatAzeriDate(invoice.dueDate)}</strong>
+                </div>
+              )}
               <div>
                 <span className="meta-lbl">Ödəniş Üsulu:</span>
                 <strong>{mapPaymentMethod(invoice.paymentMethod)}</strong>
               </div>
+              {invoice.paymentReference && (
+                <div>
+                  <span className="meta-lbl">İstinad:</span>
+                  <strong>{invoice.paymentReference}</strong>
+                </div>
+              )}
             </div>
 
             {/* Line Items Table */}
@@ -173,10 +237,10 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {invoice.items.map((item, idx) => (
+                {invoiceItems.map((item, idx) => (
                   <tr key={idx}>
                     <td><strong>{item.description}</strong></td>
-                    <td>{item.period}</td>
+                    <td>{item.period || (isWalletTopUp ? 'Birdəfəlik' : '1 Ay')}</td>
                     <td style={{ textAlign: 'center' }}>{item.quantity}</td>
                     <td style={{ textAlign: 'right' }}>{item.unitPrice.toFixed(2)} {invoice.currency}</td>
                     <td style={{ textAlign: 'right' }}><strong>{item.total.toFixed(2)} {invoice.currency}</strong></td>
@@ -209,7 +273,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                   <strong>0.00 {invoice.currency}</strong>
                 </div>
                 <div className="amount-line grand-total">
-                  <span>Yekun Ödənilən Məbləğ:</span>
+                  <span>{isPaid ? 'Yekun Ödənilən Məbləğ:' : 'Yekun Faktura Məbləği:'}</span>
                   <span className="grand-val">{invoice.total.toFixed(2)} {invoice.currency}</span>
                 </div>
               </div>

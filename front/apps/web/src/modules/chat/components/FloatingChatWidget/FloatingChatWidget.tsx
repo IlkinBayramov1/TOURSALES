@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   MessageCircle,
   MessageSquare,
   X,
   Send,
-  CheckCheck,
-  Check,
   Loader2,
   ArrowRight,
   ArrowLeft,
@@ -15,13 +13,25 @@ import {
   Paperclip,
   Trash2,
   FileText,
-  Download
+  Clock,
+  Lock,
+  LifeBuoy,
 } from 'lucide-react';
 import { chatApi } from '../../api/chatApi';
-import { Conversation, ChatMessage, PinnedContextMeta } from '@toursales/types';
+import { Conversation, ChatMessage } from '@toursales/types';
 import { resolveMediaUrl } from '@toursales/ui';
 import { useSocket } from '../../../../shared/context/SocketContext';
 import { useAuth } from '../../../../shared/context/AuthContext';
+import { ChatMessageBubble } from '../ChatMessageBubble/ChatMessageBubble';
+import {
+  ChatAttachment,
+  WEB_CHAT_QUICK_QUESTIONS,
+  buildSupportTicketUrl,
+  formatInboxDateTime,
+  formatPreviewText,
+  isImageAttachment,
+  parsePinnedMeta,
+} from '../../utils/chatMessageHelpers';
 import './FloatingChatWidget.css';
 
 interface FloatingChatWidgetProps {
@@ -37,49 +47,6 @@ interface FloatingChatWidgetProps {
 
 type ViewMode = 'INBOX' | 'THREAD';
 
-interface ChatAttachment {
-  url: string;
-  name: string;
-  size?: number;
-  type?: string;
-}
-
-const parseAttachments = (raw: unknown): ChatAttachment[] => {
-  if (!raw) return [];
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return Array.isArray(parsed) ? parsed.filter((a) => a && a.url) : [];
-  } catch {
-    return [];
-  }
-};
-
-const isImageAttachment = (att: ChatAttachment): boolean =>
-  Boolean(att.type?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(att.url || att.name));
-
-const formatFileSize = (bytes?: number): string => {
-  if (!bytes || bytes <= 0) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
-
-const QUICK_FAQ_CHIPS = [
-  'Turun toplanış yeri və saatı haradadır?',
-  'Rezervasiyanı necə dəyişə və ya ləğv edə bilərəm?',
-  '30% depozit ödəmişəm, qalan balansı necə ödəyim?',
-  'Bələdçi ilə necə əlaqə saxlaya bilərəm?'
-];
-
-const parsePinnedMeta = (raw: any): PinnedContextMeta | null => {
-  if (!raw) return null;
-  try {
-    return typeof raw === 'string' ? JSON.parse(raw) : raw;
-  } catch {
-    return null;
-  }
-};
-
 export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
   initialCompanyId = '',
   contextType = 'GENERAL',
@@ -90,6 +57,7 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
   contextCustomTourBidId,
   hideLauncher = false,
 }) => {
+  const location = useLocation();
   const { user, isAuthenticated } = useAuth();
   const { isConnected, socketService, joinChat, leaveChat, playChime } = useSocket();
 
@@ -373,7 +341,7 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
       });
     });
 
-    const unsubConvUpdated = socketService.onConversationUpdated((data) => {
+    const unsubConvUpdated = socketService.onConversationUpdated((data: any) => {
       setConversations((prev) => {
         const exists = prev.some((c) => c.id === data.conversationId);
         if (!exists) {
@@ -386,6 +354,7 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
             ...c,
             lastMessageText: data.lastMessageText ?? c.lastMessageText,
             lastMessageAt: data.lastMessageAt ?? c.lastMessageAt,
+            status: data.status ?? c.status,
             unreadCountUser:
               typeof data.unreadCountUser === 'number'
                 ? data.unreadCountUser
@@ -393,6 +362,9 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
           };
         });
       });
+      if (conversationRef.current?.id === data.conversationId && data.status) {
+        setConversation((prev) => (prev ? { ...prev, status: data.status } : prev));
+      }
       fetchConversations();
     });
 
@@ -565,6 +537,7 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
   };
 
   const handleSendMessage = async (textToSend?: string) => {
+    if (conversation?.status === 'BLOCKED') return;
     const text = (textToSend ?? inputText).trim();
     const attachmentsToSend = textToSend ? [] : pendingAttachments;
     if ((!text && attachmentsToSend.length === 0) || !conversation || sending || uploading) return;
@@ -582,6 +555,10 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
       const newMsg = await chatApi.sendMessage(conversation.id, {
         content: text,
         attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
+        contextType: context.contextType,
+        contextTourId: context.contextTourId,
+        contextHotelId: context.contextHotelId,
+        contextBookingId: context.contextBookingId,
       });
       setMessages((prev) => {
         if (prev.some((m) => m.id === newMsg.id)) return prev;
@@ -611,8 +588,16 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
   };
 
   const pinned = parsePinnedMeta(conversation?.pinnedMeta);
+  const isBlocked = conversation?.status === 'BLOCKED';
+  const show24hNudge = Boolean(
+    conversation &&
+      !isBlocked &&
+      (conversation.isSupportSuggested24h ||
+        (conversation.lastUnansweredUserMessageAt &&
+          Date.now() - new Date(conversation.lastUnansweredUserMessageAt).getTime() >= 24 * 3600 * 1000))
+  );
 
-  if (hideLauncher && !isOpen) {
+  if (location.pathname.startsWith('/chat') || (hideLauncher && !isOpen)) {
     return null;
   }
 
@@ -624,8 +609,8 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
           type="button"
           className="web-chat-launcher-btn"
           onClick={() => setIsOpen(!isOpen)}
-          title="Canlı Dəstək və Çat"
-          aria-label="Canlı Dəstək və Çat"
+          title="Agentliklərlə Çat"
+          aria-label="Agentliklərlə Çat"
         >
           {isOpen ? <X size={26} /> : <MessageCircle size={26} />}
           {!isOpen && totalUnreadCount > 0 && (
@@ -659,10 +644,10 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                     <span className={`web-chat-avatar-status-dot ${isConnected ? 'online' : 'offline'}`} />
                   </div>
                   <div>
-                    <div className="web-chat-header-name">Canlı Çatlarım</div>
+                    <div className="web-chat-header-name">Agentliklərlə Çatlarım</div>
                     <div className="web-chat-header-status">
                       <span className="web-chat-pulse-indicator" />
-                      <span>{isConnected ? 'Real-vaxtda aktiv' : 'Online • Canlı Çat'}</span>
+                      <span>{isConnected ? 'Tur sual-cavabı • Aktiv' : 'Bağlanır...'}</span>
                     </div>
                   </div>
                 </>
@@ -676,17 +661,21 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                         className="web-chat-company-avatar-img"
                       />
                     ) : (
-                      conversation?.company?.name?.charAt(0) || 'T'
+                      conversation?.company?.name?.charAt(0) || 'A'
                     )}
                     <span className={`web-chat-avatar-status-dot ${isConnected ? 'online' : 'offline'}`} />
                   </div>
                   <div>
-                    <div className="web-chat-header-name">
-                      {conversation?.company?.name || 'Müştəri Dəstəyi'}
+                    <div className="web-chat-header-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>{conversation?.company?.name || 'Tur Agentliyi'}</span>
+                      {isBlocked && <span className="web-chat-blocked-pill-header">Bloklanıb</span>}
                     </div>
                     <div className="web-chat-header-status">
-                      <span className="web-chat-pulse-indicator" />
-                      <span>{isConnected ? 'Real-vaxtda aktiv' : 'Online • Canlı Çat'}</span>
+                      <Clock size={11} />
+                      <span>
+                        {conversation?.company?.avgResponseText ||
+                          (isConnected ? 'Tur sualları üçün birbaşa çat' : 'Bağlanır...')}
+                      </span>
                     </div>
                   </div>
                 </>
@@ -787,18 +776,9 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
               ) : (
                 <div className="web-chat-inbox-list">
                   {conversations.map((conv) => {
-                    const meta = parsePinnedMeta(conv.pinnedMeta);
-                    const companyName = conv.company?.name || 'Müştəri Dəstəyi';
-                    const titleLabel = meta?.title
-                      ? `${meta.title} • ${companyName}`
-                      : companyName;
-                    const lastMsg = conv.lastMessageText || conv.lastMessage || 'Yeni yazışma';
-                    const timeStr = conv.lastMessageAt
-                      ? new Date(conv.lastMessageAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : '';
+                    const companyName = conv.company?.name || 'Tur Agentliyi';
+                    const lastMsg = formatPreviewText(conv);
+                    const timeStr = formatInboxDateTime(conv.lastMessageAt);
 
                     const isConfirmingDelete = confirmDeleteId === conv.id;
                     const isDeleting = deletingId === conv.id;
@@ -830,7 +810,7 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                         </div>
                         <div className="web-chat-inbox-content">
                           <div className="web-chat-inbox-top">
-                            <span className="web-chat-inbox-title">{titleLabel}</span>
+                            <span className="web-chat-inbox-title">{companyName}</span>
                             <div className="web-chat-inbox-top-right">
                               {timeStr && <span className="web-chat-inbox-time">{timeStr}</span>}
                               {!isConfirmingDelete && (
@@ -921,17 +901,18 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                       <MessageCircle size={32} color="#3b82f6" />
                     </div>
                     <h4 style={{ margin: '8px 0 4px', fontWeight: 700, color: '#0f172a' }}>
-                      Salam! Sizə necə kömək edə bilərik?
+                      Tur haqqında sualınız var?
                     </h4>
                     <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
-                      Sualınızı yazın və ya aşağıdakı tez-tez verilən suallardan birini seçin:
+                      Sualınızı yazın və ya aşağıdakı hazır suallardan birini seçin:
                     </p>
                     <div className="web-chat-chips-grid">
-                      {QUICK_FAQ_CHIPS.map((chip, idx) => (
+                      {WEB_CHAT_QUICK_QUESTIONS.map((chip, idx) => (
                         <button
                           key={idx}
                           type="button"
                           className="web-chat-faq-chip-btn"
+                          disabled={isBlocked}
                           onClick={() => handleSendMessage(chip)}
                         >
                           <span>{chip}</span>
@@ -942,76 +923,13 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                   </div>
                 ) : (
                   <>
-                    {messages.map((msg) => {
-                      const isMe = msg.senderRole === 'USER';
-                      const msgAttachments = parseAttachments(msg.attachments);
-                      return (
-                        <div
-                          key={msg.id}
-                          className={`web-chat-bubble ${isMe ? 'user' : 'vendor'}`}
-                        >
-                          {msg.content && (
-                            <div className="web-chat-bubble-content">{msg.content}</div>
-                          )}
-                          {msgAttachments.length > 0 && (
-                            <div className="web-chat-msg-attachments">
-                              {msgAttachments.map((att, idx) => {
-                                const fullUrl = resolveMediaUrl(att.url);
-                                if (isImageAttachment(att)) {
-                                  return (
-                                    <a
-                                      key={`${att.url}-${idx}`}
-                                      href={fullUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="web-chat-attachment-img-link"
-                                    >
-                                      <img
-                                        src={fullUrl}
-                                        alt={att.name || 'Şəkil'}
-                                        className="web-chat-attachment-img"
-                                        loading="lazy"
-                                      />
-                                    </a>
-                                  );
-                                }
-                                return (
-                                  <a
-                                    key={`${att.url}-${idx}`}
-                                    href={fullUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={att.name}
-                                    className="web-chat-attachment-doc-chip"
-                                  >
-                                    <FileText size={14} className="web-chat-doc-icon" />
-                                    <span className="web-chat-doc-name">{att.name || 'Fayl'}</span>
-                                    {att.size ? (
-                                      <span className="web-chat-doc-size">{formatFileSize(att.size)}</span>
-                                    ) : null}
-                                    <Download size={13} className="web-chat-doc-dl" />
-                                  </a>
-                                );
-                              })}
-                            </div>
-                          )}
-                          <div className="web-chat-time">
-                            <span>
-                              {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                            {isMe && (
-                              <span className="web-chat-check-icon" title={msg.isRead ? 'Oxundu' : 'Çatdırıldı'}>
-                                {msg.isRead ? (
-                                  <CheckCheck size={13} color="#93c5fd" />
-                                ) : (
-                                  <Check size={13} color="rgba(255,255,255,0.7)" />
-                                )}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {messages.map((msg) => (
+                      <ChatMessageBubble
+                        key={msg.id}
+                        message={msg}
+                        onNavigate={() => setIsOpen(false)}
+                      />
+                    ))}
 
                     {/* Operator Typing Indicator */}
                     {operatorTyping.isTyping && (
@@ -1031,10 +949,22 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Quick FAQ Suggestion Bar (when messages exist) */}
-              {messages.length > 0 && !loading && (
+              {show24hNudge && conversation && (
+                <div className="web-chat-24h-nudge-bar">
+                  <span>Agentlik 24 saatdır cavab verməyib.</span>
+                  <Link
+                    to={buildSupportTicketUrl(conversation)}
+                    onClick={() => setIsOpen(false)}
+                  >
+                    Dəstəyə yaz →
+                  </Link>
+                </div>
+              )}
+
+              {/* Quick FAQ Suggestion Bar (when messages exist & ACTIVE) */}
+              {!isBlocked && messages.length > 0 && !loading && (
                 <div className="web-chat-quick-chips-bar">
-                  {QUICK_FAQ_CHIPS.slice(0, 2).map((chip, idx) => (
+                  {WEB_CHAT_QUICK_QUESTIONS.map((chip, idx) => (
                     <button
                       key={idx}
                       type="button"
@@ -1080,64 +1010,87 @@ export const FloatingChatWidget: React.FC<FloatingChatWidgetProps> = ({
                 </div>
               )}
 
-              {/* Input Bar */}
-              <form onSubmit={handleSubmit} className="web-chat-input-bar">
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar,image/*"
-                  multiple
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <button
-                  type="button"
-                  className="web-chat-attach-btn"
-                  onClick={() => imageInputRef.current?.click()}
-                  disabled={sending || uploading}
-                  title="Şəkil əlavə et"
-                  aria-label="Şəkil əlavə et"
-                >
-                  {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImageIcon size={17} />}
-                </button>
-                <button
-                  type="button"
-                  className="web-chat-attach-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={sending || uploading}
-                  title="Fayl əlavə et"
-                  aria-label="Fayl əlavə et"
-                >
-                  <Paperclip size={17} />
-                </button>
-                <input
-                  type="text"
-                  placeholder="Mesajınızı daxil edin..."
-                  value={inputText}
-                  onChange={handleInputChange}
-                  disabled={sending}
-                />
-                <button
-                  type="submit"
-                  disabled={
-                    sending ||
-                    uploading ||
-                    (!inputText.trim() && pendingAttachments.length === 0)
-                  }
-                  className="web-chat-send-btn"
-                  title="Göndər"
-                >
-                  {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                </button>
-              </form>
+              {/* Input Bar or Blocked Notice */}
+              {isBlocked ? (
+                <div className="web-chat-blocked-banner">
+                  <Lock size={15} />
+                  <span>
+                    Bu söhbət bloklanıb.{conversation?.blockedReason ? ` Səbəb: ${conversation.blockedReason}` : ''}
+                  </span>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="web-chat-input-bar">
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={handleFileSelect}
+                  />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar,image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={handleFileSelect}
+                  />
+                  <button
+                    type="button"
+                    className="web-chat-attach-btn"
+                    onClick={() => imageInputRef.current?.click()}
+                    disabled={sending || uploading}
+                    title="Şəkil əlavə et"
+                    aria-label="Şəkil əlavə et"
+                  >
+                    {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImageIcon size={17} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="web-chat-attach-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={sending || uploading}
+                    title="Fayl əlavə et"
+                    aria-label="Fayl əlavə et"
+                  >
+                    <Paperclip size={17} />
+                  </button>
+                  <input
+                    type="text"
+                    placeholder="Mesajınızı daxil edin..."
+                    value={inputText}
+                    onChange={handleInputChange}
+                    disabled={sending}
+                  />
+                  <button
+                    type="submit"
+                    disabled={
+                      sending ||
+                      uploading ||
+                      (!inputText.trim() && pendingAttachments.length === 0)
+                    }
+                    className="web-chat-send-btn"
+                    title="Göndər"
+                  >
+                    {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                  </button>
+                </form>
+              )}
+
+              {/* Persistent Support Ticket Footer */}
+              {conversation && (
+                <div className="web-chat-support-footer">
+                  <LifeBuoy size={13} />
+                  <span>Problem var?</span>
+                  <Link
+                    to={buildSupportTicketUrl(conversation)}
+                    onClick={() => setIsOpen(false)}
+                  >
+                    Dəstəyə yaz
+                  </Link>
+                </div>
+              )}
             </>
           )}
         </div>

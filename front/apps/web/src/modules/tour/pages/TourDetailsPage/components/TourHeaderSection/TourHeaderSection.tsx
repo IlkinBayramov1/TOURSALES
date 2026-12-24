@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { MapPin, Calendar, Star, Share2, Heart, Check, Plane, Bus, AlertTriangle, Globe } from 'lucide-react';
-import { Tour } from '@toursales/types';
+import {
+  Tour,
+  formatTourRouteText,
+  formatVehicleDisplayName,
+  resolveVehicleSpec,
+} from '@toursales/types';
 import { Badge, Button } from '@toursales/ui';
 import { formatDate } from '@/shared/utils/formatters';
 import { useToast } from '@/shared/context/ToastContext';
@@ -16,6 +21,38 @@ export const TourHeaderSection: React.FC<TourHeaderSectionProps> = ({ tour }) =>
   const isFav = checkFavorite(tour.id);
   const [copied, setCopied] = useState(false);
   const { info } = useToast();
+
+  const routeText = formatTourRouteText(tour) || tour.destinationCountry || tour.region;
+  const hasFlight = Boolean(tour.flightIncluded || tour.hasFlight);
+  const isGenericTransport =
+    !tour.transportType || ['bus', 'flight'].includes(tour.transportType.trim().toLowerCase());
+  const rawTransport = !isGenericTransport
+    ? tour.transportType
+    : tour.busCapacity
+    ? undefined
+    : tour.busType;
+  const vendorHoldCount =
+    tour.vendorHoldCount ?? (Array.isArray(tour.vendorHoldSeats) ? tour.vendorHoldSeats.length : 0);
+  const vehicleSpec = resolveVehicleSpec(
+    rawTransport,
+    tour.busCapacity || tour.capacity || tour.maxParticipants
+  );
+  const rawCapacity = tour.capacity ?? tour.maxParticipants;
+  const totalBusSeats =
+    tour.busCapacity && tour.busCapacity > 0
+      ? tour.busCapacity
+      : rawCapacity !== undefined
+      ? rawCapacity + vendorHoldCount
+      : vehicleSpec.defaultCapacity;
+  const sellableCapacity =
+    tour.busCapacity && tour.busCapacity > 0
+      ? Math.max(0, tour.busCapacity - vendorHoldCount)
+      : (rawCapacity ?? Math.max(0, totalBusSeats - vendorHoldCount));
+  const dynamicVehicleLabel = formatVehicleDisplayName(vehicleSpec, sellableCapacity, true);
+  const vehicleLabel =
+    vendorHoldCount > 0 || sellableCapacity !== vehicleSpec.defaultCapacity || !tour.vehicleLabel
+      ? dynamicVehicleLabel
+      : tour.vehicleLabel;
 
   const handleShare = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -43,22 +80,23 @@ export const TourHeaderSection: React.FC<TourHeaderSectionProps> = ({ tour }) =>
             Qarabağ Tarixi Marşrutu
           </Badge>
         )}
-        <Badge variant="neutral">
-          <MapPin size={12} strokeWidth={1.75} /> {tour.region}
-        </Badge>
+        {routeText && (
+          <Badge variant="neutral">
+            <MapPin size={12} strokeWidth={1.75} /> {routeText}
+          </Badge>
+        )}
         <Badge variant="info">
-          {tour.flightIncluded || tour.hasFlight ? (
+          {hasFlight ? (
             <>
-              <Plane size={12} strokeWidth={1.75} /> Aviabilet Daxil
+              <Plane size={12} strokeWidth={1.75} />{' '}
+              {tour.flightDetails?.outbound?.airline?.trim()
+                ? `Aviabilet Daxil · ${tour.flightDetails.outbound.airline.trim()}`
+                : 'Aviabilet Daxil'}
             </>
           ) : (
             <>
-              <Bus size={12} strokeWidth={1.75} />{' '}
-              {tour.busType === 'SPRINTER' || (tour.capacity && tour.capacity <= 20)
-                ? 'VIP Sprinter'
-                : tour.busType === 'VIP_30'
-                ? 'VIP Neoplan (30 Yer)'
-                : 'Komfort Avtobus'}
+              <Bus size={12} strokeWidth={1.75} /> {vehicleLabel}
+              {vendorHoldCount > 0 ? ` · ${sellableCapacity} satış yeri` : ''}
             </>
           )}
         </Badge>

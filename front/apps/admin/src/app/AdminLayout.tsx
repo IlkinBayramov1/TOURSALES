@@ -8,7 +8,7 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/companies': { title: 'Turizm Agentliklərinin Reyestri', subtitle: 'Lisenziya verifikasiyası və fərdi komissiya tənzimləmələri' },
   '/subscriptions': { title: 'Abunəlik Planları & Tariflər', subtitle: 'Agentliklər üçün təklif olunan aylıq paketlərin qiymət siyasəti' },
   '/finance-audit': { title: 'Maliyyə Auditi & Çıxarış Nəzarəti', subtitle: 'Platforma balans ledger uçotu və bank köçürmələrinin icrası' },
-  '/disputes': { title: 'Arbitraj & Şikayət Mərkəzi', subtitle: 'Müştəri-Agentlik mübahisələrinin araşdırılması və geri ödəniş qərarları' },
+  '/disputes': { title: 'Support Mərkəzi', subtitle: 'Müştəri və Agentlik növbələri, SLA nəzarəti, geri ödənişlər, hesabatlar və ayarlar' },
   '/users': { title: 'İstifadəçilər & Müştərilər', subtitle: 'Qeydiyyatlı hesabların idarə edilməsi və GDPR anonimləşdirmə' },
   '/moderation': { title: 'Turlar & Rezervasiya Moderasiyası', subtitle: 'Platforma üzrə bütün turların status nəzarəti və rezervasiya jurnalı' },
   '/audit-logs': { title: 'Təhlükəsizlik & Audit Qeydləri', subtitle: 'Sistemdə həyata keçirilən bütün kritik əməliyyatların jurnalı' },

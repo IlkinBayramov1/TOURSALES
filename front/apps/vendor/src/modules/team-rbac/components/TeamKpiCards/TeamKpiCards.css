@@ -1,7 +1,7 @@
 .team-kpis-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 16px;
 }
 
 .team-kpi-card {
@@ -50,6 +50,12 @@
   background: #eff6ff;
   border-color: #bfdbfe;
   color: #1d4ed8;
+}
+
+.team-kpi-icon.invites {
+  background: #fefce8;
+  border-color: #fde68a;
+  color: #b45309;
 }
 
 .team-kpi-icon.manager,

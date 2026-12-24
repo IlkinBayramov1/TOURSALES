@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Spinner, resolveMediaUrl } from '@toursales/ui';
 import {
   AlertCircle,
+  CheckCircle2,
   Download,
   ExternalLink,
   FileText,
+  Lock,
   MessageSquare,
   RefreshCw,
   Search,
-  Send,
   ShieldAlert,
 } from 'lucide-react';
 import {
@@ -23,11 +24,24 @@ import './ChatMonitorPage.css';
 
 const CONTEXT_OPTIONS = [
   { value: 'ALL', label: 'Hamısı (Bütün Kontekstlər)' },
-  { value: 'CUSTOM_TOUR', label: 'CUSTOM_TOUR (Fərdi Tur)' },
+  { value: 'CUSTOM_TOUR', label: 'CUSTOM_TOUR (Fərdi Tur Tenderi)' },
   { value: 'TOUR', label: 'TOUR (Tur Paketi)' },
   { value: 'HOTEL', label: 'HOTEL (Otel)' },
   { value: 'BOOKING', label: 'BOOKING (Rezervasiya)' },
   { value: 'GENERAL', label: 'GENERAL (Ümumi)' },
+];
+
+const STATUS_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'Bütün Vəziyyətlər' },
+  { value: 'HAS_TICKET', label: 'Şikayət / Bilet Bağlı Olanlar' },
+  { value: 'BLOCKED', label: 'Bloklanmış Söhbətlər' },
+  { value: 'ACTIVE', label: 'Aktiv Söhbətlər' },
+];
+
+const AUDIT_REASONS = [
+  'Müştəri şikayəti araşdırması',
+  'Qayda pozuntusu şübhəsi (Audit)',
+  'Geri ödəniş mübahisəsi yoxlaması',
 ];
 
 const CONTEXT_LABELS: Record<string, string> = {
@@ -86,6 +100,8 @@ export const ChatMonitorPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [contextFilter, setContextFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [auditReason, setAuditReason] = useState<string>(AUDIT_REASONS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
@@ -93,8 +109,8 @@ export const ChatMonitorPage: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
-  const [adminMessage, setAdminMessage] = useState('');
-  const [sendingMessage, setSendingMessage] = useState(false);
+  const [blockReason, setBlockReason] = useState('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -109,6 +125,7 @@ export const ChatMonitorPage: React.FC = () => {
       setError(null);
       const data = await conversationsAdminApi.getConversations({
         contextType: contextFilter !== 'ALL' ? contextFilter : undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
         search: debouncedSearch || undefined,
       });
       setConversations(data);
@@ -117,7 +134,7 @@ export const ChatMonitorPage: React.FC = () => {
     } finally {
       setLoadingList(false);
     }
-  }, [contextFilter, debouncedSearch]);
+  }, [contextFilter, statusFilter, debouncedSearch]);
 
   useEffect(() => {
     loadConversations();
@@ -128,7 +145,9 @@ export const ChatMonitorPage: React.FC = () => {
       setSelectedConv(conv);
       setLoadingMessages(true);
       try {
-        const msgs = await conversationsAdminApi.getConversationMessages(conv.id);
+        const msgs = await conversationsAdminApi.getConversationMessages(conv.id, {
+          reason: auditReason,
+        });
         setMessages(msgs);
       } catch (err: unknown) {
         toast.error(getApiErrorMessage(err, 'Mesaj tarixçəsi yüklənmədi.'));
@@ -137,24 +156,33 @@ export const ChatMonitorPage: React.FC = () => {
         setLoadingMessages(false);
       }
     },
-    [toast]
+    [toast, auditReason]
   );
 
-  const handleSendAdminMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedConv || !adminMessage.trim() || sendingMessage) return;
-
+  const handleToggleBlock = async () => {
+    if (!selectedConv || updatingStatus) return;
+    const nextStatus = selectedConv.status === 'BLOCKED' ? 'ACTIVE' : 'BLOCKED';
     try {
-      setSendingMessage(true);
-      await conversationsAdminApi.sendAdminMessage(selectedConv.id, adminMessage.trim());
-      setAdminMessage('');
-      toast.success('Admin mesajı göndərildi.');
-      const refreshed = await conversationsAdminApi.getConversationMessages(selectedConv.id);
+      setUpdatingStatus(true);
+      const updated = await conversationsAdminApi.updateConversationStatus(
+        selectedConv.id,
+        nextStatus,
+        nextStatus === 'BLOCKED' ? blockReason.trim() || auditReason : undefined
+      );
+      setSelectedConv((prev) => (prev ? { ...prev, ...updated, status: nextStatus } : null));
+      setConversations((prev) =>
+        prev.map((c) => (c.id === selectedConv.id ? { ...c, status: nextStatus } : c))
+      );
+      setBlockReason('');
+      toast.success(nextStatus === 'BLOCKED' ? 'Söhbət bloklandı.' : 'Söhbət aktiv edildi.');
+      const refreshed = await conversationsAdminApi.getConversationMessages(selectedConv.id, {
+        reason: auditReason,
+      });
       setMessages(refreshed);
     } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Mesaj göndərilmədi.'));
+      toast.error(getApiErrorMessage(err, 'Status dəyişdirilmədi.'));
     } finally {
-      setSendingMessage(false);
+      setUpdatingStatus(false);
     }
   };
 
@@ -177,8 +205,8 @@ export const ChatMonitorPage: React.FC = () => {
     <div className="chat-monitor-page">
       <div className="chat-monitor-header">
         <div>
-          <h1>Mesajlaşma Nəzarəti</h1>
-          <p>Müştəri və turizm agentlikləri arasındakı bütün platforma yazışmalarının auditi</p>
+          <h1>Mesajlaşma Auditi (Oxunuş Rejimi)</h1>
+          <p>Admin çatda iştirak etmir — yalnız şikayət və ya qayda pozuntusu zamanı baxılır (hər baxış jurnala yazılır)</p>
         </div>
 
         <Button variant="secondary" size="sm" onClick={loadConversations} disabled={loadingList}>
@@ -216,6 +244,19 @@ export const ChatMonitorPage: React.FC = () => {
 
             <select
               className="cm-context-select"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Status filtri"
+            >
+              {STATUS_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="cm-context-select"
               value={contextFilter}
               onChange={(e) => setContextFilter(e.target.value)}
               aria-label="Kontekst filtri"
@@ -223,6 +264,20 @@ export const ChatMonitorPage: React.FC = () => {
               {CONTEXT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="cm-context-select"
+              value={auditReason}
+              onChange={(e) => setAuditReason(e.target.value)}
+              aria-label="Baxış səbəbi"
+              title="Audit jurnalı üçün baxış səbəbi"
+            >
+              {AUDIT_REASONS.map((r) => (
+                <option key={r} value={r}>
+                  Səbəb: {r}
                 </option>
               ))}
             </select>
@@ -264,8 +319,11 @@ export const ChatMonitorPage: React.FC = () => {
                     <div className="cm-conv-preview">
                       {conv.lastMessageText || 'Hələlik mesaj yoxdur'}
                     </div>
-                    {(conv.deletedByUserAt || conv.deletedByVendorAt) && (
+                    {(conv.deletedByUserAt || conv.deletedByVendorAt || conv.status === 'BLOCKED') && (
                       <div className="cm-conv-badges">
+                        {conv.status === 'BLOCKED' && (
+                          <span className="cm-deleted-badge user">Bloklanıb</span>
+                        )}
                         {conv.deletedByUserAt && (
                           <span className="cm-deleted-badge user">Müştəri silib</span>
                         )}
@@ -344,15 +402,33 @@ export const ChatMonitorPage: React.FC = () => {
                   )}
                 </div>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => loadMessages(selectedConv)}
-                  disabled={loadingMessages}
-                >
-                  <RefreshCw size={14} />
-                  Yenilə
-                </Button>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <Button
+                    variant={selectedConv.status === 'BLOCKED' ? 'secondary' : 'danger'}
+                    size="sm"
+                    onClick={handleToggleBlock}
+                    disabled={updatingStatus}
+                  >
+                    {selectedConv.status === 'BLOCKED' ? (
+                      <>
+                        <CheckCircle2 size={14} /> Bloku Aç
+                      </>
+                    ) : (
+                      <>
+                        <Lock size={14} /> Söhbəti Blokla
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => loadMessages(selectedConv)}
+                    disabled={loadingMessages}
+                  >
+                    <RefreshCw size={14} />
+                    Yenilə
+                  </Button>
+                </div>
               </div>
 
               <div className="cm-messages-area">
@@ -449,30 +525,26 @@ export const ChatMonitorPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="cm-intervene-bar">
+              <div className="cm-intervene-bar cm-readonly-audit-bar">
                 <div className="cm-intervene-hint">
-                  <ShieldAlert size={13} />
+                  <ShieldAlert size={14} />
                   <span>
-                    Admin Müdaxiləsi: Göndərdiyiniz mesaj həm müştəriyə, həm də agentliyə görünəcək.
+                    Oxunuş və Audit Rejimi: Admin çatda mesaj yazmır (baxışlar Audit Jurnalına yazılır). Müştəriyə rəsmi cavab Dəstək Biletində yazılır.
                   </span>
                 </div>
-                <form className="cm-intervene-form" onSubmit={handleSendAdminMessage}>
-                  <input
-                    type="text"
-                    placeholder="Admin olaraq rəsmi xəbərdarlıq və ya cavab yazın..."
-                    value={adminMessage}
-                    onChange={(e) => setAdminMessage(e.target.value)}
-                    disabled={sendingMessage}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={sendingMessage || !adminMessage.trim()}
-                  >
-                    <Send size={14} />
-                    {sendingMessage ? 'Göndərilir...' : 'Göndər'}
-                  </Button>
-                </form>
+                {selectedConv.status !== 'BLOCKED' && (
+                  <div className="cm-block-reason-row">
+                    <input
+                      type="text"
+                      placeholder="Bloklama səbəbi (ixtiyari)..."
+                      value={blockReason}
+                      onChange={(e) => setBlockReason(e.target.value)}
+                    />
+                    <Link to="/disputes" className="cm-ticket-jump-link">
+                      Dəstək Biletlərinə Keç →
+                    </Link>
+                  </div>
+                )}
               </div>
             </>
           )}

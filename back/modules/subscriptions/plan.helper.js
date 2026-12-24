@@ -3,8 +3,9 @@ import prisma from '../../config/db.js';
 export const DEFAULT_FALLBACK_PLAN = {
   id: null,
   name: 'Başlanğıc (Starter)',
+  description: 'Yeni başlayan tur agentlikləri üçün əsas başlanğıc paketi.',
   monthlyPrice: 0,
-  domesticCommission: 10.0,
+  domesticCommission: 8.0,
   foreignCommission: 10.0,
   maxTours: 5,
   maxMembers: 1,
@@ -18,7 +19,10 @@ export const DEFAULT_FALLBACK_PLAN = {
   canUseYieldAnalytics: false,
   canExportManifest: false,
   canExportEQaime: false,
+  allowInstantPayout: false,
   isPopular: false,
+  isActive: true,
+  sortOrder: 0,
   features: '[]',
 };
 
@@ -26,6 +30,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
   {
     id: 'SP-STARTER',
     name: 'Başlanğıc (Starter)',
+    description: 'Yeni başlayan tur agentlikləri üçün əsas başlanğıc paketi.',
     monthlyPrice: 0.0,
     domesticCommission: 8.0,
     foreignCommission: 10.0,
@@ -41,7 +46,10 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     canUseYieldAnalytics: false,
     canExportManifest: false,
     canExportEQaime: false,
+    allowInstantPayout: false,
     isPopular: false,
+    isActive: true,
+    sortOrder: 0,
     features: JSON.stringify([
       '5 aktiv tur elanı',
       '1 işçi hesabı (Yalnız rəhbər)',
@@ -54,6 +62,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
   {
     id: 'SP-PRO',
     name: 'Peşəkar (Pro)',
+    description: 'Böyüyən turizm agentlikləri üçün komanda və analitika paketi.',
     monthlyPrice: 49.0,
     domesticCommission: 5.0,
     foreignCommission: 7.0,
@@ -69,7 +78,10 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     canUseYieldAnalytics: true,
     canExportManifest: true,
     canExportEQaime: false,
+    allowInstantPayout: false,
     isPopular: true,
+    isActive: true,
+    sortOrder: 1,
     features: JSON.stringify([
       '30 aktiv tur elanı',
       '5 işçi hesabı & RBAC rol bölgüsü',
@@ -84,6 +96,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
   {
     id: 'SP-BUSINESS',
     name: 'Biznes (Business)',
+    description: 'Peşəkar agentliklər üçün e-Qaimə və yüksək satış limitləri.',
     monthlyPrice: 99.0,
     domesticCommission: 4.0,
     foreignCommission: 6.0,
@@ -99,7 +112,10 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     canUseYieldAnalytics: true,
     canExportManifest: true,
     canExportEQaime: true,
+    allowInstantPayout: true,
     isPopular: false,
+    isActive: true,
+    sortOrder: 2,
     features: JSON.stringify([
       '100 aktiv tur elanı',
       '15 işçi hesabı & RBAC rol bölgüsü',
@@ -114,6 +130,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
   {
     id: 'SP-ENTERPRISE',
     name: 'Korporativ (Enterprise)',
+    description: 'Böyük tur operatorları üçün limitsiz imkanlar və fərdi xidmət.',
     monthlyPrice: 149.0,
     domesticCommission: 2.5,
     foreignCommission: 4.0,
@@ -129,7 +146,10 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     canUseYieldAnalytics: true,
     canExportManifest: true,
     canExportEQaime: true,
+    allowInstantPayout: true,
     isPopular: false,
+    isActive: true,
+    sortOrder: 3,
     features: JSON.stringify([
       'Limitsiz aktiv tur elanları',
       'Limitsiz işçi hesabı & RBAC rol bölgüsü',
@@ -231,11 +251,21 @@ export function getPlanQuotas(plan) {
     fallbackApiKeys = 2;
   }
 
+  const defaultSortOrder =
+    tier === 'ENTERPRISE' ? 3 : tier === 'BUSINESS' ? 2 : tier === 'PRO' ? 1 : 0;
+
   return {
     maxTours: typeof plan?.maxTours === 'number' ? plan.maxTours : fallbackTours,
     maxMembers: typeof plan?.maxMembers === 'number' ? plan.maxMembers : fallbackMembers,
     maxPromos: typeof plan?.maxPromos === 'number' ? plan.maxPromos : fallbackPromos,
     maxApiKeys: typeof plan?.maxApiKeys === 'number' ? plan.maxApiKeys : fallbackApiKeys,
+    allowInstantPayout:
+      typeof plan?.allowInstantPayout === 'boolean'
+        ? plan.allowInstantPayout
+        : tier === 'BUSINESS' || tier === 'ENTERPRISE',
+    isActive: typeof plan?.isActive === 'boolean' ? plan.isActive : true,
+    sortOrder: Number.isFinite(Number(plan?.sortOrder)) ? Number(plan.sortOrder) : defaultSortOrder,
+    description: plan?.description ?? '',
   };
 }
 
@@ -267,6 +297,10 @@ export function getPlanEntitlements(plan) {
       typeof plan?.canExportEQaime === 'boolean'
         ? plan.canExportEQaime
         : tier === 'BUSINESS' || tier === 'ENTERPRISE',
+    allowInstantPayout: quotas.allowInstantPayout,
+    isActive: quotas.isActive,
+    sortOrder: quotas.sortOrder,
+    description: quotas.description,
   };
 }
 
@@ -324,6 +358,7 @@ export function generateFeaturesFromPlanRules(plan) {
   if (ent.canUseYieldAnalytics) items.push('Dərin Analitika & Dinamik Yield Qiymətqoyma');
   if (ent.canExportManifest) items.push('Sərnişin Manifesti Excel/PDF ixracı');
   if (ent.canExportEQaime) items.push('Avtomatlaşdırılmış e-Qaimə XML ixracı');
+  if (ent.allowInstantPayout) items.push('Anlıq bank çıxarışı (Instant Payout) dəstəyi');
   if (ent.adDiscountPercent > 0) items.push(`Reklam kampaniyalarında ${ent.adDiscountPercent}% endirim`);
   if (quotas.maxApiKeys === -1) items.push('Limitsiz API Açar inteqrasiyası');
   else if (quotas.maxApiKeys > 0) items.push(`${quotas.maxApiKeys} API Açar inteqrasiyası`);

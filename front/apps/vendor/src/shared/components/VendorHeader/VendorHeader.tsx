@@ -53,6 +53,11 @@ export const VendorHeader: React.FC<VendorHeaderProps> = ({ onOpenScanner, onOpe
   };
 
   const canCreateTour = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
+  const canUseBoarding = ['OWNER', 'MANAGER', 'GUIDE'].includes(activeAgencyRole);
+  const canViewNotifications =
+    activeAgencyRole === 'OWNER' ||
+    activeAgencyRole === 'MANAGER' ||
+    activeAgencyRole === 'ACCOUNTANT';
   const canOpenProfile = activeAgencyRole !== 'GUIDE';
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -101,7 +106,7 @@ export const VendorHeader: React.FC<VendorHeaderProps> = ({ onOpenScanner, onOpe
           </Button>
         )}
 
-        {onOpenScanner && (
+        {onOpenScanner && canUseBoarding && (
           <Button
             variant="primary"
             size="sm"
@@ -113,7 +118,7 @@ export const VendorHeader: React.FC<VendorHeaderProps> = ({ onOpenScanner, onOpe
           </Button>
         )}
 
-        {canCreateTour && (
+        {canViewNotifications && (
           <div className="vendor-notif-wrapper" ref={notifRef}>
             <button
               type="button"
@@ -225,7 +230,7 @@ export const VendorHeader: React.FC<VendorHeaderProps> = ({ onOpenScanner, onOpe
                                 className="vendor-notif-item"
                                 onClick={() => {
                                   setIsNotifOpen(false);
-                                  navigate('/tickets');
+                                  navigate(`/tickets/${ticket.id}`);
                                 }}
                               >
                                 <div className="vendor-notif-item-avatar ticket">
@@ -259,6 +264,9 @@ export const VendorHeader: React.FC<VendorHeaderProps> = ({ onOpenScanner, onOpe
 
         <div
           className={`vendor-header-user ${canOpenProfile ? '' : 'non-clickable'}`}
+          title={`${user?.name || company?.name || 'İstifadəçi'} • ${
+            simulationRole ? `${getRoleLabel(simulationRole)} (Simulyasiya)` : getRoleLabel(activeAgencyRole)
+          }`}
           onClick={() => {
             if (canOpenProfile) navigate('/profile');
           }}

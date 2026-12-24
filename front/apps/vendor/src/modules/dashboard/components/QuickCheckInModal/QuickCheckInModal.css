@@ -24,9 +24,10 @@
   background: #ffffff;
   border-radius: 20px;
   width: 100%;
-  max-width: 600px;
+  max-width: 620px;
+  max-height: 92vh;
+  overflow-y: auto;
   box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
-  overflow: hidden;
   animation: qcScaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   border: 1px solid rgba(226, 232, 240, 0.8);
 }
@@ -227,6 +228,8 @@
   align-items: center;
   padding-bottom: 16px;
   border-bottom: 1px solid #f1f5f9;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .result-passenger-main {
@@ -277,7 +280,7 @@
 }
 
 .result-seat-number {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   color: #0284c7;
   background: #e0f2fe;
@@ -357,6 +360,11 @@
   transform: translateY(-1px);
 }
 
+.btn-confirm-checkin:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .checked-in-banner {
   display: flex;
   justify-content: space-between;
@@ -406,4 +414,273 @@
 .btn-undo-checkin:hover:not(:disabled) {
   background: #f8fafc;
   color: #0f172a;
+}
+
+/* Multi-passenger Seat Selection inside QuickCheckInModal */
+.qc-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qc-group-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qc-group-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.qc-select-all-btn {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.qc-select-all-btn:hover {
+  background: #f1f5f9;
+}
+
+.qc-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.qc-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.qc-group-row.selected {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+.qc-group-row.boarded {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.qc-group-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.qc-checkbox-hidden {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.qc-checkbox-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.qc-seat-pill {
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.qc-passenger-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qc-passenger-text strong {
+  font-size: 13px;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qc-passenger-text small {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.qc-seat-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.qc-seat-action-btn.board {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.qc-seat-action-btn.board:hover:not(:disabled) {
+  background: #059669;
+}
+
+.qc-seat-action-btn.undo {
+  background: #ffffff;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.qc-seat-action-btn.undo:hover:not(:disabled) {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.qc-seat-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Tour Selector & Amber Warnings */
+.qc-tour-selector-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.qc-tour-selector-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.qc-tour-select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.qc-tour-select:focus {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+}
+
+.qc-tour-select:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.qc-tour-feedback {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.qc-tour-feedback.is-error {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.qc-warnings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qc-warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.qc-warning-icon {
+  flex-shrink: 0;
+  color: #d97706;
+}
+
+.qc-passenger-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qc-group-mode-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+@media (max-width: 520px) {
+  .quick-checkin-overlay {
+    padding: 12px;
+  }
+
+  .quick-checkin-search-section,
+  .quick-checkin-body,
+  .quick-checkin-header {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .quick-checkin-form {
+    flex-direction: column;
+  }
+
+  .result-details-grid {
+    grid-template-columns: 1fr;
+  }
 }

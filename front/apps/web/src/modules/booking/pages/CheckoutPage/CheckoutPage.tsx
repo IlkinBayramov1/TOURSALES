@@ -16,6 +16,13 @@ import { useAuth } from '@/shared/context/AuthContext';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import { formatDate } from '@/shared/utils/formatters';
 import { parseApiError } from '@/shared/api/errorHandler';
+import {
+  getPackageEffectivePrice,
+  getPackageInclusions,
+  hotelOptionToPackage,
+  isForeignHotelSelectionTour,
+  resolveSelectedHotelOption,
+} from '@/modules/tour/utils/packageHelpers';
 import './CheckoutPage.css';
 
 const CHECKOUT_DATA_KEY = 'toursales_checkout_data';
@@ -48,6 +55,10 @@ export const CheckoutPage: React.FC = () => {
     passengers: PassengerInfo[];
     promoCode?: string;
     priceBreakdown: PriceCalculationResult | null;
+    packageId?: string;
+    packageName?: string;
+    packageUnitPrice?: number;
+    packageInclusions?: string[];
   } | null>(null);
 
   useEffect(() => {
@@ -85,6 +96,33 @@ export const CheckoutPage: React.FC = () => {
   }, [activeTourId, addToast, navigate]);
 
   const tourPrice = Number((bookingData?.tour as any)?.price ?? (bookingData?.tour as any)?.basePrice ?? 0);
+  const rawPackageId = bookingData?.packageId || bookingData?.priceBreakdown?.packageId || undefined;
+  const fallbackHotelAsPkg =
+    bookingData?.tour && isForeignHotelSelectionTour(bookingData.tour)
+      ? (() => {
+          const resolved = resolveSelectedHotelOption(bookingData.tour, rawPackageId);
+          return resolved ? hotelOptionToPackage(resolved) : null;
+        })()
+      : null;
+  const effectivePackageId = rawPackageId || fallbackHotelAsPkg?.id || undefined;
+  const effectivePackageName =
+    bookingData?.packageName ||
+    bookingData?.priceBreakdown?.packageName ||
+    fallbackHotelAsPkg?.name ||
+    undefined;
+  const effectivePackageInclusions =
+    bookingData?.packageInclusions && bookingData.packageInclusions.length > 0
+      ? bookingData.packageInclusions
+      : bookingData?.priceBreakdown?.packageInclusions &&
+        bookingData.priceBreakdown.packageInclusions.length > 0
+      ? bookingData.priceBreakdown.packageInclusions
+      : fallbackHotelAsPkg
+      ? getPackageInclusions(fallbackHotelAsPkg)
+      : undefined;
+  const effectiveUnitPrice = Number(
+    bookingData?.packageUnitPrice ??
+      (fallbackHotelAsPkg ? getPackageEffectivePrice(fallbackHotelAsPkg) : tourPrice)
+  );
   const isForeignTour = bookingData?.tour?.type === 'FOREIGN';
   const seatsCount = isForeignTour
     ? (bookingData?.passengers?.length || 1)
@@ -92,7 +130,7 @@ export const CheckoutPage: React.FC = () => {
   const totalAmount = Number(
     bookingData?.priceBreakdown?.totalPrice ??
     (bookingData?.priceBreakdown as any)?.totalAmountAZN ??
-    (tourPrice * seatsCount)
+    (effectiveUnitPrice * seatsCount)
   );
 
   const isDepositAllowed = bookingData?.tour?.allowDeposit !== false;
@@ -116,6 +154,7 @@ export const CheckoutPage: React.FC = () => {
       const res: any = await bookingApi.calculatePrice(bookingData.tour.id, {
         seatsCount,
         promoCode: normalizedCode || undefined,
+        packageId: effectivePackageId,
       });
 
       if (!res) return;
@@ -128,14 +167,21 @@ export const CheckoutPage: React.FC = () => {
 
       setPromoError(null);
       const nextBreakdown: PriceCalculationResult = {
-        basePrice: Number(res.basePrice ?? res.basePriceAZN ?? tourPrice),
+        basePrice: Number(res.basePrice ?? res.basePriceAZN ?? effectiveUnitPrice),
         seatsCount: Number(res.seatsCount ?? res.seats ?? seatsCount),
-        subtotal: Number(res.subtotal ?? (tourPrice * seatsCount)),
+        subtotal: Number(res.subtotal ?? (effectiveUnitPrice * seatsCount)),
         earlyBirdDiscount: Number(res.earlyBirdDiscount ?? 0),
         loyaltyDiscount: Number(res.loyaltyDiscount ?? 0),
         promoDiscount: promoDiscountVal,
-        totalPrice: Number(res.totalPrice ?? res.totalAmountAZN ?? (tourPrice * seatsCount)),
+        totalPrice: Number(res.totalPrice ?? res.totalAmountAZN ?? (effectiveUnitPrice * seatsCount)),
         currency: res.currency ?? res.targetCurrency ?? bookingData.tour.currency ?? 'AZN',
+        packageId: res.packageId ?? effectivePackageId ?? null,
+        packageName: res.packageName ?? effectivePackageName ?? null,
+        packagePrice:
+          res.packagePrice !== undefined ? Number(res.packagePrice) : bookingData.packageUnitPrice,
+        packageInclusions: Array.isArray(res.packageInclusions)
+          ? res.packageInclusions
+          : effectivePackageInclusions,
       };
 
       const updated = {
@@ -192,6 +238,7 @@ export const CheckoutPage: React.FC = () => {
           tourId: bookingData.tour.id,
           seatNumbers: bookingData.selectedSeats,
           passengers: bookingData.passengers,
+          packageId: effectivePackageId,
           promoCode: bookingData.promoCode,
           paymentMethod: 'CARD' as PaymentMethod,
           paymentType: paymentScheme,
@@ -378,6 +425,8 @@ export const CheckoutPage: React.FC = () => {
               <Link
                 to={`/booking/${activeTourId || bookingData.tour.id}?pax=${seatsCount}${
                   bookingData.promoCode ? `&promo=${encodeURIComponent(bookingData.promoCode)}` : ''
+                }${
+                  effectivePackageId ? `&packageId=${encodeURIComponent(effectivePackageId)}` : ''
                 }`}
               >
                 <Button variant="ghost">
@@ -403,6 +452,8 @@ export const CheckoutPage: React.FC = () => {
               promoError={promoError}
               onApplyPromo={(code) => updateCheckoutPromo(code)}
               onRemovePromo={() => updateCheckoutPromo('')}
+              packageName={effectivePackageName}
+              packageInclusions={effectivePackageInclusions}
             />
           </div>
         </div>

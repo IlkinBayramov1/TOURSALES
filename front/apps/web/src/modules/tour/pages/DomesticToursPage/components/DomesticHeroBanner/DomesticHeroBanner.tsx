@@ -1,4 +1,5 @@
 import React from 'react';
+import { findAzRegion, getAzRegionLabel } from '@toursales/types';
 import './DomesticHeroBanner.css';
 
 export interface DomesticHeroSearchFilters {
@@ -12,19 +13,30 @@ interface DomesticHeroBannerProps {
   onSearch: () => void;
   onReset: () => void;
   selectedRegion: string;
+  selectedRegions?: string[];
   onRegionSelect: (region: string) => void;
   hasActiveFilters: boolean;
 }
 
+const POPULAR_REGION_CODES = [
+  'Shusha',
+  'Qusar',
+  'Gabala',
+  'Sheki',
+  'Quba',
+  'Ismayilli',
+  'Qakh',
+  'Lankaran',
+  'Shamakhi',
+  'Goygol',
+];
+
 const QUICK_REGIONS = [
   { id: '', label: 'Bütün Bölgələr' },
-  { id: 'Shusha', label: 'Şuşa & Qarabağ' },
-  { id: 'Qusar', label: 'Şahdağ & Qusar' },
-  { id: 'Sheki', label: 'Şəki & Qəbələ' },
-  { id: 'Quba', label: 'Quba & Xınalıq' },
-  { id: 'Lankaran', label: 'Lənkəran & Lerik' },
-  { id: 'Shamakhi', label: 'Şamaxı & İsmayıllı' },
-  { id: 'Goygol', label: 'Göygöl & Gəncə' },
+  ...POPULAR_REGION_CODES.map((code) => ({
+    id: code,
+    label: getAzRegionLabel(code) || code,
+  })),
 ];
 
 export const DomesticHeroBanner: React.FC<DomesticHeroBannerProps> = ({
@@ -33,9 +45,19 @@ export const DomesticHeroBanner: React.FC<DomesticHeroBannerProps> = ({
   onSearch,
   onReset,
   selectedRegion,
+  selectedRegions,
   onRegionSelect,
   hasActiveFilters,
 }) => {
+  const activeRegionSet = new Set(
+    (selectedRegions && selectedRegions.length > 0
+      ? selectedRegions
+      : selectedRegion
+      ? [selectedRegion]
+      : []
+    ).map((item) => (findAzRegion(item)?.code || item).toLowerCase())
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSearch();
@@ -47,14 +69,16 @@ export const DomesticHeroBanner: React.FC<DomesticHeroBannerProps> = ({
         <div className="web-domestic-hero-header">
           <h1 className="web-domestic-hero-title">Azərbaycanın Daxili Turları</h1>
           <p className="web-domestic-hero-subtitle">
-            Şuşa, Şahdağ, Qəbələ, Şəki və digər bölgələrə canlı oturacaq seçimi, 30% ilkin ödəniş və rəsmi operator zəmanəti ilə səyahət edin.
+            Şuşa, Şahdağ, Qəbələ, Şəki, İsmayıllı, Qax və digər bölgələrə canlı oturacaq seçimi, 30% ilkin ödəniş və rəsmi operator zəmanəti ilə səyahət edin.
           </p>
 
           <div className="web-domestic-regions-row">
             <span className="web-domestic-regions-label">Populyar bölgələr:</span>
             <div className="web-domestic-regions-chips">
               {QUICK_REGIONS.map((region) => {
-                const isActive = (selectedRegion || '') === region.id;
+                const isActive = region.id
+                  ? activeRegionSet.has(region.id.toLowerCase())
+                  : activeRegionSet.size === 0;
                 return (
                   <button
                     key={region.id || 'all'}

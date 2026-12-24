@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button, Badge } from '@toursales/ui';
-import { DollarSign, TrendingUp, Scale, CheckCircle2, AlertTriangle, ArrowUpRight, AlertCircle, RefreshCw } from 'lucide-react';
+import { DollarSign, TrendingUp, Scale, CheckCircle2, AlertTriangle, ArrowUpRight, AlertCircle, RefreshCw, ExternalLink } from 'lucide-react';
 import { StatCard } from '../../../../shared/components/StatCard/StatCard';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
 import { ProcessPayoutModal } from '../../components/ProcessPayoutModal/ProcessPayoutModal';
@@ -10,6 +11,7 @@ import { formatAzDate, formatAzDateTime, getApiErrorMessage } from '../../../../
 import './FinanceAuditPage.css';
 
 export const FinanceAuditPage: React.FC = () => {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'payouts' | 'transactions' | 'ledger'>('payouts');
   const [summary, setSummary] = useState<PlatformFinancialSummary | null>(null);
   const [payouts, setPayouts] = useState<AdminPayoutItem[]>([]);
@@ -265,16 +267,35 @@ export const FinanceAuditPage: React.FC = () => {
             },
             {
               header: 'Növ / Metod',
-              accessor: (t: AdminTransactionItem) => (
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.8125rem' }}>
-                    {t.provider || t.paymentMethod || t.type}
+              accessor: (t: AdminTransactionItem) => {
+                const txType = String(t.type || '').toUpperCase();
+                const typeLabel =
+                  txType === 'WALLET_TOPUP'
+                    ? 'Balans Artırma'
+                    : txType === 'SUBSCRIPTION'
+                      ? 'Abunəlik'
+                      : t.type;
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
+                    {(txType === 'WALLET_TOPUP' || txType === 'SUBSCRIPTION') ? (
+                      <Badge variant={txType === 'WALLET_TOPUP' ? 'info' : 'primary'} size="sm">
+                        {typeLabel}
+                      </Badge>
+                    ) : (
+                      <div style={{ fontWeight: 600, fontSize: '0.8125rem' }}>
+                        {t.provider || t.paymentMethod || t.type}
+                      </div>
+                    )}
+                    {(t.provider || t.paymentMethod) && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {txType === 'WALLET_TOPUP' || txType === 'SUBSCRIPTION'
+                          ? t.provider || t.paymentMethod
+                          : t.type}
+                      </div>
+                    )}
                   </div>
-                  {(t.provider || t.paymentMethod) && (
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t.type}</div>
-                  )}
-                </div>
-              ),
+                );
+              },
             },
             {
               header: 'Status',
@@ -300,6 +321,26 @@ export const FinanceAuditPage: React.FC = () => {
             {
               header: 'Tarix',
               accessor: (t: AdminTransactionItem) => formatAzDateTime(t.createdAt),
+            },
+            {
+              header: 'Əməliyyat',
+              accessor: (t: AdminTransactionItem) => {
+                const st = String(t.status || '').toLowerCase();
+                const txType = String(t.type || '').toUpperCase();
+                if (st === 'pending' && (txType === 'SUBSCRIPTION' || txType === 'WALLET_TOPUP')) {
+                  return (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => navigate('/subscriptions?tab=invoices')}
+                    >
+                      <span>Qaimələrə Keç</span>
+                      <ExternalLink size={13} strokeWidth={1.75} />
+                    </Button>
+                  );
+                }
+                return <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>—</span>;
+              },
             },
           ]}
         />

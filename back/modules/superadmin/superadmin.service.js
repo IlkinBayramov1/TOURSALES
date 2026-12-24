@@ -2,8 +2,9 @@ import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { toursService } from '../tours/tours.service.js';
-import seatService, { parseVendorHoldSeats } from '../tours/seat.service.js';
+import seatService, { parseVendorHoldSeats, computeOccupiedSeatsCount } from '../tours/seat.service.js';
 import { attachUsersToBookings } from '../bookings/bookings.service.js';
+import { OCCUPYING_BOOKING_STATUSES } from '../../config/vehicles.js';
 
 const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
 const ALLOWED_CUSTOM_TOUR_STATUSES = [
@@ -566,6 +567,7 @@ class SuperAdminService {
   async getConversations(query = {}) {
     const {
       contextType,
+      status,
       companyId,
       contextCustomTourRequestId,
       search,
@@ -578,6 +580,13 @@ class SuperAdminService {
 
     const where = {};
     if (contextType && contextType !== 'ALL') where.contextType = String(contextType).trim();
+    if (status && status !== 'ALL') {
+      if (status === 'HAS_TICKET') {
+        where.sourceTickets = { some: {} };
+      } else {
+        where.status = String(status).trim().toUpperCase();
+      }
+    }
     if (companyId) where.companyId = String(companyId).trim();
     if (contextCustomTourRequestId) {
       where.contextCustomTourRequestId = String(contextCustomTourRequestId).trim();
@@ -599,7 +608,12 @@ class SuperAdminService {
         include: {
           user: { select: { id: true, name: true, email: true, phoneNumber: true } },
           company: { select: { id: true, name: true, logoUrl: true } },
-          _count: { select: { messages: true } },
+          sourceTickets: {
+            select: { id: true, ticketNumber: true, status: true, subject: true },
+            orderBy: { createdAt: 'desc' },
+            take: 3,
+          },
+          _count: { select: { messages: true, sourceTickets: true } },
         },
         orderBy: { lastMessageAt: 'desc' },
         skip,
@@ -623,7 +637,7 @@ class SuperAdminService {
     const tour = await prisma.tour.findFirst({
       where: { id, deletedAt: null },
       include: {
-        regions: true,
+        regions: { orderBy: { sortOrder: 'asc' } },
         reviews: { select: { rating: true } },
         company: {
           select: {
@@ -659,10 +673,14 @@ class SuperAdminService {
     const confirmedBookings = tour.bookings.filter(
       (b) => String(b.status || '').toUpperCase() === 'CONFIRMED'
     );
-    const soldSeats = confirmedBookings.reduce((sum, b) => sum + (b.seats || 1), 0);
+    const occupyingStatusSet = new Set(OCCUPYING_BOOKING_STATUSES);
+    const occupyingBookings = tour.bookings.filter((b) =>
+      occupyingStatusSet.has(String(b.status || '').toUpperCase())
+    );
+    const soldSeats = computeOccupiedSeatsCount(occupyingBookings);
     const dynamicPrice = toursService.calculateDynamicPrice(tour, soldSeats);
     const formattedTour = toursService._formatTourForClient(
-      { ...tour, bookings: confirmedBookings },
+      { ...tour, bookings: occupyingBookings },
       soldSeats,
       dynamicPrice
     );
@@ -674,12 +692,12 @@ class SuperAdminService {
 
     const seatPassengerMap = new Map();
     const manifest = [];
-    const activeStatuses = new Set(['CONFIRMED', 'PARTIALLY_PAID', 'PENDING']);
+    const activeStatuses = new Set(OCCUPYING_BOOKING_STATUSES);
 
     for (const b of enrichedBookings) {
       const bStatus = String(b.status || '').toUpperCase();
       for (const p of b.passengers || []) {
-        if (bStatus === 'CONFIRMED' || bStatus === 'PENDING') {
+        if (activeStatuses.has(bStatus)) {
           seatPassengerMap.set(Number(p.seatNumber), {
             bookingId: b.id,
             bookingStatus: b.status,
@@ -724,13 +742,21 @@ class SuperAdminService {
 
     manifest.sort((a, b) => Number(a.seatNumber || 0) - Number(b.seatNumber || 0));
 
+    const enrichedSeatRows = seatMatrix
+      ? (seatMatrix.seats || seatMatrix.matrix || []).map((s) => {
+          const occupant = seatPassengerMap.get(s.seatNumber);
+          return occupant ? { ...s, occupant } : s;
+        })
+      : [];
+
     const enrichedSeatMatrix = seatMatrix
       ? {
           ...seatMatrix,
-          seats: (seatMatrix.seats || []).map((s) => {
-            const occupant = seatPassengerMap.get(s.seatNumber);
-            return occupant ? { ...s, occupant } : s;
-          }),
+          seatLayout: seatMatrix.seatLayout || formattedTour.seatLayout,
+          vehicleLabel: seatMatrix.vehicleLabel || formattedTour.vehicleLabel,
+          vendorHoldSeats: holds,
+          seats: enrichedSeatRows,
+          matrix: enrichedSeatRows,
         }
       : null;
 

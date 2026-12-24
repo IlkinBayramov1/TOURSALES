@@ -1,13 +1,22 @@
 import React from 'react';
 import { TeamKpis } from '../../teamApi';
-import { Users, ShieldCheck, Calculator, Compass } from 'lucide-react';
+import { Users, ShieldCheck, Calculator, Compass, Link2 } from 'lucide-react';
 import './TeamKpiCards.css';
 
 interface TeamKpiCardsProps {
   kpis: TeamKpis;
+  usedSlots?: number;
+  maxMembers?: number;
 }
 
-export const TeamKpiCards: React.FC<TeamKpiCardsProps> = ({ kpis }) => {
+export const TeamKpiCards: React.FC<TeamKpiCardsProps> = ({ kpis, usedSlots, maxMembers }) => {
+  const quotaText =
+    maxMembers === undefined
+      ? 'Şirkətin aktiv heyəti'
+      : maxMembers === -1
+        ? `Kvota: ${usedSlots ?? kpis.total} / Limitsiz`
+        : `Kvota: ${usedSlots ?? kpis.total} / ${maxMembers} yer`;
+
   return (
     <div className="team-kpis-grid">
       <div className="team-kpi-card total">
@@ -18,7 +27,18 @@ export const TeamKpiCards: React.FC<TeamKpiCardsProps> = ({ kpis }) => {
           </div>
         </div>
         <div className="team-kpi-val">{kpis.total}</div>
-        <div className="team-kpi-sub">Şirkətin aktiv heyəti</div>
+        <div className="team-kpi-sub">{quotaText}</div>
+      </div>
+
+      <div className="team-kpi-card invites">
+        <div className="team-kpi-header">
+          <span className="team-kpi-title">Gözləyən Dəvətlər</span>
+          <div className="team-kpi-icon invites">
+            <Link2 size={15} strokeWidth={1.75} />
+          </div>
+        </div>
+        <div className="team-kpi-val">{kpis.pendingInvites ?? 0}</div>
+        <div className="team-kpi-sub">Qeydiyyat gözləyən linklər</div>
       </div>
 
       <div className="team-kpi-card manager">
@@ -40,7 +60,7 @@ export const TeamKpiCards: React.FC<TeamKpiCardsProps> = ({ kpis }) => {
           </div>
         </div>
         <div className="team-kpi-val">{kpis.accountants}</div>
-        <div className="team-kpi-sub">Maliyyə, çıxarış & fakturalar</div>
+        <div className="team-kpi-sub">Maliyyə, çıxarış & hesabatlar</div>
       </div>
 
       <div className="team-kpi-card guide">

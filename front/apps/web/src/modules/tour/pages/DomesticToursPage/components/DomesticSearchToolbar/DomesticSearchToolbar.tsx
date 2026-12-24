@@ -141,8 +141,11 @@ export const DomesticSearchToolbar: React.FC<DomesticSearchToolbarProps> = ({
               className="web-domestic-select"
             >
               <option value="">Bütün Nəqliyyat</option>
-              <option value="SPRINTER">Mercedes Sprinter (18-20 yer)</option>
-              <option value="STANDARD_48">Böyük Avtobus (48-55 yer)</option>
+              <option value="MINI">Mini Transfer (Vito / Sedan 4-7 yer)</option>
+              <option value="SPRINTER">Mikroavtobus (Sprinter / Viano 18-20 yer)</option>
+              <option value="ISUZU_28">Midibus (Isuzu 28 yer)</option>
+              <option value="VIP_30">VIP Komfort Avtobus (2+1 · 30 yer)</option>
+              <option value="STANDARD_48">Böyük Avtobus (Travego / Setra 40-54 yer)</option>
             </select>
           </div>
         </div>

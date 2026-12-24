@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, Compass, Search, Trash2, Info, LogIn, SlidersHorizontal } from 'lucide-react';
 import { Card, Button, Spinner } from '@toursales/ui';
+import { findAzRegion, getTourRouteRegionLabels, formatTourRouteText } from '@toursales/types';
 import { AccountLayout } from '../../components/AccountLayout/AccountLayout';
 import { TourCard } from '@/modules/tour/components/TourCard/TourCard';
 import { useFavorites } from '@/shared/context/FavoritesContext';
@@ -30,10 +31,28 @@ export const FavoritesPage: React.FC = () => {
 
       // Search term filter
       if (searchTerm.trim()) {
-        const term = searchTerm.toLowerCase();
+        const term = searchTerm.trim().toLowerCase();
         const titleMatch = tour.title?.toLowerCase().includes(term);
-        const regionMatch = tour.region?.toLowerCase().includes(term);
-        const destinationMatch = tour.destination?.toLowerCase().includes(term);
+        const routeLabels = getTourRouteRegionLabels(tour);
+        const routeText = formatTourRouteText(tour).toLowerCase();
+        const matchedQueryRegion = findAzRegion(term);
+        const regionMatch =
+          routeLabels.some((label) => label.toLowerCase().includes(term)) ||
+          (tour.regions || []).some((r) => r.toLowerCase().includes(term)) ||
+          routeText.includes(term) ||
+          Boolean(tour.region?.toLowerCase().includes(term)) ||
+          Boolean(
+            matchedQueryRegion &&
+              (routeLabels.some(
+                (label) => label.toLowerCase() === matchedQueryRegion.nameAz.toLowerCase()
+              ) ||
+                (tour.regions || []).some(
+                  (r) => r.toLowerCase() === matchedQueryRegion.code.toLowerCase()
+                ))
+          );
+        const destinationMatch =
+          tour.destination?.toLowerCase().includes(term) ||
+          tour.destinationCountry?.toLowerCase().includes(term);
         const companyMatch = (tour.company?.name || tour.companyName || '')
           .toLowerCase()
           .includes(term);

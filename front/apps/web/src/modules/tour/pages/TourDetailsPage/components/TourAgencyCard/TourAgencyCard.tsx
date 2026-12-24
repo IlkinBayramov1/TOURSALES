@@ -123,7 +123,7 @@ export const TourAgencyCard: React.FC<TourAgencyCardProps> = ({ company, tourId 
           title="Onlayn Çat"
         >
           <MessageCircle size={15} />
-          <span>Canlı Çat</span>
+          <span>Agentliyə yaz</span>
         </button>
         {company.phoneNumber && (
           <a href={`tel:${company.phoneNumber}`} className="web-btn-agency-call" title="Zəng et">

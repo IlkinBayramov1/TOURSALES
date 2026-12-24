@@ -1,27 +1,57 @@
 import { vendorAxiosClient } from '../../../shared/api/vendorAxiosClient';
 import { VENDOR_ENDPOINTS } from '../../../shared/api/vendorEndpoints';
-import { ApiResponse, Tour, ItineraryItem } from '@toursales/types';
+import {
+  ApiResponse,
+  Tour,
+  TourFlightDetails,
+  ItineraryItem,
+  TourPricingMode,
+  BusType,
+  VendorHoldSeatItem,
+  VehicleSeatLayout,
+  ForeignHotelOption,
+  TourTransferItem,
+} from '@toursales/types';
+
+export interface CreateTourPackagePayload {
+  id?: string;
+  name: string;
+  price: number;
+  inclusions: string[];
+  sortOrder?: number;
+}
 
 export interface CreateTourPayload {
   title: string;
   description: string;
   type: 'DOMESTIC' | 'FOREIGN';
   region: string;
+  regions?: string[];
   destinationCountry?: string;
+  additionalCountries?: string[];
   basePrice: number;
+  pricingMode?: TourPricingMode;
+  packages?: CreateTourPackagePayload[];
   startDate: string;
   endDate: string;
-  meetingPoint: string;
+  meetingPoint?: string;
   meetingLat?: number;
   meetingLng?: number;
+  meetingPointLat?: number;
+  meetingPointLng?: number;
   images: string[];
   capacity: number;
   busCapacity?: number;
-  busType?: 'SPRINTER' | 'STANDARD_48' | 'VIP_30';
+  busType?: BusType | string;
+  transportType?: string;
+  vendorHoldSeats?: VendorHoldSeatItem[];
   hotelName?: string;
   hotelCategory?: string;
   mealPlan?: string;
+  hotelOptions?: ForeignHotelOption[];
+  intercityTransfers?: TourTransferItem[];
   flightIncluded?: boolean;
+  flightDetails?: TourFlightDetails | null;
   passportVisaRequired?: boolean;
   inclusions: string[];
   exclusions: string[];
@@ -40,6 +70,7 @@ export interface SeatMatrixItem {
   seatNumber: number;
   row?: number;
   column?: number;
+  side?: string;
   status: 'AVAILABLE' | 'BOOKED' | 'LOCKED';
   isMine?: boolean;
   lockedBy?: string | null;
@@ -58,6 +89,10 @@ export interface SeatMatrixResponse {
   vendorHoldCount: number;
   bookedCount?: number;
   busType?: string;
+  transportType?: string;
+  vehicleLabel?: string;
+  seatLayout?: VehicleSeatLayout;
+  vendorHoldSeats?: VendorHoldSeatItem[];
   seats?: SeatMatrixItem[];
   matrix: SeatMatrixItem[];
 }
@@ -77,6 +112,11 @@ export interface ToggleSeatLockResponse {
   availableSeats: number;
   vendorHoldCount: number;
   bookedCount: number;
+  busType?: string;
+  transportType?: string;
+  vehicleLabel?: string;
+  vendorHoldSeats?: VendorHoldSeatItem[];
+  seatLayout?: VehicleSeatLayout;
 }
 
 export const tourManageApi = {
@@ -114,6 +154,18 @@ export const tourManageApi = {
     const res = await vendorAxiosClient.post<{ status: string; data: Tour } | ApiResponse<Tour>>(VENDOR_ENDPOINTS.TOURS.CREATE, payload);
     const tour = (res.data as any)?.data || res.data;
     return { success: true, data: tour };
+  },
+
+  createToursBatch: async (
+    payload: CreateTourPayload & { departureDates: Array<{ startDate: string; endDate?: string }> }
+  ): Promise<ApiResponse<Tour[]>> => {
+    const res = await vendorAxiosClient.post<{ status: string; data: Tour[] } | ApiResponse<Tour[]>>(
+      VENDOR_ENDPOINTS.TOURS.CREATE_BATCH,
+      payload
+    );
+    const raw = (res.data as any)?.data ?? res.data;
+    const tours = Array.isArray(raw) ? raw : Array.isArray(raw?.tours) ? raw.tours : [];
+    return { success: true, data: tours };
   },
 
   updateTour: async (id: string, payload: Partial<CreateTourPayload>): Promise<ApiResponse<Tour>> => {
@@ -170,6 +222,23 @@ export const tourManageApi = {
     );
     const tour = (res.data as any)?.data || res.data;
     return { success: true, data: tour };
+  },
+
+  cloneTourBatch: async (
+    id: string,
+    payload: {
+      dates: Array<{ startDate: string; endDate?: string; title?: string }>;
+      durationDays?: number;
+      titleMode?: 'SAME' | 'WITH_DATE';
+    }
+  ): Promise<ApiResponse<Tour[]>> => {
+    const res = await vendorAxiosClient.post<{ status: string; data: Tour[] } | ApiResponse<Tour[]>>(
+      VENDOR_ENDPOINTS.TOURS.CLONE_BATCH(id),
+      payload
+    );
+    const raw = (res.data as any)?.data ?? res.data;
+    const tours = Array.isArray(raw) ? raw : Array.isArray(raw?.tours) ? raw.tours : [];
+    return { success: true, data: tours };
   },
 
   bulkToggleStatus: async (

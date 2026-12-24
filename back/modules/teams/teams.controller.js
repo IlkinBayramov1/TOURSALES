@@ -16,18 +16,74 @@ class TeamsController {
     if (!companyId) {
       return res.status(400).json({ status: 'fail', msg: 'Şirkət ID tapılmadı.' });
     }
-    const { name, email, phone, role, password } = req.body;
-    if (!name || !email) {
-      return res.status(400).json({ status: 'fail', msg: 'Ad və e-poçt tələb olunur.' });
+    const { name, invitedName, note, email, phone, role, password, mode } = req.body;
+    if (!email) {
+      return res.status(400).json({ status: 'fail', msg: 'E-poçt ünvanı tələb olunur.' });
     }
-    const member = await teamsService.inviteMember(companyId, req.user, {
-      name,
-      email,
-      phone,
-      role,
-      password,
+    if (mode === 'DIRECT' && !name) {
+      return res.status(400).json({ status: 'fail', msg: 'Birbaşa əlavə etmə üçün ad və e-poçt tələb olunur.' });
+    }
+
+    const requestOrigin = req.get('origin') || req.get('referer') || '';
+    const result = await teamsService.inviteMember(
+      companyId,
+      req.user,
+      { name, invitedName, note, email, phone, role, password, mode },
+      requestOrigin
+    );
+
+    const msg =
+      result?.mode === 'INVITE_LINK'
+        ? 'Dəvət linki yaradıldı və əməkdaşa göndərilməyə hazırdır.'
+        : 'Yeni əməkdaş komandaya əlavə edildi.';
+
+    return res.status(201).json({ status: 'success', msg, data: result });
+  });
+
+  getInvites = asyncHandler(async (req, res) => {
+    const companyId = req.user.companyId;
+    if (!companyId) {
+      return res.status(400).json({ status: 'fail', msg: 'Şirkət ID tapılmadı.' });
+    }
+    const result = await teamsService.getCompanyInvites(companyId);
+    return res.json({ status: 'success', msg: 'Dəvətlər siyahısı gətirildi.', data: result });
+  });
+
+  resendInvite = asyncHandler(async (req, res) => {
+    const companyId = req.user.companyId;
+    const { inviteId } = req.params;
+    if (!companyId || !inviteId) {
+      return res.status(400).json({ status: 'fail', msg: 'Parametrlər tam deyil.' });
+    }
+    const requestOrigin = req.get('origin') || req.get('referer') || '';
+    const result = await teamsService.resendInvite(companyId, req.user, inviteId, requestOrigin);
+    return res.json({ status: 'success', msg: 'Yeni dəvət linki yaradıldı.', data: result });
+  });
+
+  revokeInvite = asyncHandler(async (req, res) => {
+    const companyId = req.user.companyId;
+    const { inviteId } = req.params;
+    if (!companyId || !inviteId) {
+      return res.status(400).json({ status: 'fail', msg: 'Parametrlər tam deyil.' });
+    }
+    const result = await teamsService.revokeInvite(companyId, req.user, inviteId);
+    return res.json({ status: 'success', msg: result.message, data: result });
+  });
+
+  verifyInvite = asyncHandler(async (req, res) => {
+    const token = String(req.query.token || '').trim();
+    const result = await teamsService.verifyInviteToken(token);
+    return res.json({ status: 'success', msg: 'Dəvət linki etibarlıdır.', data: result });
+  });
+
+  acceptInvite = asyncHandler(async (req, res) => {
+    const { token, name, phone, password } = req.body || {};
+    const result = await teamsService.acceptInvite(token, { name, phone, password });
+    return res.status(201).json({
+      status: 'success',
+      msg: 'Hesabınız uğurla aktivləşdirildi. İndi giriş edə bilərsiniz.',
+      data: result,
     });
-    return res.status(201).json({ status: 'success', msg: 'Yeni əməkdaş komandaya əlavə edildi.', data: member });
   });
 
   updateMember = asyncHandler(async (req, res) => {

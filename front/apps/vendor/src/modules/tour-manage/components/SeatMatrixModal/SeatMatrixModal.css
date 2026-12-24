@@ -95,6 +95,18 @@
   color: #7e22ce;
 }
 
+.seat-matrix-vehicle-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.55rem;
+  border-radius: 9999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .seat-matrix-close {
   background: transparent;
   border: none;
@@ -317,29 +329,52 @@
   border-radius: 4px;
 }
 
-.bus-seats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+.bus-rows-flex {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
-/* 2+2 layout: center aisle gap between col 2 and col 3 */
-.bus-seats-grid.standard-layout > div:nth-child(4n - 2) {
-  margin-right: 22px;
+.bus-layout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.bus-seats-grid.vip-layout {
-  grid-template-columns: repeat(3, 1fr);
-}
-.bus-seats-grid.vip-layout > div:nth-child(3n - 2) {
-  margin-right: 24px;
+.bus-layout-side {
+  flex: var(--seat-cols, 2);
+  display: grid;
+  grid-template-columns: repeat(var(--seat-cols, 2), minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
 }
 
-.bus-seats-grid.sprinter-layout {
-  grid-template-columns: repeat(3, 1fr);
+.bus-layout-aisle {
+  width: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.bus-seats-grid.sprinter-layout > div:nth-child(3n - 2) {
-  margin-right: 18px;
+
+.bus-layout-row-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bus-seat-placeholder {
+  min-height: 62px;
+  border-radius: 10px;
+  border: 1px dashed #e2e8f0;
+  background: #fafafa;
 }
 
 /* Bus Seat Boxes */

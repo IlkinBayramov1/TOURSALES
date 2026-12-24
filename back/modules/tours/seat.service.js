@@ -2,9 +2,24 @@ import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import cacheService from '../../utils/cache.js';
 import notificationsService from '../notifications/notifications.service.js';
+import {
+  OCCUPYING_BOOKING_STATUSES,
+  resolveVehicleSpec,
+  formatVehicleDisplayName,
+  computeSeatCoordinates
+} from '../../config/vehicles.js';
 
-export function parseVendorHoldSeats(raw) {
-  if (!raw) return [];
+export function normalizeVendorHoldSeats(
+  raw,
+  {
+    maxCapacity = null,
+    userId = null,
+    lockedAt = null,
+    refreshLockedAt = false,
+    strict = false
+  } = {}
+) {
+  if (raw === undefined || raw === null) return [];
 
   let parsed = raw;
   if (typeof raw === 'string') {
@@ -13,37 +28,175 @@ export function parseVendorHoldSeats(raw) {
     try {
       parsed = JSON.parse(trimmed);
     } catch {
+      if (strict) {
+        throw ApiError.badRequest('Xidməti oturacaqlar siyahısı (vendorHoldSeats) düzgün JSON formatında deyil.');
+      }
       return [];
     }
   }
 
-  if (!Array.isArray(parsed)) return [];
+  if (!Array.isArray(parsed)) {
+    if (strict) {
+      throw ApiError.badRequest('Xidməti oturacaqlar siyahısı (vendorHoldSeats) massiv formatında olmalıdır.');
+    }
+    return [];
+  }
 
+  const hasMaxCap = Number.isInteger(maxCapacity) && maxCapacity > 0;
   const deduped = new Map();
+
   for (const item of parsed) {
-    const rawSeat = typeof item === 'object' && item !== null ? item.seatNumber : item;
-    const seatNumber = parseInt(rawSeat, 10);
-    if (!Number.isInteger(seatNumber) || seatNumber <= 0) continue;
+    if (item === null || item === undefined || typeof item === 'boolean' || Array.isArray(item)) {
+      if (strict) {
+        throw ApiError.badRequest('Xidməti oturacaq məlumatı düzgün formatda deyil.');
+      }
+      continue;
+    }
+
+    const rawSeat = typeof item === 'object' ? item.seatNumber : item;
+    if (
+      rawSeat === null ||
+      rawSeat === undefined ||
+      typeof rawSeat === 'boolean' ||
+      typeof rawSeat === 'object' ||
+      String(rawSeat).trim() === ''
+    ) {
+      if (strict) {
+        throw ApiError.badRequest('Xidməti oturacaq nömrəsi düzgün tam ədəd olmalıdır.');
+      }
+      continue;
+    }
+
+    const seatNumber = Number(String(rawSeat).trim());
+    if (!Number.isInteger(seatNumber) || seatNumber < 1) {
+      if (strict) {
+        throw ApiError.badRequest(`Etibarsız xidməti oturacaq nömrəsi: ${rawSeat}`);
+      }
+      continue;
+    }
+
+    if (hasMaxCap && seatNumber > maxCapacity) {
+      if (strict) {
+        throw ApiError.badRequest(
+          `Xidməti oturacaq nömrəsi (#${seatNumber}) 1 ilə ${maxCapacity} arasında olmalıdır.`
+        );
+      }
+      continue;
+    }
 
     const reason =
-      (typeof item === 'object' && item !== null && item.reason
+      (typeof item === 'object' && item.reason
         ? String(item.reason).trim()
         : '') || 'Xidməti Yer';
 
     const entry = { seatNumber, reason };
-    if (typeof item === 'object' && item !== null) {
-      if (item.userId !== undefined && item.userId !== null && String(item.userId).trim() !== '') {
-        entry.userId = String(item.userId);
-      }
-      if (item.lockedAt !== undefined && item.lockedAt !== null && String(item.lockedAt).trim() !== '') {
-        entry.lockedAt = String(item.lockedAt);
-      }
+
+    const rawUserId =
+      typeof item === 'object' &&
+      item.userId !== undefined &&
+      item.userId !== null &&
+      String(item.userId).trim() !== ''
+        ? String(item.userId).trim()
+        : (userId !== undefined && userId !== null && String(userId).trim() !== '' ? String(userId).trim() : null);
+    if (rawUserId) {
+      entry.userId = rawUserId;
+    }
+
+    const existingLockedAt =
+      typeof item === 'object' &&
+      item.lockedAt !== undefined &&
+      item.lockedAt !== null &&
+      String(item.lockedAt).trim() !== ''
+        ? String(item.lockedAt).trim()
+        : null;
+    const defaultLockedAt =
+      lockedAt !== undefined && lockedAt !== null && String(lockedAt).trim() !== ''
+        ? String(lockedAt).trim()
+        : null;
+
+    if (refreshLockedAt) {
+      const refreshed = defaultLockedAt || new Date().toISOString();
+      entry.lockedAt = refreshed;
+    } else if (existingLockedAt || defaultLockedAt) {
+      entry.lockedAt = existingLockedAt || defaultLockedAt;
     }
 
     deduped.set(seatNumber, entry);
   }
 
-  return Array.from(deduped.values());
+  return Array.from(deduped.values()).sort((a, b) => a.seatNumber - b.seatNumber);
+}
+
+export function parseVendorHoldSeats(raw) {
+  return normalizeVendorHoldSeats(raw, { strict: false });
+}
+
+export function computeOccupiedSeatsCount(bookings = []) {
+  if (!Array.isArray(bookings) || bookings.length === 0) return 0;
+  const bookedSeats = new Set();
+  let sumSeats = 0;
+  for (const b of bookings) {
+    sumSeats += Number(b.seats || 1);
+    if (b.busSeatNumber) {
+      for (const s of String(b.busSeatNumber).split(',')) {
+        const parsed = parseInt(s.trim(), 10);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          bookedSeats.add(parsed);
+        }
+      }
+    }
+  }
+  return Math.max(bookedSeats.size, sumSeats);
+}
+
+export function resolveTourCapacity(tour) {
+  const rawHolds = parseVendorHoldSeats(tour?.vendorHoldSeats);
+  const isDomestic = tour?.type === 'DOMESTIC';
+  const hasBusCap = tour?.busCapacity != null && Number(tour.busCapacity) > 0;
+  const rawMaxPart = tour?.maxParticipants != null && Number(tour.maxParticipants) > 0
+    ? Number(tour.maxParticipants)
+    : null;
+
+  let busCapacity;
+  let validHolds;
+  let vendorHoldCount;
+  let sellableCapacity;
+
+  if (hasBusCap) {
+    busCapacity = Number(tour.busCapacity);
+    validHolds = rawHolds.filter((h) => h.seatNumber >= 1 && h.seatNumber <= busCapacity);
+    vendorHoldCount = validHolds.length;
+    sellableCapacity = isDomestic
+      ? Math.max(0, busCapacity - vendorHoldCount)
+      : (rawMaxPart || busCapacity);
+  } else if (isDomestic && rawMaxPart && rawHolds.length > 0) {
+    sellableCapacity = rawMaxPart;
+    busCapacity = sellableCapacity + rawHolds.length;
+    validHolds = rawHolds.filter((h) => h.seatNumber >= 1 && h.seatNumber <= busCapacity);
+    vendorHoldCount = validHolds.length;
+  } else {
+    const fallbackSpec = resolveVehicleSpec(tour?.transportType, rawMaxPart);
+    busCapacity = rawMaxPart || (isDomestic ? fallbackSpec.defaultCapacity : 30);
+    validHolds = isDomestic
+      ? rawHolds.filter((h) => h.seatNumber >= 1 && h.seatNumber <= busCapacity)
+      : [];
+    vendorHoldCount = validHolds.length;
+    sellableCapacity = isDomestic
+      ? Math.max(0, busCapacity - vendorHoldCount)
+      : (rawMaxPart || busCapacity);
+  }
+
+  const spec = resolveVehicleSpec(tour?.transportType, busCapacity);
+  const vehicleLabel = formatVehicleDisplayName(spec, sellableCapacity);
+
+  return {
+    busCapacity,
+    sellableCapacity,
+    vendorHoldCount,
+    validHolds,
+    spec,
+    vehicleLabel
+  };
 }
 
 function clampDuration(seconds, fallback = 600) {
@@ -92,20 +245,42 @@ class SeatService {
     }
   }
 
+  _buildCapacityBroadcastPayload(tour, bookings = []) {
+    const {
+      busCapacity,
+      sellableCapacity,
+      vendorHoldCount,
+      vehicleLabel
+    } = resolveTourCapacity(tour);
+    const occupiedCount = computeOccupiedSeatsCount(bookings);
+    const availableSeats = Math.max(0, sellableCapacity - occupiedCount);
+    return {
+      busCapacity,
+      sellableCapacity,
+      maxParticipants: sellableCapacity,
+      availableSeats,
+      vendorHoldCount,
+      vehicleLabel
+    };
+  }
+
   // 1. Tur üçün avtobus oturacaq matrisinin alınması (raw userId/IP heç vaxt ifşa olunmur)
   async getSeatMatrix(tourId, currentUserId = null) {
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
-      include: { bookings: { where: { status: { in: ['CONFIRMED', 'PENDING'] }, deletedAt: null } } }
+      include: { bookings: { where: { status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null } } }
     });
 
     if (!tour) throw ApiError.notFound('Tur tapılmadı.');
 
-    const totalSeats = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
-
-    const vendorHoldSeats = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
-      (h) => h.seatNumber >= 1 && h.seatNumber <= totalSeats
-    );
+    const {
+      busCapacity: totalSeats,
+      sellableCapacity,
+      vendorHoldCount,
+      validHolds: vendorHoldSeats,
+      spec,
+      vehicleLabel
+    } = resolveTourCapacity(tour);
     const vendorHoldMap = new Map(vendorHoldSeats.map((h) => [h.seatNumber, h]));
 
     const bookedSeats = new Set();
@@ -156,10 +331,13 @@ class SeatService {
         this.seatLocks.delete(lockKey);
       }
 
+      const { row, column, side } = computeSeatCoordinates(i, spec.seatLayout);
+
       matrix.push({
         seatNumber: i,
-        row: Math.ceil(i / 4),
-        column: ((i - 1) % 4) + 1,
+        row,
+        column,
+        side,
         status,
         isMine,
         lockedBy,
@@ -168,10 +346,11 @@ class SeatService {
       });
     }
 
-    const vendorHoldCount = vendorHoldSeats.length;
-    const sellableCapacity = Math.max(0, totalSeats - vendorHoldCount);
-    const availableSeats = matrix.filter((s) => s.status === 'AVAILABLE').length;
-    const busType = totalSeats <= 20 ? 'SPRINTER' : 'STANDARD_48';
+    const occupiedCount = Math.max(
+      bookedSeats.size,
+      tour.bookings.reduce((sum, b) => sum + Number(b.seats || 1), 0)
+    );
+    const availableSeats = Math.max(0, sellableCapacity - occupiedCount);
 
     return {
       tourId,
@@ -181,7 +360,10 @@ class SeatService {
       maxParticipants: sellableCapacity,
       vendorHoldCount,
       availableSeats,
-      busType,
+      busType: spec.code,
+      transportType: spec.code,
+      vehicleLabel,
+      seatLayout: spec.seatLayout,
       seats: matrix,
       matrix
     };
@@ -197,30 +379,60 @@ class SeatService {
     }
 
     const safeDuration = clampDuration(durationSeconds, 600);
-    const parsedSeats = [...new Set(
-      seatNumbers.map((s) => parseInt(s, 10)).filter((n) => !isNaN(n) && n > 0)
-    )];
+    const parsedSeats = [];
+    const seenSeats = new Set();
+    for (const rawSeat of seatNumbers) {
+      if (rawSeat === null || rawSeat === undefined || typeof rawSeat === 'boolean' || typeof rawSeat === 'object' || String(rawSeat).trim() === '') {
+        throw ApiError.badRequest('Etibarlı oturacaq nömrəsi tapılmadı.');
+      }
+      const seatNum = Number(String(rawSeat).trim());
+      if (!Number.isInteger(seatNum) || seatNum < 1) {
+        throw ApiError.badRequest(`Oturacaq nömrəsi müsbət tam ədəd olmalıdır (${rawSeat}).`);
+      }
+      if (!seenSeats.has(seatNum)) {
+        seenSeats.add(seatNum);
+        parsedSeats.push(seatNum);
+      }
+    }
     if (parsedSeats.length === 0) {
       throw ApiError.badRequest('Etibarlı oturacaq nömrəsi tapılmadı.');
     }
 
     const tour = await prisma.tour.findFirst({
       where: { id: tourId, deletedAt: null },
-      select: { id: true, vendorHoldSeats: true }
+      select: {
+        id: true,
+        type: true,
+        transportType: true,
+        busCapacity: true,
+        maxParticipants: true,
+        vendorHoldSeats: true
+      }
     });
     if (!tour) {
       throw ApiError.notFound('Tur tapılmadı.');
     }
 
-    const vendorHoldSet = new Set(parseVendorHoldSeats(tour.vendorHoldSeats).map((h) => h.seatNumber));
+    const {
+      busCapacity: totalSeats,
+      validHolds
+    } = resolveTourCapacity(tour);
+
+    for (const seatNum of parsedSeats) {
+      if (seatNum < 1 || seatNum > totalSeats) {
+        throw ApiError.badRequest(`Oturacaq nömrəsi 1 ilə ${totalSeats} arasında olmalıdır (#${seatNum}).`);
+      }
+    }
+
+    const vendorHoldSet = new Set(validHolds.map((h) => h.seatNumber));
 
     const existingBookings = await prisma.booking.findMany({
       where: {
         tourId,
-        status: { in: ['CONFIRMED', 'PENDING'] },
+        status: { in: OCCUPYING_BOOKING_STATUSES },
         deletedAt: null
       },
-      select: { busSeatNumber: true }
+      select: { busSeatNumber: true, seats: true }
     });
 
     const bookedSeats = new Set();
@@ -266,7 +478,13 @@ class SeatService {
       this.seatLocks.set(lockKey, { userId, expiresAt: expiresAt.getTime() });
     }
 
-    notificationsService.broadcastSeatLocked(tourId, parsedSeats, userId, expiresAt);
+    const broadcastCapacity = this._buildCapacityBroadcastPayload(tour, existingBookings);
+    notificationsService.broadcastSeatLocked(tourId, parsedSeats, userId, expiresAt, {
+      ...broadcastCapacity,
+      isVendorHold: false,
+      holdReason: null,
+      lockedBy: userId
+    });
 
     return {
       tourId,
@@ -312,7 +530,31 @@ class SeatService {
     }
 
     if (released.length > 0) {
-      notificationsService.broadcastSeatReleased(tourId, released);
+      const [tour, existingBookings] = await Promise.all([
+        prisma.tour.findFirst({
+          where: { id: tourId, deletedAt: null },
+          select: {
+            id: true,
+            type: true,
+            transportType: true,
+            busCapacity: true,
+            maxParticipants: true,
+            vendorHoldSeats: true
+          }
+        }),
+        prisma.booking.findMany({
+          where: {
+            tourId,
+            status: { in: OCCUPYING_BOOKING_STATUSES },
+            deletedAt: null
+          },
+          select: { busSeatNumber: true, seats: true }
+        })
+      ]);
+      const broadcastCapacity = tour
+        ? this._buildCapacityBroadcastPayload(tour, existingBookings)
+        : {};
+      notificationsService.broadcastSeatReleased(tourId, released, broadcastCapacity);
     }
 
     return {
@@ -376,6 +618,7 @@ class SeatService {
         id: true,
         companyId: true,
         type: true,
+        transportType: true,
         busCapacity: true,
         maxParticipants: true,
         vendorHoldSeats: true
@@ -390,7 +633,11 @@ class SeatService {
       throw ApiError.forbidden('Bu turun oturacaqlarını kilidləmək üçün icazəniz yoxdur.');
     }
 
-    const physicalBusCapacity = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
+    const {
+      busCapacity: physicalBusCapacity,
+      validHolds: currentHolds,
+      spec
+    } = resolveTourCapacity(tour);
     const parsedSeat = parseInt(seatNumber, 10);
     if (isNaN(parsedSeat) || parsedSeat < 1 || parsedSeat > physicalBusCapacity) {
       throw ApiError.badRequest(`Oturacaq nömrəsi 1 ilə ${physicalBusCapacity} arasında olmalıdır.`);
@@ -401,14 +648,16 @@ class SeatService {
     const existingBookings = await prisma.booking.findMany({
       where: {
         tourId,
-        status: { in: ['CONFIRMED', 'PENDING'] },
+        status: { in: OCCUPYING_BOOKING_STATUSES },
         deletedAt: null
       },
-      select: { busSeatNumber: true }
+      select: { busSeatNumber: true, seats: true }
     });
 
     const bookedSeats = new Set();
+    let totalOccupiedSeats = 0;
     existingBookings.forEach((b) => {
+      totalOccupiedSeats += Number(b.seats || 1);
       if (b.busSeatNumber) {
         b.busSeatNumber.split(',').forEach((s) => {
           const parsed = parseInt(s.trim(), 10);
@@ -417,9 +666,6 @@ class SeatService {
       }
     });
 
-    const currentHolds = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
-      (h) => h.seatNumber >= 1 && h.seatNumber <= physicalBusCapacity
-    );
     const isCurrentlyHeld = currentHolds.some((h) => h.seatNumber === parsedSeat);
     const isNowHold = !isCurrentlyHeld;
 
@@ -431,15 +677,28 @@ class SeatService {
         throw ApiError.conflict(`#${parsedSeat} nömrəli yer artıq sərnişin tərəfindən bron edilib, xidməti kilidləmə mümkün deyil.`);
       }
 
-      updatedHolds = [
-        ...currentHolds,
-        {
-          seatNumber: parsedSeat,
-          reason: cleanReason,
-          userId: user.id || 'vendor',
-          lockedAt: new Date().toISOString()
-        }
-      ];
+      if (physicalBusCapacity - (currentHolds.length + 1) <= 0) {
+        throw ApiError.badRequest('Satışa çıxarıla bilən ən azı 1 oturacaq qalmalıdır.');
+      }
+
+      if (physicalBusCapacity - (currentHolds.length + 1) < totalOccupiedSeats) {
+        throw ApiError.conflict(
+          `Xidməti bloklama mümkün deyil: mövcud rezervasiyalar (${totalOccupiedSeats} yer) üçün kifayət qədər satış tutumu qalmır.`
+        );
+      }
+
+      updatedHolds = normalizeVendorHoldSeats(
+        [
+          ...currentHolds,
+          {
+            seatNumber: parsedSeat,
+            reason: cleanReason,
+            userId: user.id || 'vendor',
+            lockedAt: new Date().toISOString()
+          }
+        ],
+        { maxCapacity: physicalBusCapacity, strict: false }
+      );
     }
 
     const vendorHoldCount = updatedHolds.length;
@@ -459,18 +718,35 @@ class SeatService {
     const lockKey = `${tourId}:${parsedSeat}`;
     this.seatLocks.delete(lockKey);
 
+    const bookedCount = Math.max(bookedSeats.size, totalOccupiedSeats);
+    const availableSeats = Math.max(0, sellableCapacity - bookedCount);
+    const vehicleLabel = formatVehicleDisplayName(spec, sellableCapacity);
+
+    const socketCapacityPayload = {
+      busCapacity: physicalBusCapacity,
+      sellableCapacity,
+      maxParticipants: sellableCapacity,
+      availableSeats,
+      vendorHoldCount,
+      vehicleLabel
+    };
+
     if (isNowHold) {
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       notificationsService.broadcastSeatLocked(tourId, [parsedSeat], 'VENDOR', expiresAt, {
+        ...socketCapacityPayload,
         isVendorHold: true,
-        holdReason: cleanReason
+        holdReason: cleanReason,
+        lockedBy: 'VENDOR'
       });
     } else {
-      notificationsService.broadcastSeatReleased(tourId, [parsedSeat]);
+      notificationsService.broadcastSeatReleased(tourId, [parsedSeat], {
+        ...socketCapacityPayload,
+        isVendorHold: false,
+        holdReason: null
+      });
     }
 
-    const bookedCount = bookedSeats.size;
-    const availableSeats = Math.max(0, sellableCapacity - bookedCount);
     const message = isNowHold
       ? `#${parsedSeat} nömrəli yer xidməti kilidləndi (${cleanReason}).`
       : `#${parsedSeat} nömrəli yer kiliddən azad edildi.`;
@@ -484,9 +760,14 @@ class SeatService {
       busCapacity: physicalBusCapacity,
       maxParticipants: sellableCapacity,
       capacity: sellableCapacity,
+      sellableCapacity,
       availableSeats,
       vendorHoldCount,
       bookedCount,
+      busType: spec.code,
+      transportType: spec.code,
+      vehicleLabel,
+      seatLayout: spec.seatLayout,
       message
     };
   }

@@ -5,6 +5,7 @@ import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import ApiError from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { resolveRegionStops } from '../../config/azRegions.js';
 
 const SALES_TYPES = ['TICKET_SALE', 'TICKET_SALE_DEPOSIT', 'TICKET_SALE_BALANCE', 'HOTEL_SALE', 'CUSTOM_TOUR_SALE'];
 
@@ -20,6 +21,55 @@ const normalizeCompanyStatus = (status) => {
   const key = String(status).trim().toLowerCase();
   return COMPANY_STATUS_MAP[key] || null;
 };
+
+function parseTourPackagesSafe(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+
+  return list
+    .filter((pkg) => pkg && typeof pkg === 'object' && !Array.isArray(pkg))
+    .map((pkg, idx) => {
+      let inclusions = [];
+      const rawInc = pkg.inclusions !== undefined ? pkg.inclusions : pkg.inclusionsText;
+      if (Array.isArray(rawInc)) {
+        inclusions = rawInc.map((i) => String(i ?? '').trim()).filter(Boolean);
+      } else if (typeof rawInc === 'string' && rawInc.trim()) {
+        const trimmedInc = rawInc.trim();
+        if (trimmedInc.startsWith('[')) {
+          try {
+            const parsedInc = JSON.parse(trimmedInc);
+            if (Array.isArray(parsedInc)) {
+              inclusions = parsedInc.map((i) => String(i ?? '').trim()).filter(Boolean);
+            }
+          } catch {
+            inclusions = trimmedInc.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          }
+        } else {
+          inclusions = trimmedInc.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        }
+      }
+      const parsedPrice = Number(pkg.price);
+      const parsedSort = Number(pkg.sortOrder);
+      return {
+        ...pkg,
+        id: typeof pkg.id === 'string' ? pkg.id.trim() : String(pkg.id ?? '').trim(),
+        name: typeof pkg.name === 'string' ? pkg.name.trim() : String(pkg.name ?? '').trim(),
+        price: Number.isFinite(parsedPrice) ? Math.round(parsedPrice * 100) / 100 : 0,
+        inclusions,
+        sortOrder: Number.isFinite(parsedSort) ? Math.trunc(parsedSort) : idx,
+      };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
 
 const formatDeviceFromUA = (ua = '') => {
   if (ua.includes('Windows')) return 'Windows PC (Chrome / Edge)';
@@ -536,6 +586,12 @@ class CompaniesService {
     const totalRefunds = refundRows.reduce((sum, t) => sum + Math.abs(Number(t.amount || 0)), 0);
     const totalTurnover = Math.max(0, Number((grossSales - totalRefunds).toFixed(2)));
 
+    const formattedTours = (company.tours || []).map((t) => ({
+      ...t,
+      pricingMode: t.pricingMode || 'SINGLE',
+      packages: parseTourPackagesSafe(t.packages)
+    }));
+
     return {
       ...formatCompanyResponse(company),
       availableBalance: Number(company.availableBalance || 0),
@@ -543,7 +599,7 @@ class CompaniesService {
       totalTurnover,
       plan: company.plan,
       users: company.users,
-      tours: company.tours,
+      tours: formattedTours,
       bookings,
       customBids,
       transactions,
@@ -653,11 +709,17 @@ class CompaniesService {
             title: true,
             type: true,
             price: true,
+            pricingMode: true,
+            packages: true,
             images: true,
             startDate: true,
             destinationCountry: true,
             busCapacity: true,
-            maxParticipants: true
+            maxParticipants: true,
+            meetingPointAddress: true,
+            meetingPointLat: true,
+            meetingPointLng: true,
+            regions: { orderBy: { sortOrder: 'asc' } }
           },
           orderBy: { createdAt: 'desc' },
           take: 12
@@ -676,10 +738,31 @@ class CompaniesService {
       } catch {
         parsedImages = t.images ? [t.images] : [];
       }
+      const sortedRegions = [...(t.regions || [])].sort(
+        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      );
+      const routeStops = t.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+      const regions = routeStops.length > 0
+        ? routeStops.map((s) => s.code)
+        : sortedRegions.map((r) => r.name).filter(Boolean);
+      const primaryRegion =
+        regions[0] ||
+        t.destinationCountry ||
+        (t.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
+
       return {
         ...t,
         price: Number(t.price) || 0,
-        images: Array.isArray(parsedImages) ? parsedImages : []
+        pricingMode: t.pricingMode || 'SINGLE',
+        packages: parseTourPackagesSafe(t.packages),
+        images: Array.isArray(parsedImages) ? parsedImages : [],
+        region: primaryRegion,
+        regions,
+        routeStops,
+        meetingPoint: t.meetingPointAddress || '',
+        meetingPointAddress: t.meetingPointAddress || '',
+        meetingLat: t.meetingPointLat ?? null,
+        meetingLng: t.meetingPointLng ?? null
       };
     });
 

@@ -1,115 +1,160 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   LifeBuoy,
   Plus,
   ChevronRight,
   AlertCircle,
   Loader2,
-  MessageSquare,
   Search,
+  Inbox,
+  Clock,
+  MailOpen,
 } from 'lucide-react';
 import { AccountLayout } from '@/modules/account/components/AccountLayout/AccountLayout';
-import { ticketApi } from '../api/ticketApi';
-import { getTicketCategoryLabel } from '../utils/ticketLabels';
+import { ticketApi, CustomerTicketsStats } from '../api/ticketApi';
+import {
+  CUSTOMER_DEPARTMENTS,
+  getTicketCategoryLabel,
+  getTicketStatusInfo,
+} from '../utils/ticketLabels';
 import { SupportTicket } from '@toursales/types';
 import { useSocket } from '../../../shared/context/SocketContext';
 import './CustomerTicketsPage.css';
 
-type FilterTab = 'ALL' | 'ACTIVE' | 'ESCALATED' | 'RESOLVED';
+type FilterTab = 'ALL' | 'ACTIVE_OPEN' | 'OPEN' | 'IN_PROGRESS' | 'ANSWERED' | 'CUSTOMER_REPLY' | 'CLOSED' | 'UNREAD';
 
-const getStatusBadge = (status: string) => {
-  switch (status) {
-    case 'OPEN':
-      return <span className="web-ticket-badge-status open">Yeni Açıldı</span>;
-    case 'IN_PROGRESS':
-      return <span className="web-ticket-badge-status waiting">İcrada</span>;
-    case 'WAITING_CUSTOMER':
-      return <span className="web-ticket-badge-status waiting">Cavabınız Gözlənilir</span>;
-    case 'RESOLVED':
-    case 'CLOSED':
-      return <span className="web-ticket-badge-status resolved">Həll Olundu</span>;
-    case 'ESCALATED_TO_ADMIN':
-      return <span className="web-ticket-badge-status escalated">Moderatora Yönləndirilib</span>;
-    default:
-      return <span className="web-ticket-badge-status">{status}</span>;
-  }
+const getStatusBadge = (status: string, requesterType?: string) => {
+  const info = getTicketStatusInfo(status, requesterType);
+  return <span className={`web-ticket-badge-status ${info.badgeClass}`}>{info.label}</span>;
 };
 
 export const CustomerTicketsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { socketService } = useSocket();
 
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [serverStats, setServerStats] = useState<CustomerTicketsStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const fetchTickets = async () => {
+  const fetchTickets = useCallback(async () => {
     try {
-      const data = await ticketApi.getMyTickets();
-      setTickets(data);
+      const res = await ticketApi.getMyTicketsWithStats();
+      setTickets(res.tickets);
+      setServerStats(res.stats);
     } catch (err: any) {
       console.error('Failed to load tickets:', err);
       setError('Biletlər yüklənərkən xəta baş verdi.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchTickets();
-  }, []);
+  }, [fetchTickets]);
 
   // Real-time update listeners
   useEffect(() => {
     const unsubUpdated = socketService.onTicketUpdated((data: any) => {
       if (data?.ticketId) {
         setTickets((prev) =>
-          prev.map((t) => (t.id === data.ticketId ? { ...t, ...data.ticket, status: data.status || data.ticket?.status || t.status } : t))
+          prev.map((t) =>
+            t.id === data.ticketId
+              ? {
+                  ...t,
+                  ...(data.ticket || {}),
+                  status: data.status || data.ticket?.status || t.status,
+                  updatedAt: data.ticket?.updatedAt || new Date().toISOString(),
+                }
+              : t
+          )
+        );
+      }
+    });
+
+    const unsubReply = socketService.onTicketReply((data: any) => {
+      if (data?.ticketId && data?.reply && data.reply.senderRole !== 'USER') {
+        setTickets((prev) =>
+          prev.map((t) =>
+            t.id === data.ticketId
+              ? {
+                  ...t,
+                  ...(data.ticket || {}),
+                  unreadByRequester: true,
+                  hasUnreadReply: true,
+                  updatedAt: data.reply.createdAt || new Date().toISOString(),
+                }
+              : t
+          )
         );
       }
     });
 
     return () => {
       unsubUpdated();
+      unsubReply();
     };
   }, [socketService]);
 
   const safeTickets = Array.isArray(tickets) ? tickets : [];
 
+  const counts = useMemo(() => {
+    const codeOf = (t: SupportTicket) => {
+      const c = getTicketStatusInfo(t.status, t.requesterType).code;
+      return c === 'ESCALATED_TO_ADMIN' ? 'IN_PROGRESS' : c;
+    };
+    const isUnread = (t: SupportTicket) => Boolean(t.unreadByRequester || t.hasUnreadReply);
+    const activeOpenLocal = safeTickets.filter((t) => codeOf(t) !== 'CLOSED').length;
+    const unreadLocal = safeTickets.filter(isUnread).length;
+
+    return {
+      all: serverStats?.total ?? safeTickets.length,
+      activeOpen: serverStats?.activeOpen ?? activeOpenLocal,
+      unread: unreadLocal,
+      open: safeTickets.filter((t) => codeOf(t) === 'OPEN').length,
+      inProgress: safeTickets.filter((t) => codeOf(t) === 'IN_PROGRESS').length,
+      answered: safeTickets.filter((t) => codeOf(t) === 'ANSWERED').length,
+      customerReply: safeTickets.filter((t) => codeOf(t) === 'CUSTOMER_REPLY').length,
+      closed: safeTickets.filter((t) => codeOf(t) === 'CLOSED').length,
+    };
+  }, [safeTickets, serverStats]);
+
   const filteredTickets = useMemo(() => {
     return safeTickets.filter((t) => {
-      // Tab filter
-      if (activeTab === 'ACTIVE') {
-        if (['RESOLVED', 'CLOSED', 'ESCALATED_TO_ADMIN'].includes(t.status)) return false;
-      } else if (activeTab === 'ESCALATED') {
-        if (t.status !== 'ESCALATED_TO_ADMIN') return false;
-      } else if (activeTab === 'RESOLVED') {
-        if (!['RESOLVED', 'CLOSED'].includes(t.status)) return false;
+      const meta = getTicketStatusInfo(t.status, t.requesterType);
+      const deptKey = (t.department || t.category || 'OTHER').toUpperCase();
+      const isUnread = Boolean(t.unreadByRequester || t.hasUnreadReply);
+
+      if (activeTab === 'ACTIVE_OPEN') {
+        if (meta.isClosed) return false;
+      } else if (activeTab === 'UNREAD') {
+        if (!isUnread) return false;
+      } else if (activeTab !== 'ALL' && meta.code !== activeTab) {
+        if (!(activeTab === 'IN_PROGRESS' && meta.code === 'ESCALATED_TO_ADMIN')) {
+          return false;
+        }
       }
 
-      // Search filter
+      if (departmentFilter !== 'ALL' && deptKey !== departmentFilter) {
+        return false;
+      }
+
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
         const matchesSubject = t.subject.toLowerCase().includes(query);
         const matchesNumber = t.ticketNumber?.toLowerCase().includes(query);
-        const matchesCategory = t.category.toLowerCase().includes(query);
-        if (!matchesSubject && !matchesNumber && !matchesCategory) return false;
+        const matchesDept = getTicketCategoryLabel(deptKey).toLowerCase().includes(query);
+        if (!matchesSubject && !matchesNumber && !matchesDept) return false;
       }
 
       return true;
     });
-  }, [safeTickets, activeTab, searchQuery]);
-
-  const counts = useMemo(() => {
-    return {
-      all: safeTickets.length,
-      active: safeTickets.filter((t) => !['RESOLVED', 'CLOSED', 'ESCALATED_TO_ADMIN'].includes(t.status)).length,
-      escalated: safeTickets.filter((t) => t.status === 'ESCALATED_TO_ADMIN').length,
-      resolved: safeTickets.filter((t) => ['RESOLVED', 'CLOSED'].includes(t.status)).length,
-    };
-  }, [safeTickets]);
+  }, [safeTickets, activeTab, departmentFilter, searchQuery]);
 
   if (loading) {
     return (
@@ -124,126 +169,223 @@ export const CustomerTicketsPage: React.FC = () => {
   return (
     <AccountLayout>
       <div className="web-tickets-page">
-      <div className="web-tickets-header">
-        <div className="web-tickets-title-wrap">
-          <h1>Müştəri Dəstəyi və Müraciətlər</h1>
-          <p>Ləğvetmə, pulun geri qaytarılması, bilet dəyişimi və rəsmi şikayətləriniz</p>
+        <div className="web-tickets-header">
+          <div className="web-tickets-title-wrap">
+            <h1>Biletlərim</h1>
+            <p>Dəstək müraciətləriniz, şöbələr üzrə cavablar və geri ödəniş statusları</p>
+          </div>
+
+          <Link to="/account/tickets/new" className="web-ticket-btn-primary">
+            <Plus size={18} />
+            <span>Yeni Bilet Aç</span>
+          </Link>
         </div>
 
-        <Link to="/account/tickets/new" className="web-ticket-btn-primary">
-          <Plus size={18} />
-          <span>Yeni Müraciət Yarat</span>
-        </Link>
-      </div>
-
-      {error && (
-        <div className="web-ticket-alert-error" style={{ marginBottom: 20 }}>
-          <AlertCircle size={18} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Tabs and Search Bar */}
-      <div className="web-tickets-toolbar">
-        <div className="web-tickets-tabs">
+        {/* 3 KPI Stat Cards: Ümumi, Açıq, Oxunmamış cavab */}
+        <div className="web-tickets-kpi-grid">
           <button
             type="button"
-            className={`web-ticket-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
+            className={`web-ticket-kpi-card ${activeTab === 'ALL' ? 'active' : ''}`}
             onClick={() => setActiveTab('ALL')}
           >
-            Hamısı ({counts.all})
+            <div>
+              <div className="web-ticket-kpi-label">Ümumi</div>
+              <div className="web-ticket-kpi-val">{counts.all}</div>
+            </div>
+            <div className="web-ticket-kpi-icon total">
+              <Inbox size={20} />
+            </div>
           </button>
+
           <button
             type="button"
-            className={`web-ticket-tab-btn ${activeTab === 'ACTIVE' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ACTIVE')}
+            className={`web-ticket-kpi-card ${activeTab === 'ACTIVE_OPEN' ? 'active' : ''}`}
+            onClick={() => setActiveTab(activeTab === 'ACTIVE_OPEN' ? 'ALL' : 'ACTIVE_OPEN')}
           >
-            Aktiv ({counts.active})
+            <div>
+              <div className="web-ticket-kpi-label">Açıq</div>
+              <div className="web-ticket-kpi-val">{counts.activeOpen}</div>
+            </div>
+            <div className="web-ticket-kpi-icon open">
+              <Clock size={20} />
+            </div>
           </button>
+
           <button
             type="button"
-            className={`web-ticket-tab-btn ${activeTab === 'ESCALATED' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ESCALATED')}
+            className={`web-ticket-kpi-card ${activeTab === 'UNREAD' ? 'active' : ''}`}
+            onClick={() => setActiveTab(activeTab === 'UNREAD' ? 'ALL' : 'UNREAD')}
           >
-            Moderasiyada ({counts.escalated})
-          </button>
-          <button
-            type="button"
-            className={`web-ticket-tab-btn ${activeTab === 'RESOLVED' ? 'active' : ''}`}
-            onClick={() => setActiveTab('RESOLVED')}
-          >
-            Həll Olunanlar ({counts.resolved})
+            <div>
+              <div className="web-ticket-kpi-label">Oxunmamış cavab</div>
+              <div className="web-ticket-kpi-val unread-num">{counts.unread}</div>
+            </div>
+            <div className="web-ticket-kpi-icon unread">
+              <MailOpen size={20} />
+            </div>
           </button>
         </div>
 
-        <div className="web-ticket-search-box">
-          <Search size={16} color="#94a3b8" />
-          <input
-            type="text"
-            placeholder="Mövzu və ya bilet nömrəsi ilə axtar..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="web-tickets-card">
-        {filteredTickets.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
-            <LifeBuoy size={44} color="#94a3b8" style={{ marginBottom: 12 }} />
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>
-              {searchQuery ? 'Axtarışa uyğun müraciət tapılmadı' : 'Bu bölmədə aktiv müraciətiniz yoxdur'}
-            </h3>
-            <p style={{ fontSize: '0.9rem', marginBottom: 20 }}>
-              Səyahətinizlə bağlı hər hansı sual, geri qaytarma və ya dəyişiklik tələbiniz varsa, yeni bilet aça bilərsiniz.
-            </p>
-            <Link to="/account/tickets/new" className="web-ticket-btn-primary">
-              <Plus size={18} />
-              <span>Yeni Müraciət Aç</span>
-            </Link>
-          </div>
-        ) : (
-          <div className="web-tickets-list">
-            {filteredTickets.map((t) => (
-              <Link key={t.id} to={`/account/tickets/${t.id}`} className="web-ticket-item-row">
-                <div className="web-ticket-item-main">
-                  <div className="web-ticket-meta-badges">
-                    <span className="web-ticket-badge-code">{t.ticketNumber}</span>
-                    {getStatusBadge(t.status)}
-                    <span className="web-ticket-badge-category">
-                      {getTicketCategoryLabel(t.category)}
-                    </span>
-                    {t.requestedRefund && (
-                      <span className="web-ticket-badge-refund">
-                        {t.requestedRefund} ₼
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="web-ticket-item-title">{t.subject}</h3>
-
-                  <div className="web-ticket-item-submeta">
-                    <span>Cavabdeh: {t.company?.name || 'Müştəri Dəstəyi'}</span>
-                    <span>•</span>
-                    <span>Son yenilənmə: {new Date(t.updatedAt).toLocaleDateString('az-AZ')}</span>
-                    {((t as any).messagesCount ?? (t as any)._count?.messages ?? t.messages?.length ?? 0) > 0 && (
-                      <>
-                        <span>•</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <MessageSquare size={13} />
-                          {(t as any).messagesCount ?? (t as any)._count?.messages ?? t.messages?.length ?? 0} mesaj
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <ChevronRight size={20} color="#94a3b8" />
-              </Link>
-            ))}
+        {error && (
+          <div className="web-ticket-alert-error" style={{ marginBottom: 20 }}>
+            <AlertCircle size={18} />
+            <span>{error}</span>
           </div>
         )}
-      </div>
+
+        {/* Sayğaclı status filtri & Axtarış */}
+        <div className="web-tickets-toolbar">
+          <div className="web-tickets-tabs">
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'ALL' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ALL')}
+            >
+              Hamısı ({counts.all})
+            </button>
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'OPEN' ? 'active' : ''}`}
+              onClick={() => setActiveTab('OPEN')}
+            >
+              Açıq ({counts.open})
+            </button>
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'IN_PROGRESS' ? 'active' : ''}`}
+              onClick={() => setActiveTab('IN_PROGRESS')}
+            >
+              Araşdırılır ({counts.inProgress})
+            </button>
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'ANSWERED' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ANSWERED')}
+            >
+              Cavablandırıldı ({counts.answered})
+            </button>
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'CUSTOMER_REPLY' ? 'active' : ''}`}
+              onClick={() => setActiveTab('CUSTOMER_REPLY')}
+            >
+              Müştəri cavabı ({counts.customerReply})
+            </button>
+            <button
+              type="button"
+              className={`web-ticket-tab-btn ${activeTab === 'CLOSED' ? 'active' : ''}`}
+              onClick={() => setActiveTab('CLOSED')}
+            >
+              Bağlı ({counts.closed})
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+              className="web-ticket-dept-filter"
+            >
+              <option value="ALL">Bütün şöbələr</option>
+              {CUSTOMER_DEPARTMENTS.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="web-ticket-search-box">
+              <Search size={16} color="#94a3b8" />
+              <input
+                type="text"
+                placeholder="Nömrə, mövzu və ya şöbə..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="web-tickets-card">
+          {filteredTickets.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
+              <LifeBuoy size={44} color="#94a3b8" style={{ marginBottom: 12 }} />
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>
+                {searchQuery || activeTab !== 'ALL'
+                  ? 'Seçilmiş filtrə uyğun bilet tapılmadı'
+                  : 'Hələ dəstək biletiniz yoxdur'}
+              </h3>
+              <p style={{ fontSize: '0.9rem', marginBottom: 20 }}>
+                Sifariş, ödəniş, ləğv və ya şikayət üzrə yeni dəstək bileti yarada bilərsiniz.
+              </p>
+              <Link to="/account/tickets/new" className="web-ticket-btn-primary">
+                <Plus size={18} />
+                <span>Yeni Bilet Aç</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="web-tickets-table-scroll">
+              <table className="web-tickets-table">
+                <thead>
+                  <tr>
+                    <th>Şöbə</th>
+                    <th>Nömrə və Mövzu</th>
+                    <th>Status</th>
+                    <th>Son Yenilənmə</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTickets.map((t) => {
+                    const isUnread = Boolean(t.unreadByRequester || t.hasUnreadReply);
+                    return (
+                      <tr
+                        key={t.id}
+                        className={`web-tickets-table-row ${isUnread ? 'unread' : ''}`}
+                        onClick={() => navigate(`/account/tickets/${t.id}`)}
+                      >
+                        <td>
+                          <span className="web-ticket-badge-category">
+                            {getTicketCategoryLabel(t.department || t.category)}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="web-ticket-table-num-row">
+                            {isUnread && (
+                              <span
+                                className="web-ticket-unread-dot"
+                                title="Oxunmamış cavab"
+                                aria-label="Oxunmamış cavab"
+                              />
+                            )}
+                            <span className="web-ticket-badge-code">{t.ticketNumber}</span>
+                            {t.requestedRefund ? (
+                              <span className="web-ticket-badge-refund">{t.requestedRefund} ₼</span>
+                            ) : null}
+                          </div>
+                          <div className="web-ticket-table-subject">{t.subject}</div>
+                        </td>
+                        <td>{getStatusBadge(t.status, t.requesterType)}</td>
+                        <td className="web-ticket-table-date">
+                          <div>{new Date(t.updatedAt).toLocaleDateString('az-AZ')}</div>
+                          <div className="web-ticket-table-time">
+                            {new Date(t.updatedAt).toLocaleTimeString('az-AZ', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <ChevronRight size={18} color="#94a3b8" />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
     </AccountLayout>
   );

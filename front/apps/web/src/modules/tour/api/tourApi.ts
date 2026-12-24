@@ -86,7 +86,10 @@ export const tourApi = {
     return res.data;
   },
 
-  calculatePrice: async (id: string, payload: { seatsCount: number; promoCode?: string }) => {
+  calculatePrice: async (
+    id: string,
+    payload: { seatsCount: number; promoCode?: string; packageId?: string }
+  ) => {
     const res = await axiosClient.post<{ success: boolean; data: PriceCalculationResult }>(
       API_ENDPOINTS.TOURS.CALCULATE_PRICE(id),
       payload

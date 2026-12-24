@@ -127,13 +127,39 @@
   gap: 0.875rem;
 }
 
+.plan-grid-4 {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 0.85fr;
+  gap: 0.875rem;
+}
+
 @media (max-width: 680px) {
   .plan-grid-2,
   .plan-grid-3,
+  .plan-grid-4,
   .plan-commission-preview,
   .plan-permissions-grid {
     grid-template-columns: 1fr !important;
   }
+}
+
+.plan-summary-toggles {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.plan-active-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  font-weight: 600;
+  color: #047857;
+  background: #ecfdf5;
+  padding: 0.3rem 0.65rem;
+  border-radius: 9999px;
 }
 
 .plan-price-summary-bar {
@@ -237,9 +263,46 @@
   box-sizing: border-box;
 }
 
-.plan-quota-box input:disabled {
+.plan-quota-box input:disabled,
+.plan-quota-box input.plan-quota-readonly {
   background: #f1f5f9;
   color: #64748b;
+  cursor: not-allowed;
+}
+
+.plan-quota-box.is-muted {
+  background: #f8fafc;
+}
+
+.plan-quota-unlimited-display {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px dashed #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.plan-quota-helper-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.plan-quota-helper-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .plan-unlimited-btn {
@@ -327,6 +390,29 @@
 
 .plan-autofill-btn:hover {
   background: #dbeafe;
+}
+
+.plan-autosync-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 0.65rem;
+  cursor: pointer;
+}
+
+.plan-autosync-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+}
+
+.plan-features-hint {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: #64748b;
 }
 
 .plan-modal-actions {

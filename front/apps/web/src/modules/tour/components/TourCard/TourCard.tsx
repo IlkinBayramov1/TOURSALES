@@ -1,7 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Star, ShieldCheck, Award, Heart, Bus, PlaneTakeoff, ArrowRight, AlertCircle } from 'lucide-react';
-import { Tour } from '@toursales/types';
+import { Star, ShieldCheck, Award, Heart, Bus, PlaneTakeoff, ArrowRight, AlertCircle, Layers, MapPin } from 'lucide-react';
+import {
+  Tour,
+  getTourRouteRegionLabels,
+  formatTourRouteText,
+  formatVehicleDisplayName,
+  resolveVehicleSpec,
+} from '@toursales/types';
 import { extractImageList } from '@toursales/ui';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import { useFavorites } from '@/shared/context/FavoritesContext';
@@ -25,13 +31,26 @@ export const TourCard: React.FC<TourCardProps> = ({
   const effectiveIsFavorite = isFavoriteProp !== undefined ? isFavoriteProp : checkFavorite(tour.id);
 
   const isDomestic = tour.type === 'DOMESTIC' || tour.category === 'DOMESTIC';
+  const isForeign = tour.type === 'FOREIGN' || tour.category === 'FOREIGN';
+  const tourForRoute = tour.type ? tour : { ...tour, type: tour.category };
+  const routeLabels = getTourRouteRegionLabels(tourForRoute);
+  const showMultiRouteSubtitle = (isDomestic || isForeign) && routeLabels.length > 1;
+  const multiRouteText = showMultiRouteSubtitle ? formatTourRouteText(tourForRoute, 3) : '';
+  const fullRouteTitle = showMultiRouteSubtitle ? formatTourRouteText(tourForRoute) : '';
   
   // Smart Yield Pricing Calculation
+  const isPackagesMode = tour.pricingMode === 'PACKAGES' && Boolean(tour.packages?.length);
   const basePrice = tour.basePrice ?? tour.price ?? 0;
   const currentPrice = tour.dynamicPrice ?? tour.price ?? basePrice;
-  const hasEarlyBirdDiscount = currentPrice < basePrice;
+  const minPackagePrice = isPackagesMode
+    ? Math.min(...tour.packages!.map((pkg) => Number(pkg.dynamicPrice ?? pkg.price ?? 0)))
+    : undefined;
+  const startingPrice = isPackagesMode
+    ? (tour.minPrice ?? minPackagePrice ?? currentPrice)
+    : currentPrice;
+  const hasEarlyBirdDiscount = !isPackagesMode && currentPrice < basePrice;
 
-  const points = Math.max(15, Math.round(currentPrice * 0.05));
+  const points = Math.max(15, Math.round(startingPrice * 0.05));
   const availableSeats = tour.availableSeats;
   const isLowSeats = availableSeats !== undefined && availableSeats > 0 && availableSeats <= 5;
   const isSoldOut = availableSeats !== undefined && availableSeats === 0;
@@ -41,8 +60,42 @@ export const TourCard: React.FC<TourCardProps> = ({
 
   // Transport Type Label
   const hasFlight = Boolean(tour.flightIncluded || tour.hasFlight);
-  const isSprinter = tour.busType === 'SPRINTER' || (tour.capacity && tour.capacity <= 20);
-  const isVip30 = tour.busType === 'VIP_30';
+  const isGenericTransport =
+    !tour.transportType || ['bus', 'flight'].includes(tour.transportType.trim().toLowerCase());
+  const rawTransport = !isGenericTransport
+    ? tour.transportType
+    : tour.busCapacity
+    ? undefined
+    : tour.busType;
+  const vendorHoldCount =
+    tour.vendorHoldCount ?? (Array.isArray(tour.vendorHoldSeats) ? tour.vendorHoldSeats.length : 0);
+  const vehicleSpec = resolveVehicleSpec(
+    rawTransport,
+    tour.busCapacity || tour.capacity || tour.maxParticipants
+  );
+  const rawCapacity = tour.capacity ?? tour.maxParticipants;
+  const totalBusSeats =
+    tour.busCapacity && tour.busCapacity > 0
+      ? tour.busCapacity
+      : rawCapacity !== undefined
+      ? rawCapacity + vendorHoldCount
+      : vehicleSpec.defaultCapacity;
+  const sellableCapacity =
+    tour.busCapacity && tour.busCapacity > 0
+      ? Math.max(0, tour.busCapacity - vendorHoldCount)
+      : (rawCapacity ?? Math.max(0, totalBusSeats - vendorHoldCount));
+  const dynamicVehicleLabel = formatVehicleDisplayName(vehicleSpec, sellableCapacity, true);
+  const vehicleLabel =
+    vendorHoldCount > 0 || sellableCapacity !== vehicleSpec.defaultCapacity || !tour.vehicleLabel
+      ? dynamicVehicleLabel
+      : tour.vehicleLabel;
+  const outboundAirline = tour.flightDetails?.outbound?.airline?.trim();
+  const flightBadgeText = outboundAirline ? `Uçuş Daxil · ${outboundAirline}` : 'Uçuş Daxil';
+  const transportTitle = hasFlight
+    ? flightBadgeText
+    : vendorHoldCount > 0
+    ? `${vehicleLabel} · ${sellableCapacity} satış yeri (${vendorHoldCount} xidməti yer)`
+    : vehicleLabel;
 
   const FALLBACK_TOUR_IMAGE = 'https://images.unsplash.com/photo-1548777123-e216912df7d8?auto=format&fit=crop&q=80&w=600';
   const tourImage = extractImageList(tour.images, [FALLBACK_TOUR_IMAGE])[0];
@@ -78,6 +131,12 @@ export const TourCard: React.FC<TourCardProps> = ({
           <span className="web-floating-card-badge">
             {isDomestic ? 'Daxili Tur' : 'Xarici Tur'}
           </span>
+          {isPackagesMode && (
+            <span className="web-floating-card-badge web-floating-packages-badge">
+              <Layers size={11} strokeWidth={2} />
+              <span>{tour.packages!.length} paket</span>
+            </span>
+          )}
         </div>
 
         {/* Wishlist Button */}
@@ -107,9 +166,9 @@ export const TourCard: React.FC<TourCardProps> = ({
               <span>Yerlər dolub</span>
             </div>
           ) : (
-            <div className="web-transport-badge">
+            <div className="web-transport-badge" title={transportTitle}>
               {hasFlight ? <PlaneTakeoff size={12} strokeWidth={1.75} /> : <Bus size={12} strokeWidth={1.75} />}
-              <span>{hasFlight ? 'Uçuş Daxil' : isSprinter ? 'VIP Sprinter' : isVip30 ? 'VIP Neoplan' : 'Komfort Avtobus'}</span>
+              <span>{hasFlight ? flightBadgeText : vehicleLabel}</span>
             </div>
           )}
 
@@ -138,6 +197,13 @@ export const TourCard: React.FC<TourCardProps> = ({
           <Link to={`/tours/${tour.id}`}>{tour.title}</Link>
         </h3>
 
+        {showMultiRouteSubtitle && multiRouteText && (
+          <div className="web-tour-route-subtitle" title={fullRouteTitle}>
+            <MapPin size={13} strokeWidth={1.85} />
+            <span>{multiRouteText}</span>
+          </div>
+        )}
+
         <div className="web-tour-calendar-timeline">
           {hasFlight ? <PlaneTakeoff size={14} strokeWidth={1.75} /> : <Bus size={14} strokeWidth={1.75} />}
           <span>{tour.startDate ? formatDate(tour.startDate) : 'Hər həftəsonu'}</span>
@@ -157,7 +223,7 @@ export const TourCard: React.FC<TourCardProps> = ({
             ) : (
               <>
                 <span>Başlayan qiymətlərlə</span>
-                <h4>{formatPrice(currentPrice)}</h4>
+                <h4>{formatPrice(startingPrice)}</h4>
               </>
             )}
           </div>

@@ -70,9 +70,18 @@ export interface ManifestSummary {
     price?: number;
     currency?: string;
     maxParticipants?: number;
+    busCapacity?: number;
+    totalCapacity?: number;
+    sellableCapacity?: number;
+    vendorHoldCount?: number;
+    emptySeatsCount?: number;
     destinationCountry?: string;
   } | null;
   totalSeats: number;
+  totalCapacity?: number;
+  sellableCapacity?: number;
+  vendorHoldCount?: number;
+  emptySeatsCount?: number;
   checkedInCount: number;
   passengers: ManifestPassenger[];
 }

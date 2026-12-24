@@ -6,11 +6,13 @@ import './DynamicPriceBreakdown.css';
 interface DynamicPriceBreakdownProps {
   breakdown: PriceCalculationResult | null;
   seatsCount: number;
+  packageName?: string | null;
 }
 
 export const DynamicPriceBreakdown: React.FC<DynamicPriceBreakdownProps> = ({
   breakdown,
   seatsCount,
+  packageName,
 }) => {
   const { format } = useCurrency();
 
@@ -27,13 +29,18 @@ export const DynamicPriceBreakdown: React.FC<DynamicPriceBreakdownProps> = ({
   const earlyBirdDiscount = Number(breakdown.earlyBirdDiscount || 0);
   const loyaltyDiscount = Number(breakdown.loyaltyDiscount || 0);
   const promoDiscount = Number(breakdown.promoDiscount || (breakdown as any).promoDiscountAZN || 0);
+  const effectivePackageName = breakdown.packageName || packageName || null;
 
   return (
     <div className="web-price-breakdown-box">
       <h4 className="web-breakdown-heading">Qiymət Hesablaması</h4>
 
       <div className="web-breakdown-row">
-        <span>Baza qiymət ({seatsCount} oturacaq)</span>
+        <span>
+          {effectivePackageName
+            ? `${effectivePackageName} (${seatsCount} oturacaq)`
+            : `Baza qiymət (${seatsCount} oturacaq)`}
+        </span>
         <span>{format(subtotal)}</span>
       </div>
 

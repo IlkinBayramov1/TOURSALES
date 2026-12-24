@@ -4,6 +4,8 @@ import geofenceService from './geofence.service.js';
 import i18nService from './i18n.service.js';
 import env from '../../config/env.js';
 import ApiError from '../../core/api.error.js';
+import { AZ_REGIONS_CATALOG, AZ_DEPARTURE_CITIES, getAzRegionsGrouped } from '../../config/azRegions.js';
+import { VEHICLE_CATALOG } from '../../config/vehicles.js';
 
 class CommonController {
   getCurrencies = asyncHandler(async (req, res) => {
@@ -76,6 +78,28 @@ class CommonController {
         originalName: req.file.originalname,
         size: req.file.size,
         mimetype: req.file.mimetype
+      }
+    });
+  });
+
+  getAzRegions = asyncHandler(async (_req, res) => {
+    return res.json({
+      status: 'success',
+      msg: 'Azərbaycan rayon və şəhər kataloqu gətirildi',
+      data: {
+        regions: AZ_REGIONS_CATALOG,
+        groups: getAzRegionsGrouped(),
+        departureCities: AZ_DEPARTURE_CITIES,
+      }
+    });
+  });
+
+  getVehicles = asyncHandler(async (_req, res) => {
+    return res.json({
+      status: 'success',
+      msg: 'Nəqliyyat vasitələri kataloqu gətirildi',
+      data: {
+        vehicles: VEHICLE_CATALOG,
       }
     });
   });

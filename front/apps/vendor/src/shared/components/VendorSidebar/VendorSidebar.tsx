@@ -8,15 +8,10 @@ import {
   CreditCard,
   ShieldCheck,
   Megaphone,
-  Key,
   Building2,
   UserCheck,
-  Building,
-  BedDouble,
   MessageSquare,
   LifeBuoy,
-  Briefcase,
-  BarChart3,
   LogOut,
   ChevronRight,
   ExternalLink,
@@ -48,24 +43,19 @@ export const VendorSidebar: React.FC<VendorSidebarProps> = ({
   onCloseMobile,
 }) => {
   const { company, logout, activeAgencyRole, simulationRole } = useVendorAuth();
-  const { unreadChatCount } = useVendorNotifications();
+  const { unreadChatCount, unreadTicketsCount } = useVendorNotifications();
 
   const navItems: NavItem[] = [
     { to: '/', label: 'İdarə Paneli', icon: <LayoutDashboard size={18} strokeWidth={1.75} />, end: true, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
-    { to: '/guide', label: 'Bələdçi Portalı', icon: <UserCheck size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'GUIDE'] },
-    { to: '/bookings', label: 'Sifarişlər & Minik', icon: <Users size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE'] },
+    { to: '/bookings', label: 'Sifarişlər', icon: <Users size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE'] },
+    { to: '/boarding', label: 'Minik', icon: <UserCheck size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'GUIDE'] },
     { to: '/tours', label: 'Turların İdarəsi', icon: <Compass size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
-    { to: '/tenders', label: 'Tender Masası (Fərdi)', icon: <Briefcase size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
-    { to: '/hotels', label: 'Otellər & Otaqlar', icon: <Building size={18} strokeWidth={1.75} />, end: true, allowedRoles: ['OWNER', 'MANAGER'] },
-    { to: '/hotels/bookings', label: 'Otel Qonaqları', icon: <BedDouble size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
     { to: '/chat', label: 'Müştəri Çatı', icon: <MessageSquare size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'], badge: unreadChatCount },
-    { to: '/tickets', label: 'Dəstək Biletləri', icon: <LifeBuoy size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
-    { to: '/analytics', label: 'Dərin Analitika & Yield', icon: <BarChart3 size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
+    { to: '/tickets', label: 'Dəstək Biletləri', icon: <LifeBuoy size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'], badge: unreadTicketsCount },
     { to: '/finance', label: 'Maliyyə & Balans', icon: <Wallet size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'ACCOUNTANT'] },
     { to: '/subscription', label: 'Abunəlik Planı', icon: <CreditCard size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'ACCOUNTANT'] },
     { to: '/team', label: 'Komanda & Girişlər', icon: <ShieldCheck size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
     { to: '/ads', label: 'Reklam Kampaniyaları', icon: <Megaphone size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER'] },
-    { to: '/api-keys', label: 'API Açar İdarəsi', icon: <Key size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER'] },
     { to: '/profile', label: 'Şirkət Profili', icon: <Building2 size={18} strokeWidth={1.75} />, allowedRoles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
   ];
 

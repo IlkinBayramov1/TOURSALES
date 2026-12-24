@@ -46,7 +46,7 @@ export const AdminLoginPage: React.FC = () => {
       setLoading(true);
       setError(null);
       await verify2FA(tempToken, twoFactorCode.trim());
-      navigate('/');
+      navigate('/disputes');
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, '2FA kodu yanlışdır'));
     } finally {
@@ -65,7 +65,7 @@ export const AdminLoginPage: React.FC = () => {
             <span>TOURSALES</span>
           </div>
           <h1 className="admin-login-title">
-            {twoFactorStep ? 'İki Mərhələli Doğrulama (2FA)' : 'SuperAdmin Girişi'}
+            {twoFactorStep ? 'İki Mərhələli Doğrulama (2FA)' : 'Admin & Support Girişi'}
           </h1>
           <p className="admin-login-subtitle">
             {twoFactorStep

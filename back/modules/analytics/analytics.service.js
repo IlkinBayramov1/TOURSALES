@@ -1,4 +1,9 @@
 import prisma from '../../config/db.js';
+import ApiError from '../../core/api.error.js';
+import { ROLES } from '../../config/constants.js';
+import { resolveCompanyPlan, getPlanEntitlements } from '../subscriptions/plan.helper.js';
+import { resolveTourCapacity, computeOccupiedSeatsCount } from '../tours/seat.service.js';
+import { OCCUPYING_BOOKING_STATUSES } from '../../config/vehicles.js';
 
 function getDateFilter(period) {
   if (!period || period === 'ALL') return null;
@@ -32,7 +37,7 @@ export const analyticsService = {
     const dateFilter = getDateFilter(period);
     const whereClause = {
       deletedAt: null,
-      status: { notIn: ['CANCELLED', 'REJECTED'] },
+      status: { in: OCCUPYING_BOOKING_STATUSES },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
     if (companyId) {
@@ -119,12 +124,13 @@ export const analyticsService = {
         bookings: {
           where: {
             deletedAt: null,
-            status: { notIn: ['CANCELLED', 'REJECTED'] },
+            status: { in: OCCUPYING_BOOKING_STATUSES },
             ...(dateFilter ? { bookingDate: dateFilter } : {}),
           },
           select: {
             id: true,
             seats: true,
+            busSeatNumber: true,
             totalAmount: true,
             paidAmount: true,
             transactions: {
@@ -144,9 +150,14 @@ export const analyticsService = {
     });
 
     const routeStats = tours.map((tour) => {
-      const totalCapacity = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? 48 : 30);
-      const bookedSeats = tour.bookings.reduce((sum, b) => sum + (b.seats || 1), 0);
-      const occupancyRate = totalCapacity > 0 ? Math.min(100, Math.round((bookedSeats / totalCapacity) * 100)) : 0;
+      const {
+        busCapacity,
+        sellableCapacity,
+        vendorHoldCount
+      } = resolveTourCapacity(tour);
+      const totalCapacity = sellableCapacity;
+      const bookedSeats = computeOccupiedSeatsCount(tour.bookings);
+      const occupancyRate = sellableCapacity > 0 ? Math.min(100, Math.round((bookedSeats / sellableCapacity) * 100)) : 0;
 
       let revenue = 0;
       let commission = 0;
@@ -175,6 +186,9 @@ export const analyticsService = {
         title: tour.title,
         type: tour.type,
         basePrice: Number(tour.price || 0),
+        busCapacity,
+        sellableCapacity,
+        vendorHoldCount,
         totalCapacity,
         bookedSeats,
         occupancyRate,
@@ -221,7 +235,7 @@ export const analyticsService = {
     const dateFilter = getDateFilter(period);
     const whereClause = {
       deletedAt: null,
-      status: { notIn: ['CANCELLED', 'REJECTED'] },
+      status: { in: OCCUPYING_BOOKING_STATUSES },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
     if (companyId) {
@@ -302,7 +316,7 @@ export const analyticsService = {
     const dateFilter = getDateFilter(period);
     const whereClause = {
       deletedAt: null,
-      status: { notIn: ['CANCELLED', 'REJECTED'] },
+      status: { in: OCCUPYING_BOOKING_STATUSES },
       ...(dateFilter ? { bookingDate: dateFilter } : {}),
     };
     if (companyId) {
@@ -358,7 +372,22 @@ export const analyticsService = {
   },
 
   // 5. Company-specific Yield Audit Logs & Uplift
-  getYieldLogs: async (companyId, limit = 50) => {
+  getYieldLogs: async (companyId, limit = 50, actorRole = null) => {
+    if (companyId && actorRole !== ROLES.SUPERADMIN) {
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        include: { plan: true },
+      });
+      if (!company || company.deletedAt) {
+        throw ApiError.notFound('Şirkət tapılmadı.');
+      }
+      const plan = await resolveCompanyPlan(company);
+      const { canUseYieldAnalytics } = getPlanEntitlements(plan);
+      if (!canUseYieldAnalytics) {
+        throw ApiError.forbidden('Dərin Yield Analitikası Peşəkar (Pro) və yuxarı planlarda aktivdir.');
+      }
+    }
+
     let tourIds = undefined;
     const tourMap = new Map();
 

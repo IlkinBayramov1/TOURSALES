@@ -38,6 +38,23 @@
   line-height: 1.3;
 }
 
+.web-voucher-route-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.65rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.8125rem;
+}
+
+.web-voucher-route-row svg {
+  flex-shrink: 0;
+}
+
 .web-voucher-agency {
   display: flex;
   align-items: center;
@@ -67,6 +84,36 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.web-voucher-item-full {
+  grid-column: 1 / -1;
+}
+
+.web-voucher-flight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.web-voucher-flight-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.web-voucher-flight-tag {
+  font-weight: 700;
+  color: #1d4ed8;
+  white-space: nowrap;
 }
 
 .web-voucher-item-label {
@@ -223,4 +270,120 @@
   font-size: 1.25rem;
   font-weight: 800;
   color: var(--success-600, #16a34a);
+}
+
+.web-voucher-package-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg, 0.75rem);
+  padding: 1.125rem 1.25rem;
+  margin-bottom: 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.web-voucher-package-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.web-voucher-package-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text-primary, #0f172a);
+}
+
+.web-voucher-package-inclusions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.web-voucher-package-inclusions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary, #334155);
+  line-height: 1.4;
+}
+
+.web-voucher-package-check {
+  color: #10b981;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.web-voucher-transfers-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg, 0.75rem);
+  padding: 1.125rem 1.25rem;
+  margin-bottom: 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.web-voucher-transfers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.web-voucher-transfer-row {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.web-voucher-transfer-route {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  color: var(--text-primary, #0f172a);
+}
+
+.web-voucher-transfer-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.web-voucher-transfer-badge {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-weight: 700;
+}
+
+.web-voucher-transfer-time {
+  color: var(--text-secondary, #475569);
+  font-weight: 600;
+}
+
+.web-voucher-transfer-notes {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted, #64748b);
 }

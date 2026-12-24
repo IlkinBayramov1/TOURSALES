@@ -15,7 +15,14 @@ import {
   Info
 } from 'lucide-react';
 import { Button, Spinner } from '@toursales/ui';
-import { Tour } from '@toursales/types';
+import {
+  Tour,
+  VehicleSeatLayout,
+  VendorHoldSeatItem,
+  resolveVehicleSpec,
+  groupSeatsIntoLayoutRows,
+  formatVehicleDisplayName,
+} from '@toursales/types';
 import { tourManageApi } from '../../api/tourManageApi';
 import { vendorSocketService } from '@/shared/services/vendorSocketService';
 import './SeatMatrixModal.css';
@@ -36,6 +43,8 @@ export interface SeatUpdatedPayload {
   availableSeats: number;
   vendorHoldCount: number;
   bookedCount?: number;
+  vehicleLabel?: string;
+  vendorHoldSeats?: VendorHoldSeatItem[];
 }
 
 interface SeatMatrixModalProps {
@@ -68,6 +77,9 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
 }) => {
   const [matrix, setMatrix] = useState<SeatItem[]>([]);
   const [capacity, setCapacity] = useState<number>(tour?.busCapacity ?? tour?.capacity ?? 48);
+  const [busType, setBusType] = useState<string>(tour?.transportType || tour?.busType || 'STANDARD_48');
+  const [vehicleLabel, setVehicleLabel] = useState<string>(tour?.vehicleLabel || '');
+  const [seatLayout, setSeatLayout] = useState<VehicleSeatLayout | null>(tour?.seatLayout ?? null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +94,8 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
   matrixRef.current = matrix;
   const capacityRef = useRef<number>(capacity);
   capacityRef.current = capacity;
+  const busTypeRef = useRef<string>(busType);
+  busTypeRef.current = busType;
   const onSeatUpdatedRef = useRef(onSeatUpdated);
   onSeatUpdatedRef.current = onSeatUpdated;
 
@@ -89,11 +103,17 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
     targetTourId: string,
     nextMatrix: SeatItem[],
     busCap: number,
-    override?: Partial<SeatUpdatedPayload & { sellableCapacity?: number }>
+    override?: Partial<SeatUpdatedPayload & { sellableCapacity?: number; busType?: string; transportType?: string }>
   ): SeatUpdatedPayload => {
+    const nextVendorHoldSeats: VendorHoldSeatItem[] = nextMatrix
+      .filter((s) => s.status === 'LOCKED' && s.isVendorHold)
+      .map((s) => ({
+        seatNumber: s.seatNumber,
+        reason: s.holdReason ?? null,
+      }))
+      .sort((a, b) => a.seatNumber - b.seatNumber);
     const nextVendorHoldCount =
-      override?.vendorHoldCount ??
-      nextMatrix.filter((s) => s.status === 'LOCKED' && s.isVendorHold).length;
+      override?.vendorHoldCount ?? nextVendorHoldSeats.length;
     const nextBookedCount =
       override?.bookedCount ??
       nextMatrix.filter((s) => s.status === 'BOOKED').length;
@@ -107,6 +127,19 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
       override?.availableSeats ??
       nextMatrix.filter((s) => s.status === 'AVAILABLE').length;
 
+    const cleanHint = (val?: string | null) => {
+      const s = String(val || '').trim();
+      return s && s.toLowerCase() !== 'bus' ? s : undefined;
+    };
+    const specHint =
+      cleanHint(override?.transportType) ||
+      cleanHint(override?.busType) ||
+      cleanHint(busTypeRef.current) ||
+      cleanHint(tour?.transportType) ||
+      cleanHint(tour?.busType);
+    const spec = resolveVehicleSpec(specHint, busCap);
+    const nextVehicleLabel = formatVehicleDisplayName(spec, nextCapacity);
+
     return {
       tourId: targetTourId,
       busCapacity: busCap,
@@ -115,6 +148,8 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
       availableSeats: nextAvailable,
       vendorHoldCount: nextVendorHoldCount,
       bookedCount: nextBookedCount,
+      vehicleLabel: nextVehicleLabel,
+      vendorHoldSeats: nextVendorHoldSeats,
     };
   };
 
@@ -125,18 +160,53 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
     }, 3500);
   };
 
+  const resolveVehicleMeta = (
+    busCap: number,
+    rawTransport?: string | null,
+    rawBusType?: string | null,
+    rawLabel?: string | null,
+    rawLayout?: VehicleSeatLayout | null
+  ) => {
+    const clean = (val?: string | null) => {
+      const s = String(val || '').trim();
+      return s && s.toLowerCase() !== 'bus' ? s : undefined;
+    };
+    const hint =
+      clean(rawTransport) ||
+      clean(tour?.transportType) ||
+      clean(rawBusType) ||
+      clean(tour?.busType);
+    const spec = resolveVehicleSpec(hint, busCap);
+    return {
+      busType: spec.code,
+      vehicleLabel: rawLabel || tour?.vehicleLabel || spec.name,
+      seatLayout: rawLayout || tour?.seatLayout || spec.seatLayout,
+    };
+  };
+
   const fetchMatrix = async () => {
     if (!tour?.id) return;
     try {
       setLoading(true);
       setError(null);
       const data = await tourManageApi.getSeatMatrix(tour.id);
-      const fetchedMatrix = (data.matrix as SeatItem[]) || [];
+      const fetchedMatrix = (data.matrix as SeatItem[]) || (data.seats as SeatItem[]) || [];
       const busCap = data.busCapacity || data.totalSeats || tour.busCapacity || tour.capacity || 48;
+      const meta = resolveVehicleMeta(
+        busCap,
+        data.transportType,
+        data.busType,
+        data.vehicleLabel,
+        data.seatLayout
+      );
       matrixRef.current = fetchedMatrix;
       capacityRef.current = busCap;
+      busTypeRef.current = meta.busType;
       setMatrix(fetchedMatrix);
       setCapacity(busCap);
+      setBusType(meta.busType);
+      setVehicleLabel(meta.vehicleLabel);
+      setSeatLayout(meta.seatLayout);
       // Keep selectedSeat in sync if already selected
       setSelectedSeat((prevSelected) => {
         if (!prevSelected) return null;
@@ -156,8 +226,19 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
   useEffect(() => {
     if (isOpen && tour?.id) {
       const initialBusCap = tour.busCapacity ?? tour.capacity ?? 48;
+      const initialMeta = resolveVehicleMeta(
+        initialBusCap,
+        tour.transportType,
+        tour.busType,
+        tour.vehicleLabel,
+        tour.seatLayout
+      );
       setCapacity(initialBusCap);
+      setBusType(initialMeta.busType);
+      setVehicleLabel(initialMeta.vehicleLabel);
+      setSeatLayout(initialMeta.seatLayout);
       capacityRef.current = initialBusCap;
+      busTypeRef.current = initialMeta.busType;
       setMatrix([]);
       matrixRef.current = [];
       setSelectedSeat(null);
@@ -174,7 +255,11 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
         const prevMatrix = matrixRef.current;
         if (prevMatrix.length === 0) return;
 
-        const seatSet = new Set<number>(payload.seatNumbers);
+        const seatSet = new Set<number>(
+          payload.seatNumbers
+            .map((n: any) => Number(n))
+            .filter((n: number) => Number.isInteger(n) && n > 0)
+        );
         const nextMatrix = prevMatrix.map((s) =>
           seatSet.has(s.seatNumber) && s.status !== 'BOOKED' ? mapSeat(s) : s
         );
@@ -236,15 +321,74 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
   const availableCount = matrix.filter((s) => s.status === 'AVAILABLE').length;
   const bookedCount = matrix.filter((s) => s.status === 'BOOKED').length;
   const matrixVendorHoldCount = matrix.filter((s) => s.status === 'LOCKED' && s.isVendorHold).length;
-  const vendorHoldCount = loading && matrix.length === 0 ? (tour.vendorHoldCount || 0) : matrixVendorHoldCount;
+  const vendorHoldCount =
+    loading && matrix.length === 0
+      ? (tour.vendorHoldCount ?? tour.vendorHoldSeats?.length ?? 0)
+      : matrixVendorHoldCount;
   const tempLockedCount = matrix.filter((s) => s.status === 'LOCKED' && !s.isVendorHold).length;
   const sellableCapacity = Math.max(0, capacity - vendorHoldCount);
   const occupancyPercent = sellableCapacity > 0
     ? Math.min(100, Math.round((bookedCount / sellableCapacity) * 100))
     : 0;
 
-  const isSprinter = capacity <= 20;
-  const isVip = capacity > 20 && capacity <= 32;
+  const resolvedSpec = resolveVehicleSpec(
+    busType && busType.toLowerCase() !== 'bus' ? busType : undefined,
+    capacity
+  );
+  const resolvedLayout = seatLayout || resolvedSpec.seatLayout;
+  const resolvedVehicleLabel = formatVehicleDisplayName(resolvedSpec, sellableCapacity);
+  const layoutRows = groupSeatsIntoLayoutRows(matrix, resolvedLayout);
+
+  const renderSeatBox = (s: SeatItem) => {
+    const isBooked = s.status === 'BOOKED';
+    const isVendorHold = s.status === 'LOCKED' && !!s.isVendorHold;
+    const isTempLocked = s.status === 'LOCKED' && !s.isVendorHold;
+    const isSelected = selectedSeat?.seatNumber === s.seatNumber;
+
+    let seatClass = 'available';
+    if (isBooked) seatClass = 'booked';
+    else if (isVendorHold) seatClass = 'vendor-hold';
+    else if (isTempLocked) seatClass = 'temp-locked';
+
+    return (
+      <div
+        key={s.seatNumber}
+        className={`bus-seat-box ${seatClass} ${isSelected ? 'selected' : ''}`}
+        onClick={() => setSelectedSeat(isSelected ? null : s)}
+        title={`Oturacaq #${s.seatNumber} — ${
+          isBooked
+            ? 'Sərnişin bronu'
+            : isVendorHold
+            ? `Xidməti Yer (${s.holdReason || 'Bələdçi'})`
+            : isTempLocked
+            ? 'Müştəri səbətində (5 dəq)'
+            : 'Satışa açıqdır (Klikləyərək idarə edin)'
+        }`}
+      >
+        <span className="seat-num">#{s.seatNumber}</span>
+        <div className="seat-icon-wrap">
+          {isBooked ? (
+            <Users size={14} />
+          ) : isVendorHold ? (
+            <ShieldCheck size={14} />
+          ) : isTempLocked ? (
+            <Lock size={14} />
+          ) : (
+            <CheckCircle2 size={14} />
+          )}
+        </div>
+        <span className="seat-status-tag">
+          {isBooked
+            ? 'Dolu'
+            : isVendorHold
+            ? 'Xidmət'
+            : isTempLocked
+            ? 'Səbət'
+            : 'Boş'}
+        </span>
+      </div>
+    );
+  };
 
   // Toggle Vendor Seat Lock (Service / VIP / Guide Hold)
   const handleToggleVendorHold = async () => {
@@ -280,6 +424,19 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
         capacityRef.current = payload.busCapacity;
         setCapacity(payload.busCapacity);
       }
+      if (payload?.busType || payload?.vehicleLabel || payload?.seatLayout) {
+        const nextMeta = resolveVehicleMeta(
+          payload?.busCapacity ?? capacity,
+          undefined,
+          payload?.busType,
+          payload?.vehicleLabel,
+          payload?.seatLayout
+        );
+        busTypeRef.current = nextMeta.busType;
+        setBusType(nextMeta.busType);
+        setVehicleLabel(nextMeta.vehicleLabel);
+        setSeatLayout(nextMeta.seatLayout);
+      }
 
       onSeatUpdated?.(
         buildSeatUpdate(payload?.tourId || tour.id, nextMatrix, nextBusCap, payload)
@@ -314,6 +471,10 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
                 <strong>{tour.title}</strong> — {formatAzDate(tour.startDate)}
               </p>
               <p className="seat-matrix-capacity-meta">
+                <span className="seat-matrix-vehicle-pill">
+                  {resolvedVehicleLabel} • {resolvedLayout.code} sxem
+                </span>
+                <span>•</span>
                 Avtobus: <strong>{capacity} yer</strong> • Satışa açıq limit:{' '}
                 <strong className={vendorHoldCount > 0 ? 'sellable-limit-adjusted' : ''}>
                   {sellableCapacity} nəfər
@@ -423,65 +584,52 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({
                   </div>
                 </div>
 
-                {/* Seat Matrix Grid */}
+                {/* Seat Matrix Rows */}
                 <div className="bus-interior">
                   <div className="aisle-guide-label">
                     <span>← SOL CƏRGƏ</span>
-                    <span className="aisle-text">DƏHLİZ</span>
+                    <span className="aisle-text">DƏHLİZ ({resolvedLayout.code})</span>
                     <span>SAĞ CƏRGƏ →</span>
                   </div>
 
-                  <div className={`bus-seats-grid ${isSprinter ? 'sprinter-layout' : isVip ? 'vip-layout' : 'standard-layout'}`}>
-                    {matrix.map((s) => {
-                      const isBooked = s.status === 'BOOKED';
-                      const isVendorHold = s.status === 'LOCKED' && !!s.isVendorHold;
-                      const isTempLocked = s.status === 'LOCKED' && !s.isVendorHold;
-                      const isSelected = selectedSeat?.seatNumber === s.seatNumber;
-
-                      let seatClass = 'available';
-                      if (isBooked) seatClass = 'booked';
-                      else if (isVendorHold) seatClass = 'vendor-hold';
-                      else if (isTempLocked) seatClass = 'temp-locked';
-
-                      return (
+                  <div className="bus-rows-flex">
+                    {layoutRows.map((row) => (
+                      <div key={row.rowNumber} className="bus-layout-row">
                         <div
-                          key={s.seatNumber}
-                          className={`bus-seat-box ${seatClass} ${isSelected ? 'selected' : ''}`}
-                          onClick={() => setSelectedSeat(isSelected ? null : s)}
-                          title={`Oturacaq #${s.seatNumber} — ${
-                            isBooked
-                              ? 'Sərnişin bronu'
-                              : isVendorHold
-                              ? `Xidməti Yer (${s.holdReason || 'Bələdçi'})`
-                              : isTempLocked
-                              ? 'Müştəri səbətində (5 dəq)'
-                              : 'Satışa açıqdır (Klikləyərək idarə edin)'
-                          }`}
+                          className="bus-layout-side left"
+                          style={{ '--seat-cols': resolvedLayout.leftCols } as React.CSSProperties}
                         >
-                          <span className="seat-num">#{s.seatNumber}</span>
-                          <div className="seat-icon-wrap">
-                            {isBooked ? (
-                              <Users size={14} />
-                            ) : isVendorHold ? (
-                              <ShieldCheck size={14} />
-                            ) : isTempLocked ? (
-                              <Lock size={14} />
-                            ) : (
-                              <CheckCircle2 size={14} />
-                            )}
-                          </div>
-                          <span className="seat-status-tag">
-                            {isBooked
-                              ? 'Dolu'
-                              : isVendorHold
-                              ? 'Xidmət'
-                              : isTempLocked
-                              ? 'Səbət'
-                              : 'Boş'}
-                          </span>
+                          {row.leftSeats.map((s) => renderSeatBox(s))}
+                          {Array.from({
+                            length: Math.max(0, resolvedLayout.leftCols - row.leftSeats.length),
+                          }).map((_, idx) => (
+                            <div
+                              key={`empty-l-${row.rowNumber}-${idx}`}
+                              className="bus-seat-placeholder"
+                            />
+                          ))}
                         </div>
-                      );
-                    })}
+
+                        <div className="bus-layout-aisle">
+                          <span className="bus-layout-row-num">{row.rowNumber}</span>
+                        </div>
+
+                        <div
+                          className="bus-layout-side right"
+                          style={{ '--seat-cols': resolvedLayout.rightCols } as React.CSSProperties}
+                        >
+                          {row.rightSeats.map((s) => renderSeatBox(s))}
+                          {Array.from({
+                            length: Math.max(0, resolvedLayout.rightCols - row.rightSeats.length),
+                          }).map((_, idx) => (
+                            <div
+                              key={`empty-r-${row.rowNumber}-${idx}`}
+                              className="bus-seat-placeholder"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
 

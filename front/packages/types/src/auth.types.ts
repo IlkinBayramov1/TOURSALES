@@ -2,6 +2,8 @@ export type UserRole =
   | 'User'
   | 'Vendor'
   | 'SuperAdmin'
+  | 'SupportLead'
+  | 'SupportAgent'
   | 'CUSTOMER'
   | 'VENDOR'
   | 'ADMIN'
@@ -16,6 +18,8 @@ export interface User {
   phoneNumber?: string;
   role: UserRole;
   agencyRole?: string | null;
+  supportDepartments?: string | string[] | null;
+  refundApprovalLimit?: number | string | null;
   isTwoFactorEnabled?: boolean;
   twoFactorEnabled?: boolean;
   companyId?: string | null;

@@ -516,7 +516,7 @@ export const HotelDetailsPage: React.FC = () => {
               }}
             >
               <MessageCircle size={16} strokeWidth={1.75} />
-              <span>Onlayn Çat Başlat</span>
+              <span>Agentliyə yaz</span>
             </button>
           </div>
         </aside>

@@ -1,24 +1,30 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { 
-  X, 
-  Printer, 
-  Search, 
-  CheckCircle2, 
-  Circle, 
-  AlertCircle, 
-  Bus, 
-  Calendar, 
-  MapPin, 
+import {
+  X,
+  Printer,
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  Bus,
+  Calendar,
+  MapPin,
   RefreshCw,
   Lock,
   Phone,
   Mail,
-  UserCheck
+  UserCheck,
+  RotateCcw,
 } from 'lucide-react';
 import { Spinner } from '@toursales/ui';
 import { vendorDashboardApi, ManifestSummary, ManifestPassenger } from '../../api/vendorDashboardApi';
-import { vendorBookingApi } from '../../../bookings/api/vendorBookingApi';
+import {
+  vendorBookingApi,
+  isTourNotTodayByDates,
+  formatShortAzDate,
+} from '../../../bookings/api/vendorBookingApi';
 import { useVendorToast } from '../../../../shared/context/VendorToastContext';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import './QuickManifestModal.css';
 
 export interface QuickManifestModalProps {
@@ -29,6 +35,12 @@ export interface QuickManifestModalProps {
   onCheckInChanged?: () => void;
 }
 
+const displayOperationalValue = (val?: string | null): string => {
+  if (!val) return 'Təyin edilməyib';
+  const trimmed = val.trim();
+  return trimmed || 'Təyin edilməyib';
+};
+
 export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
   isOpen,
   onClose,
@@ -36,12 +48,13 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
   isFinancialMasked = false,
   onCheckInChanged,
 }) => {
+  const { activeAgencyRole } = useVendorAuth();
   const toast = useVendorToast();
   const [manifest, setManifest] = useState<ManifestSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
 
   const fetchManifest = useCallback(async () => {
     try {
@@ -52,7 +65,6 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
         setManifest(res.data);
       }
     } catch (err: any) {
-      console.error('Manifest yüklənərkən xəta:', err);
       setError(err?.response?.data?.msg || err.message || 'Manifest məlumatları alına bilmədi.');
     } finally {
       setLoading(false);
@@ -65,19 +77,31 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
     }
   }, [isOpen, fetchManifest]);
 
-  const handleToggleCheckIn = async (passenger: ManifestPassenger) => {
-    try {
-      setUpdatingId(passenger.bookingId);
-      const res = await vendorBookingApi.toggleCheckIn(passenger.bookingId);
-      
-      const newStatus = res.data?.isCheckedIn ?? !passenger.isCheckedIn;
+  const handleBoardingAction = async (passenger: ManifestPassenger) => {
+    if (updatingIds[passenger.bookingId]) return;
+    const targetTourId = manifest?.tour?.id || tourId || undefined;
+    const shouldBoard = !passenger.isCheckedIn;
 
-      // Update local manifest state immediately
-      setManifest(prev => {
+    try {
+      setUpdatingIds((prev) => ({ ...prev, [passenger.bookingId]: true }));
+      const res = shouldBoard
+        ? await vendorBookingApi.boardBooking(passenger.bookingId, { tourId: targetTourId })
+        : await vendorBookingApi.undoBoardBooking(passenger.bookingId, { tourId: targetTourId });
+
+      const resultData = res.data;
+      const newStatus = resultData?.isCheckedIn ?? shouldBoard;
+      const newCheckedAt =
+        resultData?.checkedInAt !== undefined
+          ? resultData.checkedInAt
+          : newStatus
+          ? new Date().toISOString()
+          : null;
+
+      setManifest((prev) => {
         if (!prev) return prev;
-        const updatedPassengers = prev.passengers.map(p => 
-          p.bookingId === passenger.bookingId 
-            ? { ...p, isCheckedIn: newStatus, checkedInAt: newStatus ? new Date().toISOString() : null } 
+        const updatedPassengers = prev.passengers.map((p) =>
+          p.bookingId === passenger.bookingId
+            ? { ...p, isCheckedIn: newStatus, checkedInAt: newCheckedAt }
             : p
         );
         const newCheckedCount = updatedPassengers
@@ -86,17 +110,25 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
         return {
           ...prev,
           passengers: updatedPassengers,
-          checkedInCount: newCheckedCount
+          checkedInCount: newCheckedCount,
         };
       });
 
-      if (onCheckInChanged) {
-        onCheckInChanged();
+      if (resultData?.warnings && resultData.warnings.length > 0) {
+        toast.warning(resultData.warnings.join(' • '));
       }
+
+      onCheckInChanged?.();
     } catch (err: any) {
-      toast.error(err?.response?.data?.msg || 'Minik statusu yenilənmədi.');
+      toast.error(
+        err?.response?.data?.msg || err?.response?.data?.message || 'Minik statusu yenilənmədi.'
+      );
     } finally {
-      setUpdatingId(null);
+      setUpdatingIds((prev) => {
+        const next = { ...prev };
+        delete next[passenger.bookingId];
+        return next;
+      });
     }
   };
 
@@ -105,11 +137,12 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
     if (!searchQuery.trim()) return manifest.passengers;
 
     const q = searchQuery.toLowerCase().trim();
-    return manifest.passengers.filter(p => 
-      p.passengerName.toLowerCase().includes(q) ||
-      (p.phone && p.phone.toLowerCase().includes(q)) ||
-      (p.email && p.email.toLowerCase().includes(q)) ||
-      (p.seatNumber && p.seatNumber.toLowerCase().includes(q))
+    return manifest.passengers.filter(
+      (p) =>
+        p.passengerName.toLowerCase().includes(q) ||
+        (p.phone && p.phone.toLowerCase().includes(q)) ||
+        (p.email && p.email.toLowerCase().includes(q)) ||
+        (p.seatNumber && p.seatNumber.toLowerCase().includes(q))
     );
   }, [manifest?.passengers, searchQuery]);
 
@@ -119,15 +152,38 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
 
   if (!isOpen) return null;
 
-  const totalSeats = manifest?.totalSeats || 0;
+  const masked =
+    isFinancialMasked ||
+    activeAgencyRole === 'GUIDE' ||
+    Boolean((manifest as any)?.isFinancialMasked);
+
+  const tour = manifest?.tour as any;
+  const bookedSeatsCount = manifest?.totalSeats || 0;
+  const totalTourCapacity =
+    manifest?.sellableCapacity ??
+    manifest?.totalCapacity ??
+    tour?.sellableCapacity ??
+    tour?.busCapacity ??
+    tour?.maxParticipants ??
+    bookedSeatsCount;
+  const emptySeatsCount =
+    manifest?.emptySeatsCount ?? Math.max(0, totalTourCapacity - bookedSeatsCount);
   const checkedInCount = manifest?.checkedInCount || 0;
-  const checkInPercent = totalSeats > 0 ? Math.round((checkedInCount / totalSeats) * 100) : 0;
-  const tour = manifest?.tour;
+  const checkInPercent =
+    totalTourCapacity > 0 ? Math.round((checkedInCount / totalTourCapacity) * 100) : 0;
+
+  const meetingPointText = displayOperationalValue(tour?.meetingPointAddress || tour?.meetingPoint);
+  const busPlateText = displayOperationalValue(tour?.busPlateNumber);
+  const driverNameText = displayOperationalValue(tour?.driverName);
+  const guideNameText = displayOperationalValue(tour?.guideName || tour?.guide?.name);
+  const tourIsNotToday = tour?.startDate
+    ? isTourNotTodayByDates(tour.startDate, tour.endDate)
+    : false;
 
   return (
     <div className="quick-manifest-overlay" onClick={onClose}>
-      <div 
-        className="quick-manifest-modal" 
+      <div
+        className="quick-manifest-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -148,41 +204,52 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
                   <Calendar size={13} />
                   {new Date(tour.startDate).toLocaleDateString('az-AZ')}
                 </span>
-                {tour.destinationCountry && (
-                  <span className="quick-manifest-meta-item">
-                    <MapPin size={13} />
-                    {tour.destinationCountry}
-                  </span>
-                )}
                 <span className="quick-manifest-meta-item">
-                  Maks. tutum: {tour.maxParticipants || 'Limitsiz'}
+                  <MapPin size={13} />
+                  Toplanış: {meetingPointText}
+                </span>
+                <span className="quick-manifest-meta-item">
+                  <Bus size={13} />
+                  Avtobus: {busPlateText} • Sürücü: {driverNameText}
+                </span>
+                <span className="quick-manifest-meta-item">
+                  <UserCheck size={13} />
+                  Bələdçi: {guideNameText}
+                </span>
+              </div>
+            )}
+            {tour && tourIsNotToday && (
+              <div className="quick-manifest-date-warning no-print">
+                <AlertTriangle size={14} />
+                <span>
+                  Bu turun səfər tarixi bu gün deyil ({formatShortAzDate(tour.startDate)})
                 </span>
               </div>
             )}
           </div>
 
           <div className="quick-manifest-header-actions no-print">
-            <button 
-              type="button" 
-              className="quick-manifest-btn-action" 
+            <button
+              type="button"
+              className="quick-manifest-btn-action"
               onClick={handlePrint}
               title="Manifesti Çap Et"
             >
               <Printer size={16} />
-              <span>Çap Et</span>
+              <span>Çap</span>
             </button>
-            <button 
-              type="button" 
-              className="quick-manifest-btn-action" 
+            <button
+              type="button"
+              className="quick-manifest-btn-action"
               onClick={fetchManifest}
               title="Yenilə"
               disabled={loading}
             >
               <RefreshCw size={16} className={loading ? 'is-spinning' : ''} />
             </button>
-            <button 
-              type="button" 
-              className="quick-manifest-btn-close" 
+            <button
+              type="button"
+              className="quick-manifest-btn-close"
               onClick={onClose}
               title="Bağla"
             >
@@ -196,14 +263,19 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
           <div className="quick-manifest-progress-box">
             <div className="quick-manifest-progress-labels">
               <span className="progress-label">
-                <UserCheck size={14} /> Minik Edənlər: <strong>{checkedInCount} / {totalSeats}</strong>
+                <UserCheck size={14} /> Minik: <strong>{checkedInCount} / {totalTourCapacity}</strong>
+                {totalTourCapacity > 0 && (
+                  <span style={{ color: '#64748b', fontWeight: 500 }}>
+                    • {bookedSeatsCount} bronlu • {emptySeatsCount} boş yer
+                  </span>
+                )}
               </span>
               <span className="progress-percent">{checkInPercent}%</span>
             </div>
             <div className="quick-manifest-progress-track">
-              <div 
-                className="quick-manifest-progress-fill" 
-                style={{ width: `${checkInPercent}%` }} 
+              <div
+                className="quick-manifest-progress-fill"
+                style={{ width: `${checkInPercent}%` }}
               />
             </div>
           </div>
@@ -218,8 +290,8 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
               className="quick-manifest-search-input"
             />
             {searchQuery && (
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={() => setSearchQuery('')}
                 className="quick-manifest-search-clear"
               >
@@ -247,7 +319,13 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
           ) : filteredPassengers.length === 0 ? (
             <div className="quick-manifest-state-box">
               <Bus size={36} />
-              <p>{searchQuery ? 'Axtarışa uyğun sərnişin tapılmadı' : 'Bu tur üzrə heç bir sərnişin sifarişi yoxdur'}</p>
+              <p>
+                {searchQuery
+                  ? 'Axtarışa uyğun sərnişin tapılmadı'
+                  : totalTourCapacity > 0
+                  ? `Bu tur üzrə hələ bron yoxdur • ${emptySeatsCount} boş yer satışa açıqdır`
+                  : 'Bu tur üzrə heç bir sərnişin sifarişi yoxdur'}
+              </p>
             </div>
           ) : (
             <div className="quick-manifest-table-wrap">
@@ -258,14 +336,22 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
                     <th>Sərnişin</th>
                     <th>Əlaqə</th>
                     <th>Yer</th>
-                    {!isFinancialMasked && <th>Məbləğ</th>}
-                    <th>Ödəniş</th>
-                    <th className="text-right no-print">Minik (Check-in)</th>
+                    {!masked && <th>Məbləğ</th>}
+                    <th>{masked ? 'Borc' : 'Ödəniş'}</th>
+                    <th>Status</th>
+                    <th className="text-right no-print">Minik</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredPassengers.map((p) => {
-                    const isUpdating = updatingId === p.bookingId;
+                    const isUpdating = Boolean(updatingIds[p.bookingId]);
+                    const pAny = p as any;
+                    const remainingAmt = Number(pAny.remainingAmount ?? 0);
+                    const hasDebt =
+                      Boolean(pAny.hasRemainingDebt) ||
+                      remainingAmt > 0 ||
+                      p.paymentStatus === 'PARTIALLY_PAID' ||
+                      p.paymentStatus === 'PENDING';
 
                     return (
                       <tr key={p.bookingId} className={p.isCheckedIn ? 'row-checked-in' : ''}>
@@ -295,38 +381,57 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
                         <td>
                           <span className="seats-count-badge">{p.seatsCount} yer</span>
                         </td>
-                        {!isFinancialMasked && (
+                        {!masked && (
                           <td>
                             <strong className="amount-text">{p.amount} ₼</strong>
                           </td>
                         )}
                         <td>
-                          <span className={`payment-pill payment-${p.paymentStatus.toLowerCase()}`}>
-                            {p.paymentStatus === 'PAID'
-                              ? 'Ödənilib'
-                              : p.paymentStatus === 'PARTIALLY_PAID'
-                              ? 'Qismən'
-                              : 'Gözləyir'}
+                          {masked ? (
+                            <span
+                              className={`payment-pill ${
+                                hasDebt ? 'payment-partially_paid' : 'payment-paid'
+                              }`}
+                            >
+                              {hasDebt
+                                ? remainingAmt > 0
+                                  ? `Borc: ${remainingAmt} AZN`
+                                  : 'Borc var'
+                                : 'Tam ödənilib'}
+                            </span>
+                          ) : (
+                            <span className={`payment-pill payment-${p.paymentStatus.toLowerCase()}`}>
+                              {p.paymentStatus === 'PAID'
+                                ? 'Ödənilib'
+                                : p.paymentStatus === 'PARTIALLY_PAID'
+                                ? 'Qismən'
+                                : 'Gözləyir'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`qm-status-badge ${p.isCheckedIn ? 'boarded' : 'waiting'}`}>
+                            {p.isCheckedIn ? 'Minib' : 'Gözləyir'}
                           </span>
                         </td>
                         <td className="text-right no-print">
                           <button
                             type="button"
-                            className={`checkin-toggle-btn ${p.isCheckedIn ? 'is-checked' : ''}`}
-                            onClick={() => handleToggleCheckIn(p)}
+                            className={`checkin-toggle-btn ${p.isCheckedIn ? 'is-undo' : 'is-board'}`}
+                            onClick={() => handleBoardingAction(p)}
                             disabled={isUpdating}
                           >
                             {isUpdating ? (
                               <Spinner size="sm" />
                             ) : p.isCheckedIn ? (
                               <>
-                                <CheckCircle2 size={15} />
-                                <span>Minik Edilib</span>
+                                <RotateCcw size={14} />
+                                <span>Geri al</span>
                               </>
                             ) : (
                               <>
-                                <Circle size={15} />
-                                <span>Qeydiyyat Et</span>
+                                <CheckCircle2 size={15} />
+                                <span>Mindir</span>
                               </>
                             )}
                           </button>
@@ -344,7 +449,7 @@ export const QuickManifestModal: React.FC<QuickManifestModalProps> = ({
         <div className="quick-manifest-footer no-print">
           <div className="manifest-footer-summary">
             Cəmi tapıldı: <strong>{filteredPassengers.length}</strong> sərnişin
-            {isFinancialMasked && (
+            {masked && (
               <span className="footer-masked-notice">
                 <Lock size={12} /> Maliyyə məlumatları məxfidir
               </span>

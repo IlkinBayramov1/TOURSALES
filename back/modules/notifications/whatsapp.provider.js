@@ -103,13 +103,15 @@ class WhatsAppProvider {
   async sendBookingConfirmation(booking, tour, { voucherBaseUrl = env.FRONTEND_WEB_URL || 'https://toursales.az' } = {}) {
     const passengerName = `${booking.passengerName || ''} ${booking.passengerSurname || ''}`.trim() || 'Səyahətçi';
     const tourTitle = tour?.title || 'Azərbaycan Turu';
-    const startDate = tour?.startDate ? new Date(tour.startDate).toLocaleDateString('az-AZ') : 'Təyin olunub';
-    const meetingPoint = tour?.meetingPointAddress || 'Gənclik m/s';
+    const startDate = tour?.startDate ? new Date(tour.startDate).toLocaleDateString('az-AZ') : 'Təyin edilməyib';
+    const meetingPoint = tour?.meetingPointAddress || 'Təyin edilməyib';
     const seatNumber = booking.busSeatNumber || 'Avtomatik təyin ediləcək';
     const voucherUrl = `${voucherBaseUrl}/voucher/${booking.id}`;
     const mapsLink = tour?.meetingPointLat && tour?.meetingPointLng
       ? `https://www.google.com/maps?q=${tour.meetingPointLat},${tour.meetingPointLng}`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(meetingPoint)}`;
+      : (tour?.meetingPointAddress
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(meetingPoint)}`
+          : 'Təyin edilməyib');
 
     const isForeign = tour?.type === 'FOREIGN';
     let text = '';
@@ -178,9 +180,9 @@ Hörmətli ${passengerName}, sabah "${tourTitle}" səyahəti üçün yola düş�
 Qeyd: Xarici pasportunuzu (minimum 6 ay etibarlı), elektron aviabilet və sığorta vauçerinizi hazır saxlayın.
 Hörmətlə, TOURSALES`;
     } else {
-      const meetingPoint = tour?.meetingPointAddress || 'Gənclik m/s';
-      const departureTime = tour?.startDate ? new Date(tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }) : '07:00';
-      const guideName = tour?.guide?.name || 'Təyin olunub';
+      const meetingPoint = tour?.meetingPointAddress || 'Təyin edilməyib';
+      const departureTime = tour?.startDate ? new Date(tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }) : 'Təyin edilməyib';
+      const guideName = tour?.guide?.name || 'Təyin edilməyib';
       const guidePhone = tour?.guide?.phoneNumber || process.env.SUPPORT_PHONE || '';
       const guideContact = guidePhone ? `${guideName} (${guidePhone})` : guideName;
 
@@ -223,8 +225,8 @@ Hörmətli ${passengerName}, "${tourTitle}" üçün Heydər Əliyev Beynəlxalq 
 Xarici pasportunuzu və aviabilet vauçerinizi hazır saxlayın.
 Hörmətlə, TOURSALES`;
     } else {
-      const plate = tour?.busPlateNumber || 'Təyin olunub';
-      const driver = tour?.driverName ? `${tour.driverName}${tour.driverPhone ? ` (${tour.driverPhone})` : ''}` : 'Təyin olunub';
+      const plate = tour?.busPlateNumber || 'Təyin edilməyib';
+      const driver = tour?.driverName ? `${tour.driverName}${tour.driverPhone ? ` (${tour.driverPhone})` : ''}` : 'Təyin edilməyib';
       const guideName = tour?.guide?.name || 'Bələdçimiz';
 
       text =

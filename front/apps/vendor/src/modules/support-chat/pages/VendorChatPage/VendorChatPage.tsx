@@ -20,19 +20,16 @@ import {
   Download,
   UserCheck,
   Phone,
-  Award,
   ShoppingBag,
-  CreditCard,
   CheckCircle2,
-  Archive,
   Sparkles,
   MessageCircle,
   Tag,
-  RotateCcw,
   Mail,
-  User,
   ShieldCheck,
-  Percent
+  LifeBuoy,
+  Lock,
+  AlertCircle,
 } from 'lucide-react';
 import { resolveMediaUrl } from '@toursales/ui';
 import { vendorSupportApi } from '../../api/vendorSupportApi';
@@ -43,27 +40,28 @@ import { Conversation, ChatMessage, CannedResponse, PinnedContextMeta } from '@t
 import './VendorChatPage.css';
 
 interface CustomerCrmData {
+  contactUnlocked: boolean;
   user: {
     id: string;
     name: string | null;
-    email: string;
+    email: string | null;
     phoneNumber: string | null;
-    loyaltyPoints: number;
     status: string;
     createdAt: string;
   };
   totalBookingsCount: number;
-  totalSpent: number;
   recentBookings: Array<{
     id: string;
-    passengerName: string;
-    passengerSurname: string;
-    totalAmount: number | string;
+    bookingNumber?: string;
+    kind?: string;
+    title: string;
+    tripDate?: string | null;
     status: string;
     paymentStatus: string;
-    bookingDate: string;
+    totalAmount: number | string;
     seats: number;
-    tour?: { id: string; title: string; startDate: string } | null;
+    createdAt: string;
+    requestId?: string;
   }>;
 }
 
@@ -82,7 +80,7 @@ export const VendorChatPage: React.FC = () => {
   const [cannedResponses, setCannedResponses] = useState<CannedResponse[]>([]);
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterContext, setFilterContext] = useState<'ALL' | 'TOUR' | 'HOTEL' | 'BOOKING' | 'CUSTOM_TOUR' | 'GENERAL'>('ALL');
+  const [filterMode, setFilterMode] = useState<'ALL' | 'UNANSWERED'>('ALL');
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -116,6 +114,13 @@ export const VendorChatPage: React.FC = () => {
   // Delete conversation confirmation modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletingConv, setDeletingConv] = useState(false);
+
+  // Redirect to Support Modal ("Dəstəyə yönləndir")
+  const [showRedirectModal, setShowRedirectModal] = useState(false);
+  const [redirectDept, setRedirectDept] = useState('CANCELLATION_REFUND');
+  const [redirectBookingId, setRedirectBookingId] = useState('');
+  const [redirectReason, setRedirectReason] = useState('');
+  const [sendingRedirect, setSendingRedirect] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -351,8 +356,8 @@ export const VendorChatPage: React.FC = () => {
       }
     });
 
-    // 4. Listen for conversation updates
-    const unsubUpdate = vendorSocketService.onConversationUpdated(({ conversationId, lastMessageText, lastMessageAt }) => {
+    // 4. Listen for conversation updates (including status BLOCKED/ACTIVE)
+    const unsubUpdate = vendorSocketService.onConversationUpdated(({ conversationId, lastMessageText, lastMessageAt, status }: any) => {
       const exists = conversationsRef.current.some(c => c.id === conversationId);
       if (!exists) {
         fetchConversations();
@@ -362,11 +367,14 @@ export const VendorChatPage: React.FC = () => {
         prev
           .map(c =>
             c.id === conversationId
-              ? { ...c, lastMessageText, lastMessage: lastMessageText, lastMessageAt }
+              ? { ...c, lastMessageText, lastMessage: lastMessageText, lastMessageAt, ...(status ? { status } : {}) }
               : c
           )
           .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
       );
+      if (selectedConvIdRef.current === conversationId && status) {
+        setSelectedConv(prev => (prev ? { ...prev, status } : null));
+      }
     });
 
     return () => {
@@ -428,7 +436,8 @@ export const VendorChatPage: React.FC = () => {
   // Send message
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if ((!inputText.trim() && pendingFiles.length === 0) || !selectedConv || sending || uploadingFile) return;
+    if (!selectedConv || selectedConv.status === 'BLOCKED') return;
+    if ((!inputText.trim() && pendingFiles.length === 0) || sending || uploadingFile) return;
 
     const content = inputText.trim();
     setInputText('');
@@ -469,7 +478,7 @@ export const VendorChatPage: React.FC = () => {
       setMessages(prev => (prev.some(m => m.id === sent.id) ? prev : [...prev, sent]));
 
       const displayLastMsg = content || (uploadedAttachments.length > 0 ? `[Fayl: ${uploadedAttachments[0].name}]` : '[Fayl göndərildi]');
-      // Update last message in conversation list
+      // Update last message & answered status in conversation list
       setConversations(prev =>
         prev.map(c =>
           c.id === selectedConv.id
@@ -478,12 +487,16 @@ export const VendorChatPage: React.FC = () => {
                 lastMessageText: displayLastMsg,
                 lastMessage: displayLastMsg,
                 lastMessageAt: new Date().toISOString(),
+                lastMessageSenderRole: 'VENDOR',
+                isUnansweredByVendor: false,
+                unreadCountVendor: 0,
               }
             : c
         )
       );
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to send message:', err);
+      toastError(err?.response?.data?.message || 'Mesaj göndərilərkən xəta baş verdi.');
       setInputText(content);
     } finally {
       setSending(false);
@@ -541,20 +554,65 @@ export const VendorChatPage: React.FC = () => {
     }
   };
 
-  // Update conversation status (Stage 4)
-  const handleUpdateStatus = async (newStatus: 'ACTIVE' | 'RESOLVED' | 'ARCHIVED') => {
+  // Update conversation status (Aktiv / Bloklanıb)
+  const handleUpdateStatus = async (newStatus: 'ACTIVE' | 'BLOCKED') => {
     if (!selectedConv || statusUpdating) return;
     setStatusUpdating(true);
     try {
-      await vendorSupportApi.updateConversationStatus(selectedConv.id, newStatus);
-      setSelectedConv(prev => (prev ? { ...prev, status: newStatus } : null));
+      const updated = await vendorSupportApi.updateConversationStatus(selectedConv.id, newStatus);
+      setSelectedConv(prev => (prev ? { ...prev, ...updated, status: newStatus } : null));
       setConversations(prev =>
-        prev.map(c => (c.id === selectedConv.id ? { ...c, status: newStatus } : c))
+        prev.map(c => (c.id === selectedConv.id ? { ...c, status: newStatus, blockedByRole: updated?.blockedByRole } : c))
       );
-    } catch (err) {
-      console.error('Failed to update conversation status:', err);
+      toastSuccess(newStatus === 'BLOCKED' ? 'Söhbət bloklandı.' : 'Söhbət aktiv edildi.');
+    } catch (err: any) {
+      toastError(err?.response?.data?.message || 'Status yenilənə bilmədi.');
     } finally {
       setStatusUpdating(false);
+    }
+  };
+
+  // Redirect customer to Support ("Dəstəyə yönləndir")
+  const handleOpenRedirectModal = () => {
+    setRedirectDept('CANCELLATION_REFUND');
+    setRedirectBookingId(
+      selectedConv?.contextBookingId || crmProfile?.recentBookings?.[0]?.id || ''
+    );
+    setRedirectReason('');
+    setShowRedirectModal(true);
+  };
+
+  const handleConfirmRedirectSupport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedConv || sendingRedirect) return;
+    setSendingRedirect(true);
+    try {
+      const sent = await vendorSupportApi.redirectSupport(selectedConv.id, {
+        department: redirectDept,
+        bookingId: redirectBookingId || undefined,
+        reason: redirectReason.trim() || undefined,
+      });
+      setMessages(prev => (prev.some(m => m.id === sent.id) ? prev : [...prev, sent]));
+      setConversations(prev =>
+        prev.map(c =>
+          c.id === selectedConv.id
+            ? {
+                ...c,
+                lastMessageText: 'Dəstək Mərkəzinə yönləndirmə',
+                lastMessage: 'Dəstək Mərkəzinə yönləndirmə',
+                lastMessageAt: sent.createdAt,
+                isUnansweredByVendor: false,
+                lastMessageSenderRole: 'VENDOR',
+              }
+            : c
+        )
+      );
+      setShowRedirectModal(false);
+      toastSuccess('Dəstək bileti keçidi müştəriyə göndərildi.');
+    } catch (err: any) {
+      toastError(err?.response?.data?.message || 'Yönləndirmə göndərilmədi.');
+    } finally {
+      setSendingRedirect(false);
     }
   };
 
@@ -628,9 +686,19 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
     }
   };
 
-  // Filter conversations
+  // Filter conversations: İki filtr (Hamısı / Cavabsız)
+  const isConvUnanswered = (c: Conversation) =>
+    Boolean(
+      c.isUnansweredByVendor ||
+        c.lastMessageSenderRole === 'USER' ||
+        c.lastUnansweredUserMessageAt ||
+        (c.unreadCountVendor || 0) > 0
+    );
+
+  const unansweredCount = conversations.filter(isConvUnanswered).length;
+
   const filteredConversations = conversations.filter(c => {
-    if (filterContext !== 'ALL' && c.contextType !== filterContext) return false;
+    if (filterMode === 'UNANSWERED' && !isConvUnanswered(c)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const userName = c.user?.name?.toLowerCase() || '';
@@ -743,26 +811,20 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
           </div>
 
           <div className="vendor-chat-filters">
-            {(['ALL', 'TOUR', 'HOTEL', 'BOOKING', 'CUSTOM_TOUR', 'GENERAL'] as const).map(ctx => (
-              <button
-                key={ctx}
-                type="button"
-                className={`vendor-chat-filter-btn ${filterContext === ctx ? 'active' : ''}`}
-                onClick={() => setFilterContext(ctx)}
-              >
-                {ctx === 'ALL'
-                  ? 'Bütün'
-                  : ctx === 'TOUR'
-                  ? 'Turlar'
-                  : ctx === 'HOTEL'
-                  ? 'Otellər'
-                  : ctx === 'BOOKING'
-                  ? 'Rezervasiya'
-                  : ctx === 'CUSTOM_TOUR'
-                  ? 'Fərdi Turlar'
-                  : 'Ümumi'}
-              </button>
-            ))}
+            <button
+              type="button"
+              className={`vendor-chat-filter-btn ${filterMode === 'ALL' ? 'active' : ''}`}
+              onClick={() => setFilterMode('ALL')}
+            >
+              Hamısı ({conversations.length})
+            </button>
+            <button
+              type="button"
+              className={`vendor-chat-filter-btn ${filterMode === 'UNANSWERED' ? 'active' : ''}`}
+              onClick={() => setFilterMode('UNANSWERED')}
+            >
+              Cavabsız ({unansweredCount})
+            </button>
           </div>
         </div>
 
@@ -804,15 +866,11 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                     </div>
 
                     <span className="vendor-chat-item-meta-tag">
-                      {conv.contextType === 'TOUR'
-                        ? 'Tur Sorğusu'
-                        : conv.contextType === 'HOTEL'
-                        ? 'Otel Sorğusu'
-                        : conv.contextType === 'BOOKING'
-                        ? 'Bron Sorğusu'
-                        : conv.contextType === 'CUSTOM_TOUR'
+                      {conv.threadScope === 'CUSTOM_TOUR' || conv.contextType === 'CUSTOM_TOUR'
                         ? 'Fərdi Tur Tenderi'
-                        : 'Ümumi Sual'}
+                        : conv.status === 'BLOCKED'
+                        ? 'Bloklanıb'
+                        : 'Tur Sual-Cavabı'}
                     </span>
 
                     <div className="vendor-chat-item-preview">
@@ -846,26 +904,39 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                   <span className="vendor-chat-header-name">
                     {selectedConv.user?.name || 'Müştəri'}
                   </span>
-                  <span className={`vendor-status-pill ${selectedConv.status?.toLowerCase() || 'active'}`}>
-                    {selectedConv.status === 'RESOLVED'
-                      ? 'Həll Olundu'
-                      : selectedConv.status === 'ARCHIVED'
-                      ? 'Arxivləşdirilib'
-                      : 'Aktiv Söhbət'}
+                  <span className={`vendor-status-pill ${selectedConv.status === 'BLOCKED' ? 'blocked' : 'active'}`}>
+                    {selectedConv.status === 'BLOCKED' ? 'Bloklanıb' : 'Aktiv'}
                   </span>
                 </div>
                 <div className="vendor-chat-header-status">
                   <div className="vendor-chat-header-dot" />
-                  <span>Müştəri • {selectedConv.user?.phoneNumber || selectedConv.user?.email || 'Əlaqə mövcuddur'}</span>
+                  <span>
+                    {selectedConv.contactUnlocked && (selectedConv.user?.phoneNumber || selectedConv.user?.email)
+                      ? `Təsdiqlənmiş Müştəri • ${selectedConv.user.phoneNumber || selectedConv.user.email}`
+                      : 'Müştəri • Əlaqə sifariş təsdiqindən sonra açılır'}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="vendor-chat-header-actions">
+              {selectedConv.status !== 'BLOCKED' && (
+                <button
+                  type="button"
+                  className="vendor-header-action-btn redirect-support"
+                  onClick={handleOpenRedirectModal}
+                  title="Pul qaytarma və ya şikayət zamanı müştəriyə Dəstək bileti keçidi göndər"
+                >
+                  <LifeBuoy size={14} />
+                  <span>Dəstəyə yönləndir</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className="vendor-header-action-btn offer"
                 onClick={handleOpenOfferModal}
+                disabled={selectedConv.status === 'BLOCKED'}
                 title="Müştəriyə Fərdi Endirim & Promokod Təklif Et"
               >
                 <Sparkles size={14} />
@@ -886,10 +957,10 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                 type="button"
                 className={`vendor-header-action-btn ${showCrmSidebar ? 'active-crm' : 'secondary'}`}
                 onClick={() => setShowCrmSidebar(prev => !prev)}
-                title="Müştəri CRM Kartını aç/bağla"
+                title="Müştəri Kartını aç/bağla"
               >
                 <UserCheck size={14} />
-                <span>CRM Kartı</span>
+                <span>Müştəri Kartı</span>
               </button>
 
               <button
@@ -958,9 +1029,57 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
               </div>
             ) : (
               messages.map(msg => {
+                const msgType = String(msg.messageType || 'TEXT').toUpperCase();
+                let parsedMeta: any = null;
+                try {
+                  parsedMeta = msg.metaJson ? (typeof msg.metaJson === 'string' ? JSON.parse(msg.metaJson) : msg.metaJson) : null;
+                } catch {
+                  parsedMeta = null;
+                }
+
+                if (msgType === 'CONTEXT_CARD' && parsedMeta) {
+                  return (
+                    <div key={msg.id} className="vendor-chat-inline-context-card">
+                      <Compass size={15} color="#2563eb" />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong>{parsedMeta.title || msg.content}</strong>
+                        <span style={{ marginLeft: 8, color: '#64748b', fontSize: '0.75rem' }}>
+                          {parsedMeta.type === 'BOOKING' ? `Sifariş #${parsedMeta.bookingNumber}` : parsedMeta.price ? `${parsedMeta.price} ₼` : ''}
+                        </span>
+                      </div>
+                      {parsedMeta.link && (
+                        <a href={parsedMeta.link} target="_blank" rel="noopener noreferrer" className="vendor-chat-pinned-btn" style={{ padding: '4px 8px', fontSize: '0.72rem' }}>
+                          Bax <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </div>
+                  );
+                }
+
+                if (msgType === 'SUPPORT_REDIRECT' || msgType === 'SUPPORT_NUDGE') {
+                  return (
+                    <div key={msg.id} className="vendor-chat-redirect-notice-card">
+                      <LifeBuoy size={15} color="#b45309" />
+                      <div>
+                        <strong>{msgType === 'SUPPORT_NUDGE' ? 'Sistem Dəstək Təklifi (24 saat)' : 'Dəstək Mərkəzinə Yönləndirmə'}</strong>
+                        <p style={{ margin: '3px 0 0', fontSize: '0.8rem' }}>{msg.content}</p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (msgType === 'SYSTEM' || (msg.isSystemEvent && msg.senderRole === 'SYSTEM')) {
+                  return (
+                    <div key={msg.id} className="vendor-chat-system-notice">
+                      <AlertCircle size={13} />
+                      <span>{msg.content}</span>
+                    </div>
+                  );
+                }
+
                 const isVendor = msg.senderRole === 'VENDOR' || msg.senderRole === 'ADMIN';
                 const msgAttachments = parseAttachments(msg.attachments);
-                const isSpecialOffer = msg.content?.includes('XÜSUSİ TƏKLİF');
+                const isSpecialOffer = msgType === 'PROMO_OFFER' || msg.content?.includes('XÜSUSİ TƏKLİF');
                 return (
                   <div
                     key={msg.id}
@@ -1058,7 +1177,15 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Composer */}
+          {/* Composer or Blocked Notice */}
+          {selectedConv.status === 'BLOCKED' ? (
+            <div className="vendor-chat-blocked-composer">
+              <Lock size={16} />
+              <span>
+                Bu söhbət bloklanıb.{selectedConv.blockedReason ? ` Səbəb: ${selectedConv.blockedReason}` : ''} Yeni mesaj göndərilə bilməz.
+              </span>
+            </div>
+          ) : (
           <div className="vendor-chat-composer-wrap">
             {/* Canned Response Bar */}
             {cannedResponses.length > 0 && (
@@ -1191,15 +1318,16 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
               </button>
             </div>
           </div>
+          )}
         </div>
 
-        {/* Right Column: CRM Sidebar (Stage 4) */}
+        {/* Right Column: Short Customer Card (Ad, Sifarişlər, Səfər tarixi) */}
         {showCrmSidebar && (
           <div className="vendor-chat-crm-sidebar">
             <div className="vendor-crm-header">
               <div className="vendor-crm-header-title">
                 <UserCheck size={18} color="#2563eb" />
-                <span>Müştəri CRM Kartı</span>
+                <span>Qısa Müştəri Kartı</span>
               </div>
               <button
                 type="button"
@@ -1217,7 +1345,7 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
               </div>
             ) : (
               <div className="vendor-crm-body">
-                {/* Customer Info Card */}
+                {/* Customer Identity + Gated Phone/Email */}
                 <div className="vendor-crm-profile-card">
                   <div className="vendor-crm-avatar-wrap">
                     <div className="vendor-crm-avatar">
@@ -1229,175 +1357,131 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                       </div>
                       <div className="vendor-crm-role-badge">
                         <ShieldCheck size={12} />
-                        <span>{crmProfile?.user?.status === 'ACTIVE' ? 'Təsdiqlənmiş Müştəri' : 'Qeydiyyatlı İstifadəçi'}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="vendor-crm-contact-list">
-                    {crmProfile?.user?.email && (
-                      <div className="vendor-crm-contact-item">
-                        <Mail size={14} color="#64748b" />
-                        <span className="vendor-crm-contact-text">{crmProfile.user.email}</span>
-                      </div>
-                    )}
-                    {crmProfile?.user?.phoneNumber && (
-                      <div className="vendor-crm-contact-item">
-                        <Phone size={14} color="#64748b" />
-                        <span className="vendor-crm-contact-text">{crmProfile.user.phoneNumber}</span>
-                      </div>
-                    )}
-                    {crmProfile?.user?.createdAt && (
-                      <div className="vendor-crm-contact-item">
-                        <Calendar size={14} color="#64748b" />
-                        <span className="vendor-crm-contact-text">
-                          Üzvlük: {new Date(crmProfile.user.createdAt).toLocaleDateString('az-AZ')}
+                        <span>
+                          {crmProfile?.contactUnlocked ? 'Sifariş Təsdiqlənib' : 'Məxfilik Qorunur'}
                         </span>
                       </div>
-                    )}
+                    </div>
                   </div>
 
-                  {/* Direct Contact Buttons */}
-                  <div className="vendor-crm-actions-row">
-                    {crmProfile?.user?.phoneNumber && (
-                      <a
-                        href={`https://wa.me/${crmProfile.user.phoneNumber.replace(/[^0-9]/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="vendor-crm-direct-btn wa"
-                        title="WhatsApp-da birbaşa yazışma"
-                      >
-                        <MessageCircle size={15} />
-                        <span>WhatsApp</span>
-                      </a>
-                    )}
-                    {crmProfile?.user?.phoneNumber && (
-                      <a
-                        href={`tel:${crmProfile.user.phoneNumber}`}
-                        className="vendor-crm-direct-btn call"
-                        title="Telefon zəngi et"
-                      >
-                        <Phone size={15} />
-                        <span>Zəng Et</span>
-                      </a>
-                    )}
-                  </div>
+                  {crmProfile?.contactUnlocked ? (
+                    <>
+                      <div className="vendor-crm-contact-list">
+                        {crmProfile.user?.email && (
+                          <div className="vendor-crm-contact-item">
+                            <Mail size={14} color="#64748b" />
+                            <span className="vendor-crm-contact-text">{crmProfile.user.email}</span>
+                          </div>
+                        )}
+                        {crmProfile.user?.phoneNumber && (
+                          <div className="vendor-crm-contact-item">
+                            <Phone size={14} color="#64748b" />
+                            <span className="vendor-crm-contact-text">{crmProfile.user.phoneNumber}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {crmProfile.user?.phoneNumber && (
+                        <div className="vendor-crm-actions-row">
+                          <a
+                            href={`https://wa.me/${crmProfile.user.phoneNumber.replace(/[^0-9]/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="vendor-crm-direct-btn wa"
+                          >
+                            <MessageCircle size={15} />
+                            <span>WhatsApp</span>
+                          </a>
+                          <a
+                            href={`tel:${crmProfile.user.phoneNumber}`}
+                            className="vendor-crm-direct-btn call"
+                          >
+                            <Phone size={15} />
+                            <span>Zəng Et</span>
+                          </a>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="vendor-crm-locked-note">
+                      <Lock size={14} />
+                      <span>Telefon və e-poçt müştərinin sifarişi təsdiqlənəndən sonra açılır.</span>
+                    </div>
+                  )}
                 </div>
 
-                {/* CRM Key Metrics */}
-                <div className="vendor-crm-metrics-grid">
-                  <div className="vendor-crm-metric-card points">
-                    <div className="vendor-crm-metric-icon">
-                      <Award size={18} />
-                    </div>
-                    <div className="vendor-crm-metric-data">
-                      <div className="vendor-crm-metric-val">{crmProfile?.user?.loyaltyPoints || 0}</div>
-                      <div className="vendor-crm-metric-lbl">Loyallıq Balı</div>
-                    </div>
-                  </div>
-
-                  <div className="vendor-crm-metric-card bookings">
-                    <div className="vendor-crm-metric-icon">
-                      <ShoppingBag size={18} />
-                    </div>
-                    <div className="vendor-crm-metric-data">
-                      <div className="vendor-crm-metric-val">{crmProfile?.totalBookingsCount || 0}</div>
-                      <div className="vendor-crm-metric-lbl">Rezervasiya</div>
-                    </div>
-                  </div>
-
-                  <div className="vendor-crm-metric-card spend">
-                    <div className="vendor-crm-metric-icon">
-                      <CreditCard size={18} />
-                    </div>
-                    <div className="vendor-crm-metric-data">
-                      <div className="vendor-crm-metric-val">{crmProfile?.totalSpent || 0} ₼</div>
-                      <div className="vendor-crm-metric-lbl">Ümumi Dövriyyə</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Söhbət İdarəetməsi (Status & Lifecycle) */}
+                {/* Söhbət Statusu: Yalnız Aktiv / Bloklanıb */}
                 <div className="vendor-crm-section">
                   <div className="vendor-crm-section-title">
                     <Tag size={15} />
-                    <span>Söhbət Statusu</span>
+                    <span>Söhbət Vəziyyəti</span>
                   </div>
 
                   <div className="vendor-crm-status-control">
-                    {selectedConv.status !== 'RESOLVED' ? (
+                    {selectedConv.status === 'BLOCKED' ? (
                       <button
                         type="button"
                         className="vendor-crm-status-action-btn resolve"
-                        onClick={() => handleUpdateStatus('RESOLVED')}
-                        disabled={statusUpdating}
+                        onClick={() => handleUpdateStatus('ACTIVE')}
+                        disabled={statusUpdating || selectedConv.blockedByRole === 'ADMIN'}
+                        title={
+                          selectedConv.blockedByRole === 'ADMIN'
+                            ? 'Admin tərəfindən bloklanıb — yalnız Admin aktiv edə bilər'
+                            : 'Söhbəti aktiv et'
+                        }
                       >
                         <CheckCircle2 size={14} />
-                        <span>{statusUpdating ? 'Yenilənir...' : 'Həll olundu et'}</span>
+                        <span>
+                          {selectedConv.blockedByRole === 'ADMIN'
+                            ? 'Admin Bloklayıb'
+                            : statusUpdating
+                            ? 'Yenilənir...'
+                            : 'Aktiv Et'}
+                        </span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        className="vendor-crm-status-action-btn reopen"
-                        onClick={() => handleUpdateStatus('ACTIVE')}
-                        disabled={statusUpdating}
-                      >
-                        <RotateCcw size={14} />
-                        <span>{statusUpdating ? 'Yenilənir...' : 'Yenidən aktiv et'}</span>
-                      </button>
-                    )}
-
-                    {selectedConv.status !== 'ARCHIVED' ? (
                       <button
                         type="button"
                         className="vendor-crm-status-action-btn archive"
-                        onClick={() => handleUpdateStatus('ARCHIVED')}
+                        onClick={() => handleUpdateStatus('BLOCKED')}
                         disabled={statusUpdating}
                       >
-                        <Archive size={14} />
-                        <span>Arxivə göndər</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="vendor-crm-status-action-btn reopen"
-                        onClick={() => handleUpdateStatus('ACTIVE')}
-                        disabled={statusUpdating}
-                      >
-                        <RotateCcw size={14} />
-                        <span>Arxivdən çıxar</span>
+                        <Lock size={14} />
+                        <span>{statusUpdating ? 'Bloklanır...' : 'Söhbəti Blokla'}</span>
                       </button>
                     )}
                   </div>
                 </div>
 
                 {/* Commercial Offer Trigger */}
-                <div className="vendor-crm-section">
-                  <button
-                    type="button"
-                    className="vendor-crm-offer-banner-btn"
-                    onClick={handleOpenOfferModal}
-                  >
-                    <div className="vendor-crm-offer-icon-box">
-                      <Sparkles size={18} />
-                    </div>
-                    <div style={{ textAlign: 'left', minWidth: 0 }}>
-                      <div className="vendor-crm-offer-btn-title">Fərdi Təklif Göndər</div>
-                      <div className="vendor-crm-offer-btn-sub">Endirim və promokod hazırla</div>
-                    </div>
-                  </button>
-                </div>
+                {selectedConv.status !== 'BLOCKED' && (
+                  <div className="vendor-crm-section">
+                    <button
+                      type="button"
+                      className="vendor-crm-offer-banner-btn"
+                      onClick={handleOpenOfferModal}
+                    >
+                      <div className="vendor-crm-offer-icon-box">
+                        <Sparkles size={18} />
+                      </div>
+                      <div style={{ textAlign: 'left', minWidth: 0 }}>
+                        <div className="vendor-crm-offer-btn-title">Promokod / Endirim Göndər</div>
+                        <div className="vendor-crm-offer-btn-sub">Fərdi təklif hazırla</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
 
-                {/* Recent Bookings History */}
+                {/* Customer Bookings & Departure Dates */}
                 <div className="vendor-crm-section">
                   <div className="vendor-crm-section-title">
                     <ShoppingBag size={15} />
-                    <span>Son Sifarişlər ({crmProfile?.recentBookings?.length || 0})</span>
+                    <span>Sifarişlər və Səfər Tarixi ({crmProfile?.recentBookings?.length || 0})</span>
                   </div>
 
                   {!crmProfile?.recentBookings || crmProfile.recentBookings.length === 0 ? (
                     <div className="vendor-crm-empty-bookings">
-                      <span>Bu müştərinin şirkətinizdə hələ bronu yoxdur.</span>
+                      <span>Bu müştərinin şirkətinizdə hələ sifarişi yoxdur.</span>
                     </div>
                   ) : (
                     <div className="vendor-crm-bookings-list">
@@ -1405,22 +1489,30 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                         <div key={b.id} className="vendor-crm-booking-item">
                           <div className="vendor-crm-booking-header">
                             <span className="vendor-crm-booking-tour">
-                              {b.tour?.title || `Sifariş #${b.id.slice(-6)}`}
+                              {b.title} (#{b.bookingNumber || b.id})
                             </span>
                             <span className="vendor-crm-booking-price">{b.totalAmount} ₼</span>
                           </div>
 
                           <div className="vendor-crm-booking-meta">
-                            <span>{new Date(b.bookingDate).toLocaleDateString('az-AZ')}</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <Calendar size={12} />
+                              {b.tripDate
+                                ? `Səfər: ${new Date(b.tripDate).toLocaleDateString('az-AZ')}`
+                                : 'Səfər tarixi təyin edilməyib'}
+                            </span>
                             <span>• {b.seats} nəfər</span>
                           </div>
 
                           <div className="vendor-crm-booking-tags">
                             <span className={`vendor-crm-tag status-${b.status?.toLowerCase()}`}>
-                              {b.status === 'CONFIRMED' ? 'Təsdiqləndi' : b.status === 'CANCELLED' ? 'Ləğv' : 'Gözləmədə'}
-                            </span>
-                            <span className={`vendor-crm-tag pay-${b.paymentStatus?.toLowerCase()}`}>
-                              {b.paymentStatus === 'PAID' ? 'Ödənildi' : 'Ödənilməyib'}
+                              {b.status === 'CONFIRMED' || b.status === 'PAID_CONFIRMED'
+                                ? 'Təsdiqləndi'
+                                : b.status === 'COMPLETED'
+                                ? 'Tamamlandı'
+                                : b.status === 'CANCELLED'
+                                ? 'Ləğv'
+                                : 'Gözləmədə'}
                             </span>
                           </div>
                         </div>
@@ -1662,6 +1754,99 @@ Rezervasiya edərkən bu promokoddan istifadə edərək dərhal endirim əldə e
                       <span>Təklifi Çata Göndər</span>
                     </>
                   )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Redirect to Support Modal ("Dəstəyə yönləndir") */}
+      {showRedirectModal && selectedConv && (
+        <div className="vendor-offer-modal-overlay" onClick={() => !sendingRedirect && setShowRedirectModal(false)}>
+          <div className="vendor-offer-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="vendor-offer-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="vendor-offer-modal-icon-badge" style={{ background: '#fef3c7' }}>
+                  <LifeBuoy size={20} color="#b45309" />
+                </div>
+                <div>
+                  <h3 className="vendor-offer-modal-title">Müştərini Dəstəyə Yönləndir</h3>
+                  <p className="vendor-offer-modal-sub">
+                    Şikayət, ləğv və ya geri ödəniş üçün müştəriyə rəsmi Dəstək bileti keçidi göndərin
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="vendor-offer-modal-close"
+                onClick={() => setShowRedirectModal(false)}
+                disabled={sendingRedirect}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmRedirectSupport} className="vendor-offer-form">
+              <div className="vendor-offer-form-field">
+                <label className="vendor-offer-label">Şöbə</label>
+                <select
+                  className="vendor-offer-input"
+                  value={redirectDept}
+                  onChange={e => setRedirectDept(e.target.value)}
+                >
+                  <option value="CANCELLATION_REFUND">Ləğv və Geri Ödəniş</option>
+                  <option value="PAYMENT_CARD">Ödəniş və Kart</option>
+                  <option value="ORDER_TOUR">Sifariş və Tur</option>
+                  <option value="OTHER">Digər</option>
+                </select>
+              </div>
+
+              {crmProfile?.recentBookings && crmProfile.recentBookings.length > 0 && (
+                <div className="vendor-offer-form-field">
+                  <label className="vendor-offer-label">Əlaqəli Sifariş (İxtiyari)</label>
+                  <select
+                    className="vendor-offer-input"
+                    value={redirectBookingId}
+                    onChange={e => setRedirectBookingId(e.target.value)}
+                  >
+                    <option value="">-- Avto / Seçilməyib --</option>
+                    {crmProfile.recentBookings.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.bookingNumber || b.id} — {b.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="vendor-offer-form-field">
+                <label className="vendor-offer-label">Qeyd / İzah (İxtiyari)</label>
+                <textarea
+                  rows={3}
+                  className="vendor-offer-textarea"
+                  placeholder="Məsələn: Geri ödəniş sorğunuzu Support komandamız araşdıracaq..."
+                  value={redirectReason}
+                  onChange={e => setRedirectReason(e.target.value)}
+                />
+              </div>
+
+              <div className="vendor-offer-modal-actions">
+                <button
+                  type="button"
+                  className="vendor-offer-btn-cancel"
+                  onClick={() => setShowRedirectModal(false)}
+                  disabled={sendingRedirect}
+                >
+                  Ləğv et
+                </button>
+                <button
+                  type="submit"
+                  className="vendor-offer-btn-submit"
+                  style={{ background: '#b45309' }}
+                  disabled={sendingRedirect}
+                >
+                  {sendingRedirect ? 'Göndərilir...' : 'Bilet Keçidini Göndər'}
                 </button>
               </div>
             </form>

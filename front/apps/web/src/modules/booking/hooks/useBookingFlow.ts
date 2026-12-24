@@ -1,13 +1,27 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PassengerInfo, PriceCalculationResult, Tour } from '@toursales/types';
 import { bookingApi } from '../api/bookingApi';
 import { parseApiError } from '../../../shared/api/errorHandler';
+import {
+  getCheapestHotelOption,
+  getCheapestPackage,
+  getPackageEffectivePrice,
+  getPackageInclusions,
+  getSortedHotelOptions,
+  getSortedPackages,
+  hotelOptionToPackage,
+  isForeignHotelSelectionTour,
+  isPackageTour,
+  resolveSelectedHotelOption,
+  resolveSelectedPackage,
+} from '@/modules/tour/utils/packageHelpers';
 
 export const useBookingFlow = (
   tour: Tour | null,
   externalSeats?: number[],
   initialPaxCount: number = 1,
-  initialPromoCode: string = ''
+  initialPromoCode: string = '',
+  initialPackageId: string = ''
 ) => {
   const isForeign = tour?.type === 'FOREIGN';
   const [step, setStep] = useState<number>(1); // Domestic: 1: Seats, 2: Passengers. Foreign: 1: Passengers
@@ -19,8 +33,65 @@ export const useBookingFlow = (
   const [passengers, setPassengers] = useState<PassengerInfo[]>([]);
   const [promoCode, setPromoCode] = useState<string>(initialPromoCode);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [selectedPackageId, setSelectedPackageId] = useState<string>(initialPackageId || '');
   const [priceBreakdown, setPriceBreakdown] = useState<PriceCalculationResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const prevInitialPkgIdRef = useRef<string>(initialPackageId || '');
+
+  const isPackagesMode = isPackageTour(tour);
+  const isForeignHotelsMode = isForeignHotelSelectionTour(tour);
+  const packages = useMemo(() => getSortedPackages(tour), [tour]);
+  const hotelOptions = useMemo(() => getSortedHotelOptions(tour), [tour]);
+
+  useEffect(() => {
+    const initialChanged = prevInitialPkgIdRef.current !== (initialPackageId || '');
+    prevInitialPkgIdRef.current = initialPackageId || '';
+
+    if (isPackagesMode && packages.length > 0) {
+      setSelectedPackageId((prev) => {
+        if (initialChanged && initialPackageId && packages.some((p) => p.id === initialPackageId)) {
+          return initialPackageId;
+        }
+        if (prev && packages.some((p) => p.id === prev)) {
+          return prev;
+        }
+        if (initialPackageId && packages.some((p) => p.id === initialPackageId)) {
+          return initialPackageId;
+        }
+        return getCheapestPackage(packages)?.id || packages[0].id;
+      });
+      return;
+    }
+
+    if (isForeignHotelsMode && hotelOptions.length > 0) {
+      setSelectedPackageId((prev) => {
+        if (initialChanged && initialPackageId && hotelOptions.some((h) => h.id === initialPackageId)) {
+          return initialPackageId;
+        }
+        if (prev && hotelOptions.some((h) => h.id === prev)) {
+          return prev;
+        }
+        if (initialPackageId && hotelOptions.some((h) => h.id === initialPackageId)) {
+          return initialPackageId;
+        }
+        return getCheapestHotelOption(hotelOptions)?.id || hotelOptions[0].id;
+      });
+      return;
+    }
+
+    setSelectedPackageId('');
+  }, [isPackagesMode, isForeignHotelsMode, packages, hotelOptions, initialPackageId]);
+
+  const selectedPackage = useMemo(
+    () => (isPackagesMode ? resolveSelectedPackage(tour, selectedPackageId) : null),
+    [isPackagesMode, tour, selectedPackageId]
+  );
+
+  const selectedHotel = useMemo(
+    () => (isForeignHotelsMode ? resolveSelectedHotelOption(tour, selectedPackageId) : null),
+    [isForeignHotelsMode, tour, selectedPackageId]
+  );
 
   useEffect(() => {
     if (initialPromoCode) {
@@ -85,7 +156,7 @@ export const useBookingFlow = (
     }
   }, [isForeign, foreignPaxCount, selectedSeats]);
 
-  // Recalculate price when seats count or promoCode change
+  // Recalculate price when seats count, selected package, or promoCode change
   const calculatePrice = useCallback(async () => {
     const seatsCount = isForeign
       ? Math.max(1, foreignPaxCount)
@@ -95,15 +166,24 @@ export const useBookingFlow = (
       setPriceBreakdown(null);
       return;
     }
-    const tourPrice = Number((tour as any).price ?? (tour as any).basePrice ?? 0);
+
+    const effectiveOption =
+      selectedPackage ?? (selectedHotel ? hotelOptionToPackage(selectedHotel) : null);
+    const fallbackUnitPrice = effectiveOption
+      ? getPackageEffectivePrice(effectiveOption)
+      : Number((tour as any).price ?? (tour as any).basePrice ?? 0);
+    const selectedPkgInclusions = effectiveOption
+      ? getPackageInclusions(effectiveOption)
+      : undefined;
 
     try {
       const data: any = await bookingApi.calculatePrice(tour.id, {
         seatsCount,
         promoCode: promoCode || undefined,
+        packageId: effectiveOption?.id || undefined,
       });
       if (data) {
-        const subtotal = Number(data.subtotal ?? (tourPrice * seatsCount));
+        const subtotal = Number(data.subtotal ?? (fallbackUnitPrice * seatsCount));
         const totalPrice = Number(data.totalPrice ?? data.totalAmountAZN ?? data.totalAmountConverted ?? subtotal);
         const promoDiscountVal = Number(data.promoDiscount ?? data.promoDiscountAZN ?? 0);
         if (promoCode) {
@@ -118,7 +198,7 @@ export const useBookingFlow = (
           setPromoError(null);
         }
         setPriceBreakdown({
-          basePrice: Number(data.basePrice ?? data.basePriceAZN ?? tourPrice),
+          basePrice: Number(data.basePrice ?? data.basePriceAZN ?? fallbackUnitPrice),
           seatsCount: Number(data.seatsCount ?? data.seats ?? seatsCount),
           subtotal,
           earlyBirdDiscount: Number(data.earlyBirdDiscount ?? 0),
@@ -126,6 +206,17 @@ export const useBookingFlow = (
           promoDiscount: promoDiscountVal,
           totalPrice,
           currency: data.currency ?? data.targetCurrency ?? tour.currency ?? 'AZN',
+          packageId: data.packageId ?? effectiveOption?.id ?? null,
+          packageName: data.packageName ?? effectiveOption?.name ?? null,
+          packagePrice:
+            data.packagePrice !== undefined
+              ? Number(data.packagePrice)
+              : effectiveOption
+              ? fallbackUnitPrice
+              : undefined,
+          packageInclusions: Array.isArray(data.packageInclusions)
+            ? data.packageInclusions
+            : selectedPkgInclusions,
         });
       }
     } catch (err: any) {
@@ -133,9 +224,9 @@ export const useBookingFlow = (
         setPromoError(parseApiError(err));
       }
       // fallback calculation if API calculation error
-      const subtotal = tourPrice * seatsCount;
+      const subtotal = fallbackUnitPrice * seatsCount;
       setPriceBreakdown({
-        basePrice: tourPrice,
+        basePrice: fallbackUnitPrice,
         seatsCount,
         subtotal,
         earlyBirdDiscount: 0,
@@ -143,9 +234,13 @@ export const useBookingFlow = (
         promoDiscount: 0,
         totalPrice: subtotal,
         currency: tour.currency || 'AZN',
+        packageId: effectiveOption?.id ?? null,
+        packageName: effectiveOption?.name ?? null,
+        packagePrice: effectiveOption ? fallbackUnitPrice : undefined,
+        packageInclusions: selectedPkgInclusions,
       });
     }
-  }, [tour, isForeign, foreignPaxCount, selectedSeats.length, promoCode]);
+  }, [tour, isForeign, foreignPaxCount, selectedSeats.length, promoCode, selectedPackage, selectedHotel]);
 
   useEffect(() => {
     calculatePrice();
@@ -209,6 +304,11 @@ export const useBookingFlow = (
       setPromoCode('');
       setPromoError(null);
     },
+    selectedPackageId,
+    setSelectedPackageId,
+    selectedPackage,
+    selectedHotel,
+    hotelOptions,
     priceBreakdown,
     recalculatePrice: calculatePrice,
     isSubmitting,

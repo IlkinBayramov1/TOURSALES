@@ -13,8 +13,10 @@ model User {
   password           String
   hashAlgorithm      String           @default("SHA256") // SHA256, BCRYPT, ARGON2ID
   name               String?
-  role               String           @default("User") // SuperAdmin, Vendor, User
+  role               String           @default("User") // SuperAdmin, SupportLead, SupportAgent, Vendor, User
   agencyRole         String?          @default("OWNER") // OWNER, MANAGER, ACCOUNTANT, GUIDE
+  supportDepartments String?          @db.Text // JSON array of assigned department keys for SupportAgent
+  refundApprovalLimit Decimal?        @db.Decimal(10, 2) // Max AZN limit for SupportLead refund approval
   phoneNumber        String?
   status             String           @default("Active") // Active, Suspended, Invited
   lastLoginAt        DateTime?
@@ -38,7 +40,8 @@ model User {
   favorites          UserFavorite[]
   hotelBookings      HotelBooking[]
   conversations      Conversation[]
-  supportTickets     SupportTicket[]
+  supportTickets     SupportTicket[] @relation("TicketRequester")
+  assignedTickets    SupportTicket[] @relation("TicketAssignedAdmin")
   customRequests     CustomTourRequest[]
   customBookings     CustomTourBooking[]
 
@@ -75,9 +78,13 @@ model Company {
   iban             String?
   bankName         String?
   status           String                @default("Pending") // Pending, Active, Suspended
-  rating           Float                 @default(0.0)
+  rating               Float                 @default(0.0)
+  avgChatResponseMinutes Int?
+  avgChatResponseCount Int                   @default(0)
   availableBalance Decimal               @default(0.0000) @db.Decimal(19, 4)
   pendingBalance   Decimal               @default(0.0000) @db.Decimal(19, 4)
+  frozenBalance    Decimal               @default(0.0000) @db.Decimal(19, 4)
+  frozenReason     String?               @db.Text
   payoutAccount         String?
   legalName             String?
   logoUrl               String?
@@ -121,14 +128,38 @@ model Company {
   cannedResponses  CannedResponse[]
   customBids       CustomTourBid[]
   customBookings   CustomTourBooking[]
+  invites          CompanyInvite[]
 
   @@index([status])
   @@index([planId])
 }
 
+model CompanyInvite {
+  id             String    @id // INV-XXXXXX
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email          String
+  agencyRole     String    @default("GUIDE") // MANAGER, ACCOUNTANT, GUIDE
+  invitedName    String?
+  note           String?   @db.Text
+  tokenHash      String    @unique @db.VarChar(64)
+  status         String    @default("PENDING") // PENDING, ACCEPTED, REVOKED, EXPIRED
+  invitedById    String?
+  invitedByName  String?
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  acceptedUserId String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([companyId, status])
+  @@index([email])
+}
+
 model SubscriptionPlan {
   id                    String                @id // SP-XXXXXX
   name                  String
+  description           String?               @db.Text
   monthlyPrice          Decimal               @db.Decimal(19, 4)
   domesticCommission    Decimal               @db.Decimal(19, 4)
   foreignCommission     Decimal               @db.Decimal(19, 4)
@@ -144,7 +175,10 @@ model SubscriptionPlan {
   canUseYieldAnalytics  Boolean               @default(false)
   canExportManifest     Boolean               @default(false)
   canExportEQaime       Boolean               @default(false)
+  allowInstantPayout    Boolean               @default(false)
   isPopular             Boolean               @default(false)
+  isActive              Boolean               @default(true)
+  sortOrder             Int                   @default(0)
   features              String                @db.Text // JSON string of features
   createdAt             DateTime              @default(now())
   updatedAt             DateTime              @updatedAt
@@ -153,21 +187,29 @@ model SubscriptionPlan {
 }
 
 model SubscriptionPayment {
-  id          String           @id // SPY-XXXXXX
-  companyId   String
-  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  planId      String
-  plan        SubscriptionPlan @relation(fields: [planId], references: [id])
-  amount        Decimal          @db.Decimal(19, 4)
-  paymentMethod String           @default("BALANCE") // BALANCE, BANK_TRANSFER, CARD
-  billingCycle  String           @default("MONTHLY") // MONTHLY, YEARLY
-  paymentDate   DateTime         @default(now())
-  dueDate       DateTime
-  status        String           @default("Pending") // Paid, Overdue, Pending
+  id               String            @id // SPY-XXXXXX
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type             String            @default("SUBSCRIPTION") // SUBSCRIPTION, WALLET_TOPUP
+  planId           String?
+  plan             SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  amount           Decimal           @db.Decimal(19, 4)
+  paymentMethod    String            @default("BALANCE") // BALANCE, BANK_TRANSFER, CARD
+  billingCycle     String            @default("MONTHLY") // MONTHLY, YEARLY
+  invoiceNumber    String?
+  proofUrl         String?           @db.Text
+  paymentReference String?
+  approvedBy       String?
+  approvedAt       DateTime?
+  rejectedReason   String?           @db.Text
+  paymentDate      DateTime          @default(now())
+  dueDate          DateTime
+  status           String            @default("Pending") // Paid, Overdue, Pending, Rejected, Cancelled
 
   @@index([companyId])
   @@index([planId])
   @@index([status])
+  @@index([type])
 }
 
 model Tour {
@@ -207,11 +249,17 @@ model Tour {
   
   // Common / Foreign specific
   destinationCountry    String?
+  additionalCountries   String?      @db.Text // JSON array of additional countries ["Fransa", "İsveçrə"]
   hotelName             String?
   hotelCategory         String?      // 3*, 4*, 5*
+  hotelOptions          String?      @db.Text // JSON array of ForeignHotelOption [{ id, hotelName, hotelCategory, price, mealPlan, notes, sortOrder }]
   currency              String       @default("AZN")
   price                 Decimal      @db.Decimal(19, 4)
+  pricingMode           String       @default("SINGLE") // SINGLE, PACKAGES (DOMESTIC only)
+  packages              String?      @db.Text // JSON array [{ id, name, price, inclusions, sortOrder }]
   flightIncluded        Boolean      @default(false)
+  flightDetails         String?      @db.Text // JSON { outbound, return, additionalFlights }
+  intercityTransfers    String?      @db.Text // JSON array of TourTransferItem [{ id, transportType, fromLocation, toLocation, transferDate, transferTime, notes }]
   passportVisaRequired  Boolean      @default(false)
 
   // FinTech & Depozit Qaydaları
@@ -234,6 +282,7 @@ model Tour {
   deletedAt             DateTime?
   deletedBy             String?
   deleteReason          String?
+  seriesId              String?      // Eyni turun müxtəlif tarixlər seriyası (SER-XXXXXX)
 
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
@@ -250,15 +299,20 @@ model Tour {
   @@index([type])
   @@index([startDate])
   @@index([guideId])
+  @@index([seriesId])
 }
 
 model TourRegion {
-  id     Int    @id @default(autoincrement())
-  tourId String
-  tour   Tour   @relation(fields: [tourId], references: [id], onDelete: Cascade)
-  name   String // Rayon adı (Quba, Qusar, Şəki və s.)
+  id        Int    @id @default(autoincrement())
+  tourId    String
+  tour      Tour   @relation(fields: [tourId], references: [id], onDelete: Cascade)
+  name      String // Rayon adı və ya kodu (Gabala, Ismayilli, Qakh, Shusha və s.)
+  sortOrder Int    @default(0)
+  lat       Float?
+  lng       Float?
 
   @@index([tourId])
+  @@index([tourId, sortOrder])
 }
 
 model Booking {
@@ -288,6 +342,10 @@ model Booking {
   installmentMonths Int          @default(1) // 1 = Birdəfəlik, 2, 3, 6, 12, 18
   installmentCardType String?    // BIRKART, TAMKART, BOLKART, ALBALI, STANDARD
   promoCode        String?       // Tətbiq edilmiş kampaniya/promokod
+  packageId        String?       // Seçilmiş daxili tur paketi ID-si (PKG-...)
+  packageName      String?       // Seçilmiş paket adı snapshot (Ekonom, Standart, Full...)
+  packageUnitPrice Decimal?      @db.Decimal(19, 4) // Sifariş anındakı 1 nəfərlik baza paket qiyməti
+  packageInclusions String?      @db.Text // Sifariş anında paketin daxil olan xidmətlər JSON siyahısı
   depositRemindersSent Int       @default(0)
   documents        String?       @db.Text // JSON list of secure document file paths
   bookingChannel   String        @default("PLATFORM") // PLATFORM, MANUAL
@@ -799,22 +857,41 @@ model Conversation {
   user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   companyId         String
   company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  
+
+  threadScope                String        @default("DIRECT") // DIRECT, CUSTOM_TOUR
+  conversationKey            String?       @unique // DIRECT:{userId}:{companyId} or TENDER:{requestId}:{companyId}
+
   contextType                String        @default("GENERAL") // GENERAL, TOUR, HOTEL, BOOKING, CUSTOM_TOUR
   contextTourId              String?
   contextHotelId             String?
   contextBookingId           String?
   contextCustomTourRequestId String?
   contextCustomTourBidId     String?
-  
+
   pinnedMeta        String?       @db.Text // JSON string: { title, price, date, image, code }
-  
-  status            String        @default("ACTIVE") // ACTIVE, ARCHIVED, BLOCKED
-  lastMessageText   String?       @db.Text
-  lastMessageAt     DateTime      @default(now())
-  
-  unreadCountUser   Int           @default(0)
-  unreadCountVendor Int           @default(0)
+  lastContextCardKey String?
+
+  status            String        @default("ACTIVE") // ACTIVE, BLOCKED
+  blockedByRole     String?       // ADMIN | VENDOR
+  blockedById       String?
+  blockedAt         DateTime?
+  blockedReason     String?       @db.Text
+
+  initiatedByRole            String        @default("USER") // USER | VENDOR
+  lastMessageSenderRole      String?       // USER | VENDOR | SYSTEM
+  lastMessageText            String?       @db.Text
+  lastMessageAt              DateTime      @default(now())
+  lastCustomerMessageAt      DateTime?
+  lastVendorReplyAt          DateTime?
+  lastUnansweredUserMessageAt DateTime?
+
+  unreadCountUser            Int           @default(0)
+  unreadCountVendor          Int           @default(0)
+  lastUnreadForUserSince     DateTime?
+  userOfflineAlertSentAt     DateTime?
+  lastUnreadForVendorSince   DateTime?
+  vendorOfflineAlertSentAt   DateTime?
+  supportSuggested24hAt      DateTime?
 
   deletedByUserAt   DateTime?
   deletedByVendorAt DateTime?
@@ -823,74 +900,170 @@ model Conversation {
 
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
-  
+
   messages          ChatMessage[]
+  sourceTickets     SupportTicket[] @relation("TicketSourceConversation")
 
   @@index([userId])
   @@index([companyId])
+  @@index([threadScope])
+  @@index([status])
   @@index([contextCustomTourRequestId])
   @@index([lastMessageAt])
+  @@index([lastUnansweredUserMessageAt])
+  @@index([lastUnreadForUserSince])
+  @@index([lastUnreadForVendorSince])
 }
 
 model ChatMessage {
   id             String       @id // CM-XXXXXX
   conversationId String
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  
+
   senderId       String       // User ID
   senderRole     String       @default("USER") // USER, VENDOR, ADMIN, SYSTEM
-  
+  messageType    String       @default("TEXT") // TEXT, CONTEXT_CARD, SUPPORT_REDIRECT, PROMO_OFFER, SUPPORT_NUDGE, SYSTEM
+
   content        String       @db.Text
   attachments    String?      @db.Text // JSON string: [{ name, url, type, size }]
-  
+  metaJson       String?      @db.Text // JSON string for structured cards (CONTEXT_CARD, SUPPORT_REDIRECT, PROMO_OFFER)
+
   isRead         Boolean      @default(false)
   readAt         DateTime?
   isSystemEvent  Boolean      @default(false)
-  
+
   createdAt      DateTime     @default(now())
 
   @@index([conversationId])
+  @@index([conversationId, senderRole, createdAt])
   @@index([createdAt])
 }
 
 model SupportTicket {
-  id               String          @id // TCK-XXXXXX
-  ticketNumber     String          @unique // TCK-849201
+  id                   String          @id // TCK-XXXXXX
+  ticketNumber         String          @unique // TCK-849201
   
-  userId           String
-  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  companyId        String?
-  company          Company?        @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  userId               String
+  user                 User            @relation("TicketRequester", fields: [userId], references: [id], onDelete: Cascade)
+  companyId            String?
+  company              Company?        @relation(fields: [companyId], references: [id], onDelete: SetNull)
   
-  bookingId        String?
+  requesterType        String          @default("CUSTOMER") // CUSTOMER, AGENCY
+  department           String          @default("OTHER")
+  bookingId            String?
+  tourId               String?
+  customTourRequestId  String?
+  payoutId             String?
   
-  category         String          @default("GENERAL_SUPPORT") // REFUND_REQUEST, DATE_OR_SEAT_CHANGE, COMPLAINT, PAYMENT_ISSUE, GENERAL_SUPPORT
-  priority         String          @default("MEDIUM")          // LOW, MEDIUM, HIGH, URGENT
-  status           String          @default("OPEN")            // OPEN, IN_PROGRESS, WAITING_CUSTOMER, RESOLVED, CLOSED, ESCALATED_TO_ADMIN
+  category             String          @default("GENERAL_SUPPORT")
+  priority             String          @default("MEDIUM")          // LOW, MEDIUM, HIGH, URGENT
+  status               String          @default("OPEN")            // OPEN, IN_PROGRESS, ANSWERED, CUSTOMER_REPLY, AGENCY_REPLY, CLOSED (plus legacy WAITING_CUSTOMER, RESOLVED, ESCALATED_TO_ADMIN)
+  turnOwner            String          @default("SUPPORT")         // SUPPORT, REQUESTER, NONE
   
-  subject          String
-  description      String          @db.Text
-  attachments      String?         @db.Text // JSON string
+  subject              String
+  description          String          @db.Text
+  attachments          String?         @db.Text // JSON string
   
-  requestedRefund  Decimal?        @db.Decimal(10, 2)
-  approvedRefund   Decimal?        @db.Decimal(10, 2)
+  requestedRefund      Decimal?        @db.Decimal(10, 2)
+  proposedRefund       Decimal?        @db.Decimal(10, 2)
+  proposedByAdminId    String?
+  approvedRefund       Decimal?        @db.Decimal(10, 2)
+  refundApprovedById   String?
+  refundApprovedAt     DateTime?
+  refundStage          String?         // REQUESTED, UNDER_REVIEW, PROPOSED, APPROVED, PROCESSING, BANK_TRANSFERRED, COMPLETED, REJECTED
+  refundProofUrl       String?
+  refundProofNote      String?         @db.Text
+  refundTransferredAt  DateTime?
+  refundBalanceDeducted Boolean        @default(false)
+  refundDeductedAt     DateTime?
   
-  assignedAdminId  String?
-  internalNotes    String?         @db.Text
+  unreadByRequester    Boolean         @default(false)
+  lastReadByRequesterAt DateTime?
   
-  resolutionReason String?         @db.Text
-  resolvedAt       DateTime?
-  closedAt         DateTime?
+  rating               Int?            // 1-5 stars by requester
+  ratingComment        String?         @db.Text
+  ratedAt              DateTime?
   
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  assignedAdminId      String?
+  assignedAdmin        User?           @relation("TicketAssignedAdmin", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  claimedAt            DateTime?
+  firstResponseAt      DateTime?
+  firstResponseDueAt   DateTime?
+  slaBreachNotifiedAt  DateTime?
+  answeredAt           DateTime?
+  lastRequesterReplyAt DateTime?
+  autoCloseWarnedAt    DateTime?
+  autoClosed           Boolean         @default(false)
+  closedByRole         String?         // CUSTOMER, AGENCY, SUPPORT, SYSTEM
+  internalNotes        String?         @db.Text
   
-  messages         TicketMessage[]
+  parentTicketId       String?
+  parentTicket         SupportTicket?  @relation("TicketFollowUps", fields: [parentTicketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  followUpTickets      SupportTicket[] @relation("TicketFollowUps")
+
+  sourceCustomerTicketId String?
+  sourceCustomerTicket   SupportTicket?  @relation("TicketAgencyInquiries", fields: [sourceCustomerTicketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  agencyInquiries        SupportTicket[] @relation("TicketAgencyInquiries")
+
+  mergedIntoTicketId     String?
+  mergedIntoTicket       SupportTicket?  @relation("TicketMerges", fields: [mergedIntoTicketId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  mergedTickets          SupportTicket[] @relation("TicketMerges")
+
+  sourceConversationId   String?
+  sourceConversation     Conversation?   @relation("TicketSourceConversation", fields: [sourceConversationId], references: [id], onDelete: SetNull)
+  
+  resolutionReason     String?         @db.Text
+  resolvedAt           DateTime?
+  closedAt             DateTime?
+  
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  
+  messages             TicketMessage[]
 
   @@index([userId])
   @@index([companyId])
+  @@index([requesterType])
+  @@index([department])
   @@index([status])
+  @@index([turnOwner])
   @@index([category])
+  @@index([parentTicketId])
+  @@index([sourceCustomerTicketId])
+  @@index([mergedIntoTicketId])
+  @@index([payoutId])
+  @@index([firstResponseDueAt])
+  @@index([answeredAt])
+  @@index([unreadByRequester])
+  @@index([sourceConversationId])
+}
+
+model SupportSetting {
+  id                             String   @id @default("DEFAULT")
+  urgentSlaHours                 Int      @default(2)
+  highSlaHours                   Int      @default(8)
+  mediumSlaHours                 Int      @default(24)
+  lowSlaHours                    Int      @default(48)
+  autoWarnDays                   Int      @default(5)
+  autoCloseDays                  Int      @default(2)
+  autoUrgentBeforeDepartureHours Int      @default(24)
+  departmentsConfigJson          String?  @db.Text // Custom labels / active state JSON
+  updatedById                    String?
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
+}
+
+model SupportCannedResponse {
+  id          String   @id // SCR-XXXXXX
+  title       String
+  shortcut    String?
+  content     String   @db.Text
+  department  String?  // Null = ALL departments
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([department])
 }
 
 model TicketMessage {
@@ -904,10 +1077,12 @@ model TicketMessage {
   message        String        @db.Text
   attachments    String?       @db.Text // JSON string
   isInternalNote Boolean       @default(false)
+  visibility     String        @default("PUBLIC") // PUBLIC, INTERNAL_NOTE, SUPPORT_AGENCY
   
   createdAt      DateTime      @default(now())
 
   @@index([ticketId])
+  @@index([visibility])
 }
 
 model CannedResponse {

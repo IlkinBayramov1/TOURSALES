@@ -1,108 +1,76 @@
-# TOURSALES — Onlayn Tur və Səyahət Rezervasiya Portalı
+# TOURSALES — Onlayn Tur və Səyahət Rezervasiya Ekosistemi
 
-TOURSALES — turizm şirkətləri (vendorlar), səyahətçilər və platforma administratorlarını bir araya gətirən çoxşaxəli, çoxicarəli (multi-tenant) B2B və B2C səyahət texnologiyaları ekosistemidir. Platforma Node.js, Express, Prisma ORM və MySQL əsaslı dayanıqlı arxa tərəf (backend) və React, TypeScript, Vite əsaslı müasir ön tərəf (frontend) monorepo arxitekturası üzərində qurulmuşdur.
-
----
-
-## Layihə Haqqında
-
-Platforma ölkədaxili və beynəlxalq turların axtarışı, interaktiv avtobus oturacaqlarının seçimi, təhlükəsiz onlayn ödəniş, QR-kodlu elektron vauçerlərin generasiyası, partnyor agentliklərin idarəetmə kabineti və loyallıq proqramını vahid mühitdə birləşdirir.
+TOURSALES — səyahətçiləri (**Web Portal**), turizm agentliklərini (**Vendor Portal**) və platforma rəhbərliyini (**SuperAdmin Portal**) bir araya gətirən çoxşaxəli, çoxicarəli (multi-tenant) B2B/B2C səyahət texnologiyaları platformasıdır. Sistem Node.js (ESM), Express, Prisma ORM və MySQL əsaslı arxa tərəf (backend) və React 19, TypeScript, Vite 6 əsaslı monorepo ön tərəf (frontend) arxitekturası üzərində qurulmuşdur.
 
 ---
 
 ## Əsas Funksionallıqlar və Modullar
 
-### 1. Tur və Səyahət Kataloqu
-- Daxili və beynəlxalq turların kateqoriyalaşdırılması.
-- Çoxölçülü filtrləmə sistemi: regionlar (Quba, Qusar, Şəki, Lənkəran və s.), qiymət aralığı, müddət (1 günlük, həftəsonu, çoxgünlük), reytinq və nəqliyyat növü.
-- Hər bir tur üçün proqram (itinerary), daxil olan və daxil olmayan xidmətlər, foto qalereya və təsdiqlənmiş müştəri rəyləri.
+### 1. Müştəri Portalı (Web) & Kataloq
+- **Daxili və Xarici Turlar:** Çoxölçülü filtrlər (regionlar, ölkələr, qiymət, müddət, nəqliyyat növü, paket seçimləri).
+- **Daxili Tur Paketləri & Marşrut Xəritəsi:** Ekonom/Standart/Full tipli çoxlu paketlər, Azərbaycan regionlarının ardıcıl seçimi və interaktiv marşrut xəritəsi.
+- **Xarici Tur Planlaması:** Çoxölkəli turlar, gediş/dönüş/əlavə uçuş reysləri, otel kateqoriyaları üzrə qiymətləndirmə, şəhərlərarası transferlər və avtomatik xronoloji marşrut icmalı.
+- **İnteraktiv Avtobus Oturacaq Seçimi:** Real vaxtda vizual oturacaq planı, mutex kilidləmə və xidməti/bloklu oturacaqların avtomatik nəzərə alınması.
+- **Fərdi Tur & Tender Masası:** Müştərinin fərdi tur sorğusu göndərməsi və anonimləşdirilmiş tender təkliflərini müqayisə edərək seçməsi.
+- **Promokodlar, Sevimlilər & Rəylər:** Promokod tətbiqi, Wishlist sinxronizasiyası, tamamlanmış turlara rəy və ulduz qiymətləndirməsi.
+- **Loyallıq Proqramı:** Xoş gəldin xalları, status səviyyələri (Bronze → Platinum) və partnyor mükafat vauçerləri.
 
-### 2. İnteraktiv Avtobus və Oturacaq Sistemi
-- Daxili turlar üçün real vaxt rejimində vizual avtobus sxemi.
-- Oturacaqların bloklanması (mutex locking mexanizmi) vasitəsilə eyni yerin bir neçə müştəri tərəfindən eyni vaxtda alınmasının qarşısının alınması.
-- Hər bir sərnişin üçün xüsusi oturacaq nömrəsinin biletə və QR vauçerə inteqrasiyası.
+### 2. Sifariş, Ödəniş & QR Minik Sistemi
+- **Sifariş və Sərnişin Manifesti:** Daxili turlarda FİN / təcili əlaqə / qeyd, xarici turlarda pasport / doğum tarixi / cinsiyyət məlumatlarının toplanması.
+- **Ödəniş & İdempotent Vebhuklar:** Kart, bank inteqrasiyası və cüzdan ödənişləri, təkrar tranzaksiya qoruması (`SKIPPED_DUPLICATE`) və anlıq vendor balans hesablaşması.
+- **Kriptoqrafik QR Vauçer & Bələdçi Minik Portalı:** HMAC-SHA256 əsaslı bilet doğrulama, tur-spesifik QR skan, sərnişin-sərnişin "Mindir / Geri al" nəzarəti və vaxta bağlı ləğv/geri ödəniş kalkulyasiyası.
 
-### 3. Sifariş və Təhlükəsiz Ödəniş Axını
-- Sərnişin məlumatlarının (ad, soyad, əlaqə vasitələri, FİN/pasport) qeydiyyatı.
-- BirBank / Kapital Bank, Bank Kartı və Stripe ödəniş şlüzləri inteqrasiyası.
-- İdempotent vebhuk (webhook) idarəetməsi ilə təkrar tranzaksiyaların qarşısının alınması (`SKIPPED_DUPLICATE`).
-- 100% öncədən ödəniş modeli ilə maliyyə intizamı və borcsuz sifariş modeli.
+### 3. Real Vaxt Çat & Dəstək Bilet Mərkəzi
+- **Müştəri-Agentlik Çatı (Socket.IO):** "1 agentlik = 1 söhbət" arxitekturası, ayrı tender yazışmaları, şəkil/fayl göndərişi, "oxundu" bildirişləri, hazır cavablar və təhlükəsizlik məxfiliyi.
+- **Dəstək Mərkəzi (Web, Vendor, SuperAdmin):** Şöbələr üzrə müraciət biletləri, SLA vaxt nəzarəti, daxili qeydlər, agentlikdən sorğu bağlama, geri ödəniş təklifi/təsdiqi və tam audit jurnalı.
 
-### 4. Kriptoqrafik QR Vauçer və Bilet Sistemi
-- Sifariş təsdiqləndikdən sonra avtomatik generasiya olunan unikal QR kod və vauçer.
-- HMAC-SHA256 əsaslı bilet doğrulama modulu (saxta biletlərin qarşısının alınması).
-- Çapa uyğun PDF və rəqəmsal vauçer görünüşü, bələdçilər üçün QR skan vasitəsilə sərnişin yoxlanışı (check-in).
+### 4. Tərəfdaş Kabineti (Vendor Portal) & RBAC
+- **Turların İdarəsi:** Nəqliyyat kataloqu və oturacaq bloklanması ilə avtomatik yer sayı sinxronizasiyası, çoxtarixli təqvim üzərindən çıxışların yaradılması.
+- **Komanda & Giriş İcazələri (Eurotech Dəvət Linki Axını):** `OWNER`, `MANAGER`, `ACCOUNTANT`, `GUIDE` rolları; yalnız e-poçt və rol seçilməklə `/vendor/join?token=...` dəvət linkinin generasiyası, əməkdaşın öz ad, telefon və şifrəsini təyin edərək qoşulması, gözləyən dəvətlərin yenilənməsi/ləğvi və 2FA (TOTP) qoruması.
+- **Maliyyə, Abunəliklər & Reklamlar:** Cüzdan artırma (Wallet Top-Up), e-Qaimə / Admin təsdiqi ilə abunəlik yenilənməsi, plan limitləri/komissiya qaydaları, vahid reklam paketi və kampaniya analitikası.
 
-### 5. Loyallıq və Bonus Xalları Proqramı
-- Yeni qeydiyyatdan keçən hər bir müştəriyə avtomatik 100 Xoş Gəldin Xalı hədiyyə olunması.
-- Dinamik FinTech virtual kart interfeysi və status dərəcələri: Bronze, Silver, Gold, Platinum.
-- Statusa uyğun daimi endirimlər və növbəti səviyyə üçün tərəqqi xətti (progress bar).
-- Partnyor təklifləri (Starbucks, PAŞA Sığorta, Hava Limanı Transferi, DiscoverAz, Otellər) üzrə xal dəyişdirmə və `RW-XXXXXX` vauçer kodu generasiyası.
-- Həm daxil olmuş istifadəçilər, həm də qonaqlar üçün optimallaşdırılmış kataloq.
-
-### 6. Seçilmişlər və Sevimlilər (Wishlist)
-- Tur kartlarında və tur detallarında bəyənmə (ürək) funksionallığı.
-- Qonaqlar üçün brauzerin yerli yaddaşında (LocalStorage), daxil olmuş istifadəçilər üçün isə verilənlər bazasında avtomatik sinxronizasiya.
-- `/account/favorites` səhifəsində seçilmiş turların rahat idarəedilməsi.
-
-### 7. Çoxvalyutalı Mühit və Dəstək Xətti
-- AZN, USD və EUR valyuta dəstəyi ilə anlıq avtomatik məzənnə konversiyası.
-- Bütün platforma üzrə vahid mərkəzləşdirilmiş əlaqə və WhatsApp dəstək xətti: +994 (77) 599 00 95.
-- Səhifələrdə daimi aktiv üzən (floating) WhatsApp dəstək düyməsi.
-
-### 8. Vendor və B2B İdarəetmə Paneli
-- Turizm şirkətləri üçün fərdi idarəetmə kabineti.
-- Tur əlavə etmə, redaktə etmə və qiymət tənzimləmələri.
-- Sərnişin siyahıları, sifariş statusları və gəlir/komissiya analitikası.
-- İki faktorlu autentifikasiya (2FA TOTP) və sessiya təhlükəsizliyi.
+### 5. SuperAdmin Portalı
+- Agentlik və istifadəçi idarəetməsi, tur/rezervasiya detallı nəzarəti, abunəlik planları & qaimə təsdiqləri, reklam moderasiyası, maliyyə auditi, Support Mərkəzi və şikayət/çat monitorinqi.
 
 ---
 
 ## Texnologiya Yığını
 
-### Backend
-- Platforma: Node.js (ESM)
-- Veb Çərçivə: Express.js
-- Verilənlər Bazası və ORM: MySQL, Prisma ORM
-- Təhlükəsizlik: JSON Web Token (JWT), Refresh Token Sessions, Bcrypt, HMAC-SHA256
-- Fayl və Media: Multer, Yerli Təhlükəsiz Yaddaş
+### Backend (`/back`)
+- **Platforma:** Node.js (ESM), Express.js
+- **Verilənlər Bazası & ORM:** MySQL 8+, Prisma ORM
+- **Real Vaxt & Növbələr:** Socket.IO, Node-Cron
+- **Təhlükəsizlik & Sənədlər:** JWT, Refresh Token Sessions, Bcrypt, 2FA TOTP (`otplib`), HMAC-SHA256, Multer, PDFKit, ExcelJS, QRCode, Nodemailer
 
-### Frontend
-- Əsas Kitabxana: React 18
-- Dil: TypeScript
-- Qurucu: Vite
-- Marşrutlaşdırma: React Router DOM (v6)
-- Şəbəkə Sorğuları: Axios (Avtomatik token yeniləmə və növbə mexanizmi ilə)
-- İkonlar: Lucide React
-- Stilləmə: Vanilla CSS və Design Token arxitekturası (Tailwind asılılığı yoxdur)
+### Frontend (`/front`)
+- **Monorepo:** npm Workspaces (`apps/web`, `apps/vendor`, `apps/admin`, `packages/types`, `packages/ui`)
+- **Əsas Kitabxanalar:** React 19, TypeScript 5.7, Vite 6, React Router DOM v7
+- **Şəbəkə & Real Vaxt:** Axios (token yeniləmə interceptorları ilə), Socket.IO Client
+- **UI & İkonlar:** Lucide React, Vanilla CSS & Design Tokens
 
 ---
 
 ## Layihənin Qovluq Strukturu
 
-```
+```text
 TOURSALES/
 ├── back/
-│   ├── config/             # Mühit parametrləri və verilənlər bazası konfiqurasiyası
-│   ├── core/               # Baza xəta və cavab sinifləri
-│   ├── middlewares/        # Autentifikasiya, RBAC və təhlükəsizlik aralıq proqramları
-│   ├── modules/            # Modul arxitekturası (auth, tours, bookings, loyalty, users və s.)
-│   ├── prisma/             # Verilənlər bazası sxemi (schema.prisma)
-│   ├── scripts/            # Verilənlər bazası toxum (seed) və inteqrasiya test skriptləri
-│   ├── app.js              # Express tətbiqi və marşrutların birləşdirilməsi
-│   └── server.js           # Serverin işə salınması
+│   ├── config/             # Mühit dəyişənləri (env), Prisma DB, regionlar, ölkələr, nəqliyyat kataloqu
+│   ├── core/               # ApiError və ümumi backend utilitləri
+│   ├── middlewares/        # Auth, Role, Agency-Role RBAC və təhlükəsizlik middleware-ləri
+│   ├── modules/            # auth, tours, bookings, payments, finance, subscriptions, teams, chat, tickets, ads, superadmin və s.
+│   ├── prisma/             # schema.prisma və baza strukturu
+│   └── scripts/            # Seed, miqrasiya və test skriptləri
 │
 └── front/
     ├── apps/
-    │   └── web/            # Əsas müştəri veb tətbiqi (React + Vite)
-    │       ├── src/
-    │       │   ├── app/    # Əsas App komponenti və router
-    │       │   ├── modules/# Funksional bloklar (tour, booking, account, loyalty, cms və s.)
-    │       │   ├── shared/ # Ümumi komponentlər, kontekstlər, API müştəriləri və utilitlər
-    │       │   └── index.css # Qlobal dizayn sistemi və rəng tokenləri
-    └── packages/
-        ├── types/          # Paylaşılan TypeScript tipləri və interfeysləri
-        └── ui/             # Paylaşılan UI komponentləri (Spinner, Card, Button və s.)
+    │   ├── web/            # Müştəri veb portalı (/)
+    │   ├── vendor/         # Turizm agentliyi idarəetmə portalı (/vendor/)
+    │   └── admin/          # SuperAdmin idarəetmə portalı (/admin/)
+    ├── packages/
+    │   ├── types/          # Paylaşılan TypeScript tipləri (@toursales/types)
+    │   └── ui/             # Paylaşılan UI komponentləri (@toursales/ui)
+    └── scripts/            # Vahid monorepo dev serveri (dev.js)
 ```
 
 ---
@@ -110,71 +78,57 @@ TOURSALES/
 ## Quraşdırma və İşə Salma
 
 ### Tələblər
-- Node.js (versiya 18 və ya daha yuxarı)
-- MySQL Server (versiya 8.0 və ya daha yuxarı)
-- npm və ya pnpm paket meneceri
+- Node.js (v18+ / v22 tövsiyə olunur)
+- MySQL Server (v8.0+)
+- npm
 
 ### 1. Backend Quraşdırılması
 
 ```bash
-# Backend qovluğuna keçid
 cd back
-
-# Asılılıqların quraşdırılması
 npm install
 
-# .env faylının konfiqurasiyası (nümunə .env.example əsasında)
-# DATABASE_URL="mysql://user:password@localhost:3306/toursales"
-# JWT_SECRET="your-jwt-secret"
-
-# Verilənlər bazası strukturunun generasiyası və tətbiqi
+# .env faylını konfiqurasiya edin (DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET və s.)
 npx prisma db push
 npx prisma generate
 
-# Loyallıq təkliflərinin bazaya daxil edilməsi
-node scripts/seed-loyalty-offers.js
+# İlkin admin / baza məlumatlarını yaratmaq üçün (lazım olduqda):
+npm run seed:admin
 
-# Backend serverinin başladılması (Port 5000)
-npm start
+# Backend serverini işə salın (Port 5000)
+npm run dev
 ```
 
-### 2. Frontend Quraşdırılması
+### 2. Frontend Monorepo Quraşdırılması
 
 ```bash
-# Frontend qovluğuna keçid
 cd front
-
-# Bütün paket asılılıqlarının quraşdırılması
 npm install
 
-# Veb tətbiqinin inkişaf rejimində başladılması (Port 5173)
-cd apps/web
+# Bütün portalları vahid dev serverdə başladın (Port 5173):
+# - Web Portal:    http://localhost:5173/
+# - Vendor Portal: http://localhost:5173/vendor/
+# - Admin Portal:  http://localhost:5173/admin/
 npm run dev
 ```
 
 ---
 
-## Test və Doğrulama
-
-Layihənin bütövlüyünü və kod keyfiyyətini yoxlamaq üçün aşağıdakı əmrlərdən istifadə olunur:
+## Yoxlama və Build
 
 ```bash
-# Frontend tip yoxlanışı (0 xəta tələb olunur)
-cd front/apps/web
-npx tsc --noEmit
+# Bütün workspace-lər üzrə TypeScript yoxlanışı
+cd front
+npm run typecheck
 
-# Frontend istehsalat paketi qurulumu
+# İstehsalat buildi (admin, vendor, web)
 npm run build
-
-# Backend loyallıq və əsas inteqrasiya testləri
-cd back
-node scripts/test-loyalty-integration.js
 ```
 
 ---
 
 ## Əlaqə və Dəstək
 
-- Platforma: TOURSALES Onlayn Tur və Səyahət Rezervasiya Portalı
-- Rəsmi Dəstək Xətti: +994 (77) 599 00 95
-- WhatsApp Əlaqə: https://wa.me/994775990095
+- **Platforma:** TOURSALES
+- **Dəstək Xətti:** +994 (77) 599 00 95
+- **WhatsApp:** https://wa.me/994775990095

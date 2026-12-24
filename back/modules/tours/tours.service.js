@@ -1,62 +1,71 @@
- import ExcelJS from 'exceljs';
+import crypto from 'crypto';
+import ExcelJS from 'exceljs';
 import prisma from '../../config/db.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
 import cacheService from '../../utils/cache.js';
 import { resolveCompanyPlan, getPlanQuotas } from '../subscriptions/plan.helper.js';
-import { parseVendorHoldSeats } from './seat.service.js';
+import {
+  parseVendorHoldSeats,
+  normalizeVendorHoldSeats,
+  resolveTourCapacity,
+  computeOccupiedSeatsCount
+} from './seat.service.js';
+import {
+  parseStrictIsoOrDate,
+  normalizeDepartureDatesInput,
+  normalizeFlightDetailsInput,
+  normalizeHotelOptionsInput,
+  normalizeIntercityTransfersInput
+} from './tours.validation.js';
+import {
+  normalizeAdditionalCountriesList,
+  shiftFlightDetailsByDays,
+  shiftTransfersByDays
+} from '../../config/foreignCountries.js';
+import {
+  OCCUPYING_BOOKING_STATUSES,
+  resolveVehicleSpec,
+  formatVehicleDisplayName,
+  getVehicleFilterCondition
+} from '../../config/vehicles.js';
+import {
+  AZ_REGIONS_CATALOG,
+  findAzRegion,
+  resolveRegionStops,
+  getAllRegionSynonymsMap
+} from '../../config/azRegions.js';
+import {
+  parseTourPackages,
+  normalizePackagesForWrite,
+  applyDynamicRatioToPackages,
+  parsePackageInclusions
+} from './package.helpers.js';
 
-const REGION_SYNONYMS = {
-  // Sheki / Şəki
-  sheki: ['Şəki', 'Sheki', 'Seki', 'Kiş'],
-  şəki: ['Şəki', 'Sheki', 'Seki', 'Kiş'],
-  seki: ['Şəki', 'Sheki', 'Seki'],
+const KARABAKH_CATALOG = AZ_REGIONS_CATALOG.filter((r) => r.isKarabakh);
+const KARABAKH_CATALOG_TERMS = Array.from(
+  new Set([
+    'Qarabağ',
+    'Karabakh',
+    'Qarabag',
+    ...KARABAKH_CATALOG.flatMap((r) => [r.code, r.nameAz])
+  ])
+);
+const KARABAKH_KEYWORDS = Array.from(
+  new Set([
+    'qarabağ',
+    'karabakh',
+    'qarabag',
+    ...KARABAKH_CATALOG.flatMap((r) => [
+      r.code.toLowerCase(),
+      r.nameAz.toLowerCase(),
+      ...r.aliases.map((a) => a.toLowerCase())
+    ])
+  ])
+);
 
-  // Shusha / Qarabağ
-  shusha: ['Şuşa', 'Shusha', 'Susa', 'Cıdır Düzü', 'Qarabağ'],
-  şuşa: ['Şuşa', 'Shusha', 'Susa', 'Cıdır Düzü', 'Qarabağ'],
-  susa: ['Şuşa', 'Shusha', 'Susa', 'Qarabağ'],
-  karabakh: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
-  qarabağ: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
-  qarabag: ['Qarabağ', 'Karabakh', 'Şuşa', 'Shusha', 'Xankəndi', 'Laçın', 'Ağdam', 'Kəlbəcər'],
-
-  // Qusar / Şahdağ
-  qusar: ['Qusar', 'Gusar', 'Şahdağ', 'Shahdag', 'Laza'],
-  gusar: ['Qusar', 'Gusar', 'Şahdağ', 'Shahdag'],
-  shahdag: ['Şahdağ', 'Shahdag', 'Qusar', 'Gusar'],
-  şahdağ: ['Şahdağ', 'Shahdag', 'Qusar', 'Gusar'],
-
-  // Quba / Xınalıq
-  quba: ['Quba', 'Guba', 'Xınalıq', 'Xaltan', 'Qəçrəş'],
-  guba: ['Quba', 'Guba', 'Xınalıq'],
-  khinalug: ['Xınalıq', 'Khinalug', 'Quba'],
-  xınalıq: ['Xınalıq', 'Khinalug', 'Quba'],
-
-  // Gabala / Qəbələ
-  gabala: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
-  qəbələ: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
-  qebele: ['Qəbələ', 'Gabala', 'Qebele', 'Tufandağ', 'Nohurgöl'],
-
-  // Lankaran / Lənkəran / Lerik
-  lankaran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik', 'Astara'],
-  lənkəran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik', 'Astara'],
-  lenkeran: ['Lənkəran', 'Lankaran', 'Lenkeran', 'Lerik'],
-  lerik: ['Lerik', 'Lənkəran', 'Lankaran'],
-
-  // Shamakhi / Şamaxı / İsmayıllı
-  shamakhi: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı', 'Ismayilli', 'Lahıc'],
-  şamaxı: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı', 'Ismayilli', 'Lahıc'],
-  samaxi: ['Şamaxı', 'Shamakhi', 'Samaxi', 'İsmayıllı'],
-  ismayilli: ['İsmayıllı', 'Ismayilli', 'Lahıc', 'Şamaxı'],
-  ismayıllı: ['İsmayıllı', 'Ismayilli', 'Lahıc', 'Şamaxı'],
-
-  // Goygol / Göygöl / Ganja / Gəncə
-  goygol: ['Göygöl', 'Goygol', 'Gəncə', 'Ganja', 'Murovdağ', 'Maralgöl'],
-  göygöl: ['Göygöl', 'Goygol', 'Gəncə', 'Ganja'],
-  ganja: ['Gəncə', 'Ganja', 'Göygöl', 'Goygol'],
-  gəncə: ['Gəncə', 'Ganja', 'Göygöl', 'Goygol'],
-
+const FOREIGN_REGION_SYNONYMS = {
   // Beynəlxalq / Xarici Ölkələr və Kurortlar
   // Türkiyə / Turkey
   turkey: ['Türkiyə', 'Turkey', 'Turkiye', 'Antalya', 'İstanbul', 'Istanbul', 'Kapadokya', 'Trabzon', 'Bodrum', 'İzmir', 'Alanya', 'Marmaris', 'Bursa'],
@@ -103,6 +112,245 @@ const REGION_SYNONYMS = {
   asia: ['Asiya', 'Asia', 'Tailand', 'Thailand', 'Maldiv', 'Maldives', 'Bali', 'İndoneziya', 'Dubay']
 };
 
+const REGION_SYNONYMS = (() => {
+  const azMap = getAllRegionSynonymsMap();
+  const merged = {
+    ...azMap,
+    ...FOREIGN_REGION_SYNONYMS
+  };
+  for (const key of ['karabakh', 'qarabağ', 'qarabag']) {
+    merged[key] = Array.from(new Set([...(merged[key] || []), ...KARABAKH_CATALOG_TERMS]));
+  }
+  return merged;
+})();
+
+function resolveOptionalCoordinate(primaryVal, aliasVal) {
+  const hasPrimary = primaryVal !== undefined;
+  const hasAlias = aliasVal !== undefined;
+  if (!hasPrimary && !hasAlias) return undefined;
+  const raw = hasPrimary ? primaryVal : aliasVal;
+  if (raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return null;
+  }
+  if (typeof raw === 'boolean' || typeof raw === 'object') {
+    return null;
+  }
+  const num = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  return Number.isFinite(num) ? num : null;
+}
+
+function serializeItineraryForDb(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null) return JSON.stringify([]);
+  if (Array.isArray(raw)) return JSON.stringify(raw);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return JSON.stringify([]);
+    try {
+      let parsed = JSON.parse(trimmed);
+      if (typeof parsed === 'string') {
+        parsed = JSON.parse(parsed);
+      }
+      return Array.isArray(parsed) ? JSON.stringify(parsed) : JSON.stringify([]);
+    } catch {
+      return JSON.stringify([]);
+    }
+  }
+  return JSON.stringify([]);
+}
+
+export function parseAdditionalCountries(raw, primaryCountry = '') {
+  try {
+    return normalizeAdditionalCountriesList(raw, primaryCountry);
+  } catch {
+    return [];
+  }
+}
+
+export function parseFlightDetails(raw) {
+  try {
+    return normalizeFlightDetailsInput(raw, { strict: false, defaultFlightIncluded: false });
+  } catch {
+    return null;
+  }
+}
+
+export function parseHotelOptions(raw) {
+  try {
+    return normalizeHotelOptionsInput(raw, [], { strict: false });
+  } catch {
+    return [];
+  }
+}
+
+export function parseIntercityTransfers(raw) {
+  try {
+    return normalizeIntercityTransfersInput(raw, { strict: false });
+  } catch {
+    return [];
+  }
+}
+
+function parseRegionArrayInput(raw) {
+  if (raw === undefined || raw === null) return [];
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        list = Array.isArray(parsed) ? parsed : trimmed.split(',');
+      } catch {
+        list = trimmed.split(',');
+      }
+    } else {
+      list = trimmed.split(',');
+    }
+  } else {
+    return [];
+  }
+
+  const seen = new Set();
+  const result = [];
+  for (const item of list) {
+    const str = typeof item === 'string'
+      ? item.trim()
+      : (item && typeof item === 'object' ? String(item.code || item.name || '').trim() : String(item ?? '').trim());
+    if (!str) continue;
+    const key = str.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(str);
+  }
+  return result;
+}
+
+function normalizeRegionInputList(regionsVal, regionVal) {
+  if (regionsVal !== undefined) {
+    const list = parseRegionArrayInput(regionsVal);
+    if (list.length === 0 && regionVal) {
+      return parseRegionArrayInput(regionVal);
+    }
+    return list;
+  }
+  if (regionVal !== undefined && regionVal !== null && String(regionVal).trim() !== '') {
+    return parseRegionArrayInput(regionVal);
+  }
+  return null;
+}
+
+function generateSeriesId() {
+  return `SER-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+}
+
+async function generateUniqueTxId(prefix, modelName, tx = prisma, usedSet = new Set()) {
+  const client = tx && tx[modelName] ? tx : prisma;
+  for (let i = 0; i < 20; i++) {
+    const candidate = `${prefix}-${crypto.randomInt(100000, 999999)}`;
+    if (usedSet.has(candidate)) continue;
+    const exists = await client[modelName].findUnique({
+      where: { id: candidate },
+      select: { id: true }
+    });
+    if (!exists) {
+      usedSet.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${prefix}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  usedSet.add(fallback);
+  return fallback;
+}
+
+function parseOptionalDurationDays(rawDuration) {
+  if (rawDuration === undefined || rawDuration === null || String(rawDuration).trim() === '') {
+    return null;
+  }
+  const num = Number(String(rawDuration).trim());
+  if (!Number.isFinite(num) || num < 1 || num > 60) {
+    throw ApiError.badRequest('Tur müddəti (durationDays) 1 ilə 60 gün arasında olmalıdır.');
+  }
+  return Math.round(num);
+}
+
+function computeEndDateFromDuration(startDate, durationDays) {
+  const hoursOffset = (durationDays - 1) * 24 + 12;
+  return new Date(startDate.getTime() + hoursOffset * 60 * 60 * 1000);
+}
+
+function deduplicateDateEntries(rawEntries, { defaultDurationMs = null, durationDays = null } = {}) {
+  const seenKeys = new Set();
+  const resolved = [];
+
+  for (let idx = 0; idx < rawEntries.length; idx++) {
+    const item = rawEntries[idx];
+    const rawStart = typeof item === 'string'
+      ? item
+      : (item && typeof item === 'object' && !Array.isArray(item) ? item.startDate : null);
+
+    if (rawStart === undefined || rawStart === null || String(rawStart).trim() === '') {
+      throw ApiError.badRequest(`${idx + 1}-ci çıxış tarixi üçün startDate daxil edilməlidir.`);
+    }
+
+    const startStr = String(rawStart).trim();
+    const startDate = parseStrictIsoOrDate(startStr, `${idx + 1}-ci başlama tarixi`);
+    const dateKey = /^\d{4}-\d{2}-\d{2}/.test(startStr)
+      ? startStr.slice(0, 10)
+      : startDate.toISOString().slice(0, 10);
+
+    if (seenKeys.has(dateKey)) {
+      continue;
+    }
+    seenKeys.add(dateKey);
+
+    const rawEnd = item && typeof item === 'object' && !Array.isArray(item) ? item.endDate : undefined;
+    let endDate = null;
+    if (rawEnd !== undefined && rawEnd !== null && String(rawEnd).trim() !== '') {
+      endDate = parseStrictIsoOrDate(String(rawEnd).trim(), `${idx + 1}-ci bitmə tarixi`);
+      if (endDate.getTime() < startDate.getTime()) {
+        throw ApiError.badRequest(`${idx + 1}-ci çıxış üçün bitmə tarixi başlama tarixindən əvvəl ola bilməz.`);
+      }
+    } else if (durationDays !== null) {
+      endDate = computeEndDateFromDuration(startDate, durationDays);
+    } else if (defaultDurationMs !== null && defaultDurationMs >= 0) {
+      endDate = new Date(startDate.getTime() + defaultDurationMs);
+    }
+
+    resolved.push({ dateKey, startDate, endDate });
+  }
+
+  return resolved;
+}
+
+const TOUR_CLIENT_INCLUDE = {
+  regions: { orderBy: { sortOrder: 'asc' } },
+  bookings: {
+    where: { status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null },
+    select: { seats: true, busSeatNumber: true }
+  },
+  reviews: {
+    select: { rating: true }
+  },
+  company: {
+    select: {
+      id: true,
+      name: true,
+      legalName: true,
+      logoUrl: true,
+      rating: true,
+      phoneNumber: true,
+      city: true,
+      status: true
+    }
+  },
+  guide: {
+    select: { id: true, name: true, email: true, phoneNumber: true, agencyRole: true }
+  }
+};
+
 class ToursService {
   calculateDynamicPrice(tour, soldSeats) {
     const basePrice = Number(tour.price);
@@ -117,7 +365,8 @@ class ToursService {
     }
 
     // 2. Surge pricing: Tura 3 gün və ya daha az qalıbsa VƏ turun 90%-dən çoxu dolubsa 30% qiymət artırılır
-    const occupancyPercent = tour.maxParticipants > 0 ? (soldSeats / tour.maxParticipants) * 100 : 0;
+    const { sellableCapacity } = resolveTourCapacity(tour);
+    const occupancyPercent = sellableCapacity > 0 ? (soldSeats / sellableCapacity) * 100 : 0;
     if (daysLeft <= 3 && daysLeft >= 0 && occupancyPercent >= 90) {
       return Math.round(basePrice * 1.3 * 100) / 100;
     }
@@ -132,7 +381,12 @@ class ToursService {
       companyId || (reqUser && (reqUser.role === 'Vendor' || reqUser.role === 'SuperAdmin'))
     );
 
-    const cacheKey = `tours_all_${JSON.stringify(filters)}_${companyId || 'all'}_${isPrivileged ? 'priv' : 'pub'}_${withMeta ? 'meta' : 'arr'}`;
+    const effectiveGuideId =
+      companyId && reqUser?.role === 'Vendor' && String(reqUser.agencyRole || '').trim().toUpperCase() === 'GUIDE'
+        ? reqUser.id
+        : filters.guideId;
+
+    const cacheKey = `tours_all_${JSON.stringify(filters)}_${companyId || 'all'}_${effectiveGuideId || 'all_guides'}_${isPrivileged ? 'priv' : 'pub'}_${withMeta ? 'meta' : 'arr'}`;
     const cached = cacheService.get(cacheKey);
     if (cached) return cached;
 
@@ -146,6 +400,7 @@ class ToursService {
       region,
       regions,
       companyId: queryCompanyId,
+      guideId,
       transportType,
       transportTypes,
       sortBy,
@@ -173,6 +428,10 @@ class ToursService {
     const targetCompanyId = companyId || queryCompanyId;
     if (targetCompanyId) {
       where.companyId = targetCompanyId;
+    }
+    const finalGuideId = effectiveGuideId || guideId;
+    if (finalGuideId) {
+      where.guideId = finalGuideId;
     }
 
     if (!isPrivileged) {
@@ -203,14 +462,11 @@ class ToursService {
 
     // Qarabağ və Zəfər marşrutları filtri
     if (isKarabakh === true || isKarabakh === 'true') {
-      const karabakhTerms = [
-        'Şuşa', 'Xankəndi', 'Laçın', 'Qarabağ', 'Ağdam',
-        'Füzuli', 'Kəlbəcər', 'Zəngilan', 'Cəbrayıl', 'Qubadlı'
-      ];
       andConditions.push({
+        type: 'DOMESTIC',
         OR: [
-          { regions: { some: { name: { in: karabakhTerms } } } },
-          ...karabakhTerms.map((term) => ({ title: { contains: term } }))
+          { regions: { some: { name: { in: KARABAKH_CATALOG_TERMS } } } },
+          ...KARABAKH_CATALOG_TERMS.map((term) => ({ title: { contains: term } }))
         ]
       });
     }
@@ -227,37 +483,12 @@ class ToursService {
     }
     const uniqueTransports = [...new Set(transportInputs.map((t) => String(t).trim()).filter(Boolean))];
     if (uniqueTransports.length > 0) {
-      const transportOrs = uniqueTransports.map((tType) => {
-        if (tType === 'FLIGHT') {
-          return { flightIncluded: true };
-        }
-        if (tType === 'SPRINTER') {
-          return {
-            OR: [
-              { transportType: { contains: 'Sprinter' } },
-              { busCapacity: { lte: 20 } }
-            ]
-          };
-        }
-        if (tType === 'STANDARD_48') {
-          return {
-            OR: [
-              { transportType: { contains: 'Bus' } },
-              { busCapacity: { gte: 35 } }
-            ]
-          };
-        }
-        if (tType === 'VIP_30') {
-          return {
-            OR: [
-              { transportType: { contains: 'VIP' } },
-              { busCapacity: { gt: 20, lte: 34 } }
-            ]
-          };
-        }
-        return { transportType: { contains: tType } };
-      });
-      andConditions.push({ OR: transportOrs });
+      const transportOrs = uniqueTransports
+        .map((tType) => getVehicleFilterCondition(tType))
+        .filter(Boolean);
+      if (transportOrs.length > 0) {
+        andConditions.push({ OR: transportOrs });
+      }
     }
 
     // Aviabilet daxil filtri
@@ -274,7 +505,10 @@ class ToursService {
           { hotelName: { contains: '5*' } },
           { hotelName: { contains: 'Plaza' } },
           { hotelName: { contains: 'Resort' } },
-          { hotelName: { contains: 'Hotel' } }
+          { hotelName: { contains: 'Hotel' } },
+          { hotelOptions: { contains: '4*' } },
+          { hotelOptions: { contains: '5*' } },
+          { hotelOptions: { contains: 'Resort' } }
         ]
       });
     }
@@ -297,8 +531,11 @@ class ToursService {
         if (digitMatch) {
           catOrs.push({ hotelCategory: { contains: digitMatch[0] } });
           catOrs.push({ hotelCategory: `${digitMatch[0]}*` });
+          catOrs.push({ hotelOptions: { contains: `${digitMatch[0]}*` } });
+          catOrs.push({ hotelOptions: { contains: cat } });
         } else {
           catOrs.push({ hotelCategory: { contains: cat } });
+          catOrs.push({ hotelOptions: { contains: cat } });
         }
       }
       if (catOrs.length > 0) {
@@ -321,10 +558,15 @@ class ToursService {
       const regionOrs = [];
       for (const item of uniqueRegionItems) {
         const regionClean = item.toLowerCase();
-        const terms = REGION_SYNONYMS[regionClean] || [item];
+        const matchedCatalog = !REGION_SYNONYMS[regionClean] ? findAzRegion(item) : null;
+        const terms =
+          REGION_SYNONYMS[regionClean] ||
+          (matchedCatalog ? REGION_SYNONYMS[matchedCatalog.code.toLowerCase()] : null) ||
+          [item];
         for (const term of terms) {
           regionOrs.push({ regions: { some: { name: { contains: term } } } });
           regionOrs.push({ destinationCountry: { contains: term } });
+          regionOrs.push({ additionalCountries: { contains: term } });
           regionOrs.push({ title: { contains: term } });
           regionOrs.push({ description: { contains: term } });
           regionOrs.push({ hotelName: { contains: term } });
@@ -344,6 +586,7 @@ class ToursService {
           { id: { contains: q } },
           { description: { contains: q } },
           { destinationCountry: { contains: q } },
+          { additionalCountries: { contains: q } },
           { hotelName: { contains: q } },
           { regions: { some: { name: { contains: q } } } }
         ]
@@ -382,9 +625,10 @@ class ToursService {
     const tours = await prisma.tour.findMany({
       where,
       include: {
-        regions: true,
+        regions: { orderBy: { sortOrder: 'asc' } },
         bookings: {
-          where: { status: 'CONFIRMED', deletedAt: null }
+          where: { status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null },
+          select: { seats: true, busSeatNumber: true }
         },
         reviews: {
           select: { rating: true }
@@ -406,23 +650,36 @@ class ToursService {
     });
 
     let result = tours.map((tour) => {
-      const soldSeats = tour.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
+      const soldSeats = computeOccupiedSeatsCount(tour.bookings);
       const dynamicPrice = this.calculateDynamicPrice(tour, soldSeats);
       return this._formatTourForClient(tour, soldSeats, dynamicPrice);
     });
 
     // Dinamik qiymətə əsaslanan büdcə filtri (TourCard qiyməti ilə tam uyğun)
-    if (minPrice !== undefined && minPrice !== '') {
-      const minP = Number(minPrice);
-      if (Number.isFinite(minP)) {
-        result = result.filter((t) => Number(t.dynamicPrice ?? t.price) >= minP);
-      }
-    }
-    if (maxPrice !== undefined && maxPrice !== '') {
-      const maxP = Number(maxPrice);
-      if (Number.isFinite(maxP)) {
-        result = result.filter((t) => Number(t.dynamicPrice ?? t.price) <= maxP);
-      }
+    const hasMinPrice = minPrice !== undefined && minPrice !== '';
+    const hasMaxPrice = maxPrice !== undefined && maxPrice !== '';
+    const minP = hasMinPrice ? Number(minPrice) : null;
+    const maxP = hasMaxPrice ? Number(maxPrice) : null;
+    const applyMin = minP !== null && Number.isFinite(minP);
+    const applyMax = maxP !== null && Number.isFinite(maxP);
+
+    if (applyMin || applyMax) {
+      result = result.filter((t) => {
+        if (t.pricingMode === 'PACKAGES' && Array.isArray(t.packages) && t.packages.length > 0) {
+          return t.packages.some((pkg) => {
+            const p = Number(pkg.dynamicPrice ?? pkg.price);
+            if (!Number.isFinite(p)) return false;
+            if (applyMin && p < minP) return false;
+            if (applyMax && p > maxP) return false;
+            return true;
+          });
+        }
+        const effective = Number(t.dynamicPrice ?? t.price);
+        if (!Number.isFinite(effective)) return false;
+        if (applyMin && effective < minP) return false;
+        if (applyMax && effective > maxP) return false;
+        return true;
+      });
     }
 
     // Müddət filtri (tək duration və ya vergüllə ayrılmış durations)
@@ -480,7 +737,7 @@ class ToursService {
     return output;
   }
 
-  _formatTourForClient(tour, soldSeats = 0, dynamicPrice = null) {
+  _formatTourForClient(tour, soldSeats = 0, dynamicPrice = null, extra = {}) {
     const { bookings, reviews, ...tourData } = tour;
 
     let parsedImages = [];
@@ -506,7 +763,11 @@ class ToursService {
 
     let parsedItinerary = [];
     try {
-      parsedItinerary = typeof tour.itinerary === 'string' ? JSON.parse(tour.itinerary) : (Array.isArray(tour.itinerary) ? tour.itinerary : []);
+      let rawItin = typeof tour.itinerary === 'string' ? JSON.parse(tour.itinerary) : tour.itinerary;
+      if (typeof rawItin === 'string') {
+        rawItin = JSON.parse(rawItin);
+      }
+      parsedItinerary = Array.isArray(rawItin) ? rawItin : [];
     } catch {
       parsedItinerary = [];
     }
@@ -530,27 +791,43 @@ class ToursService {
       }
     }
 
-    const primaryRegion = tour.regions?.[0]?.name || destCountry || tour.hotelName || (tour.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
-    const busCapacity = tour.busCapacity || tour.maxParticipants || 48;
-    const vendorHoldCount = parseVendorHoldSeats(tour.vendorHoldSeats).length;
-    const sellableCapacity = tour.busCapacity
-      ? Math.max(0, busCapacity - vendorHoldCount)
-      : (tour.maxParticipants || 48);
+    const sortedRegions = [...(tour.regions || [])].sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    );
+    const routeStops = tour.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+    const formattedRegions = routeStops.length > 0
+      ? routeStops.map((s) => s.code)
+      : sortedRegions.map((r) => r.name).filter(Boolean);
+    const primaryRegion = formattedRegions[0] || destCountry || tour.hotelName || (tour.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
+
+    const {
+      busCapacity,
+      sellableCapacity,
+      vendorHoldCount,
+      validHolds,
+      spec,
+      vehicleLabel
+    } = resolveTourCapacity(tour);
     const availableSeats = Math.max(0, sellableCapacity - soldSeats);
     const numericPrice = parseFloat(tour.price) || 0;
+    const effectivePricingMode = tour.type === 'DOMESTIC' && tour.pricingMode === 'PACKAGES' ? 'PACKAGES' : 'SINGLE';
+    const rawPackages = effectivePricingMode === 'PACKAGES' ? parseTourPackages(tour.packages) : [];
+    const effectiveDynamicPrice = dynamicPrice !== null && dynamicPrice !== undefined ? Number(dynamicPrice) : numericPrice;
+    const {
+      packages: formattedPackages,
+      minPrice: packageMinPrice,
+      maxPrice: packageMaxPrice
+    } = applyDynamicRatioToPackages(rawPackages, numericPrice, effectiveDynamicPrice);
 
     // Qarabağ və Zəfər marşrutları intellektual yoxlaması
-    const KARABAKH_KEYWORDS = [
-      'şuşa', 'shusha', 'susa', 'xankəndi', 'khankendi', 'laçın', 'lachin', 
-      'ağdam', 'aghdam', 'kəlbəcər', 'kalbajar', 'füzuli', 'fuzuli', 
-      'zəngilan', 'zangilan', 'cəbrayıl', 'jabrayil', 'qubadlı', 'gubadly', 
-      'xocavənd', 'khojavend', 'xocalı', 'khojaly', 'qarabağ', 'karabakh'
-    ];
-    const regionNames = (tour.regions || []).map(r => (r.name || '').toLowerCase());
+    const regionNames = sortedRegions.map((r) => (r.name || '').toLowerCase());
     const titleLower = (tour.title || '').toLowerCase();
     const descLower = (tour.description || '').toLowerCase();
-    const isKarabakh = regionNames.some(rn => KARABAKH_KEYWORDS.some(k => rn.includes(k))) ||
-                       KARABAKH_KEYWORDS.some(k => titleLower.includes(k) || descLower.includes(k));
+    const isKarabakh = tour.type === 'DOMESTIC' && (
+      routeStops.some((stop) => stop.isKarabakh) ||
+      regionNames.some((rn) => KARABAKH_KEYWORDS.some((k) => rn.includes(k))) ||
+      KARABAKH_KEYWORDS.some((k) => titleLower.includes(k) || descLower.includes(k))
+    );
 
     // Turun gün müddəti
     let durationDays = 1;
@@ -575,6 +852,37 @@ class ToursService {
     const computedTourRating = reviewCount > 0
       ? parseFloat((reviewList.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount).toFixed(1))
       : companyRating;
+
+    const parsedAdditionalCountries = tour.type === 'FOREIGN'
+      ? parseAdditionalCountries(tour.additionalCountries, destCountry || tour.destinationCountry || '')
+      : [];
+    const parsedFlightDetails = tour.type === 'FOREIGN'
+      ? parseFlightDetails(tour.flightDetails)
+      : null;
+    const parsedHotelOptions = tour.type === 'FOREIGN'
+      ? parseHotelOptions(tour.hotelOptions)
+      : [];
+    const parsedIntercityTransfers = tour.type === 'FOREIGN'
+      ? parseIntercityTransfers(tour.intercityTransfers)
+      : [];
+    const allCountries = (() => {
+      if (tour.type !== 'FOREIGN') return [];
+      const candidates = [
+        destCountry || tour.hotelName || tour.region || '',
+        ...parsedAdditionalCountries
+      ];
+      const seen = new Set();
+      const list = [];
+      for (const country of candidates) {
+        const trimmed = String(country || '').trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(trimmed);
+      }
+      return list;
+    })();
 
     return {
       ...tourData,
@@ -602,17 +910,38 @@ class ToursService {
       depositDueDaysBefore: tour.depositDueDaysBefore || 5,
       price: numericPrice,
       basePrice: numericPrice,
+      pricingMode: effectivePricingMode,
+      packages: formattedPackages,
+      minPrice: packageMinPrice,
+      maxPrice: packageMaxPrice,
       busCapacity,
       capacity: sellableCapacity,
       maxParticipants: sellableCapacity,
       vendorHoldCount,
+      vendorHoldSeats: validHolds,
       availableSeats,
       soldSeats,
       dynamicPrice: dynamicPrice || numericPrice,
       meetingPoint: tour.meetingPointAddress || '',
+      meetingPointAddress: tour.meetingPointAddress || '',
+      meetingPointLat: tour.meetingPointLat !== undefined && tour.meetingPointLat !== null && Number.isFinite(Number(tour.meetingPointLat))
+        ? Number(tour.meetingPointLat)
+        : null,
+      meetingPointLng: tour.meetingPointLng !== undefined && tour.meetingPointLng !== null && Number.isFinite(Number(tour.meetingPointLng))
+        ? Number(tour.meetingPointLng)
+        : null,
+      meetingLat: tour.meetingPointLat !== undefined && tour.meetingPointLat !== null && Number.isFinite(Number(tour.meetingPointLat))
+        ? Number(tour.meetingPointLat)
+        : null,
+      meetingLng: tour.meetingPointLng !== undefined && tour.meetingPointLng !== null && Number.isFinite(Number(tour.meetingPointLng))
+        ? Number(tour.meetingPointLng)
+        : null,
       region: primaryRegion,
-      regions: tour.regions ? tour.regions.map(r => r.name) : [],
+      regions: formattedRegions,
+      routeStops,
       destinationCountry: destCountry || tour.destinationCountry || '',
+      additionalCountries: parsedAdditionalCountries,
+      allCountries,
       category: tour.type,
       endDate: tour.endDate || null,
       images: parsedImages,
@@ -620,14 +949,24 @@ class ToursService {
       exclusions: parsedExclusions,
       itinerary: parsedItinerary,
       status: (tour.status || 'Active').toUpperCase(),
-      hotelName: tour.hotelName || '',
-      hotelCategory: tour.hotelCategory || '',
+      hotelName: tour.hotelName || parsedHotelOptions[0]?.hotelName || '',
+      hotelCategory: tour.hotelCategory || parsedHotelOptions[0]?.hotelCategory || '',
+      hotelOptions: parsedHotelOptions,
+      intercityTransfers: parsedIntercityTransfers,
+      mealPlan: tour.mealPlan || parsedHotelOptions[0]?.mealPlan || '',
       flightIncluded: !!tour.flightIncluded,
+      flightDetails: parsedFlightDetails,
       passportVisaRequired: !!tour.passportVisaRequired,
       hasFlight: !!tour.flightIncluded,
-      hasVisaSupport: !!tour.passportVisaRequired,
-      busType: tour.busCapacity && tour.busCapacity <= 20 ? 'SPRINTER' : tour.busCapacity && tour.busCapacity <= 32 ? 'VIP_30' : 'STANDARD_48',
-      transportType: tour.transportType || (tour.flightIncluded ? 'Flight' : 'Bus'),
+      hasVisaSupport: false,
+      busType: spec.code,
+      transportType: tour.type === 'FOREIGN' && !tour.transportType ? (tour.flightIncluded ? 'Flight' : 'Bus') : spec.code,
+      vehicleLabel,
+      seatLayout: spec.seatLayout,
+      seriesId: tour.seriesId || null,
+      ...(extra?.seriesDepartures !== undefined
+        ? { seriesDepartures: extra.seriesDepartures }
+        : (tour.seriesDepartures !== undefined ? { seriesDepartures: tour.seriesDepartures } : {})),
       company: tour.company
         ? {
             id: tour.company.id,
@@ -644,8 +983,11 @@ class ToursService {
     };
   }
 
-  async _enforceTourQuota(companyId) {
+  async _enforceTourQuota(companyId, additionalCount = 1) {
     if (!companyId) return;
+    const countToAdd = Math.max(0, Number(additionalCount) || 0);
+    if (countToAdd === 0) return;
+
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       include: { plan: true }
@@ -660,9 +1002,11 @@ class ToursService {
           where: { companyId, status: 'Active', deletedAt: null }
         });
 
-        if (activeToursCount >= maxTours) {
+        if (activeToursCount + countToAdd > maxTours) {
           throw ApiError.badRequest(
-            `Abunəlik planınızın tur limiti (${maxTours} aktiv tur) dolmuşdur. Yeni tur əlavə etmək üçün planınızı Peşəkar (Pro) və ya Korporativ səviyyəsinə yüksəldin.`
+            countToAdd > 1
+              ? `Abunəlik planınızın aktiv tur limiti (${maxTours} aktiv tur) bu əməliyyat üçün kifayət deyil (Hazırda: ${activeToursCount}, əlavə ediləcək: ${countToAdd}). Planınızı Peşəkar (Pro) və ya Korporativ səviyyəsinə yüksəldin.`
+              : `Abunəlik planınızın tur limiti (${maxTours} aktiv tur) dolmuşdur. Yeni tur əlavə etmək üçün planınızı Peşəkar (Pro) və ya Korporativ səviyyəsinə yüksəldin.`
           );
         }
       }
@@ -684,45 +1028,87 @@ class ToursService {
       data: {
         viewCount: { increment: 1 }
       },
-      include: {
-        regions: true,
-        bookings: {
-          where: { status: 'CONFIRMED', deletedAt: null }
-        },
-        reviews: {
-          select: { rating: true }
-        },
-        company: {
-          select: {
-            id: true,
-            name: true,
-            legalName: true,
-            logoUrl: true,
-            rating: true,
-            phoneNumber: true,
-            city: true,
-            status: true
-          }
-        },
-        guide: {
-          select: { id: true, name: true, email: true, phoneNumber: true, agencyRole: true }
-        }
-      }
+      include: TOUR_CLIENT_INCLUDE
     });
 
-    const soldSeats = tour.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
+    const soldSeats = computeOccupiedSeatsCount(tour.bookings);
     const dynamicPrice = this.calculateDynamicPrice(tour, soldSeats);
-    return this._formatTourForClient(tour, soldSeats, dynamicPrice);
+
+    let seriesDepartures;
+    if (tour.seriesId) {
+      const siblingTours = await prisma.tour.findMany({
+        where: {
+          seriesId: tour.seriesId,
+          deletedAt: null,
+          status: 'Active',
+          startDate: { gte: new Date() }
+        },
+        orderBy: { startDate: 'asc' },
+        include: {
+          bookings: {
+            where: { status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null },
+            select: { seats: true, busSeatNumber: true }
+          }
+        }
+      });
+
+      seriesDepartures = siblingTours.map((sib) => {
+        const sibSold = computeOccupiedSeatsCount(sib.bookings);
+        const sibCap = resolveTourCapacity(sib);
+        const sibAvailable = Math.max(0, sibCap.sellableCapacity - sibSold);
+        const sibPrice = parseFloat(sib.price) || 0;
+        const sibDynamicPrice = this.calculateDynamicPrice(
+          { ...sib, maxParticipants: sibCap.sellableCapacity },
+          sibSold
+        );
+        return {
+          id: sib.id,
+          startDate: sib.startDate,
+          endDate: sib.endDate || null,
+          availableSeats: sibAvailable,
+          sellableCapacity: sibCap.sellableCapacity,
+          busCapacity: sibCap.busCapacity,
+          price: sibPrice,
+          dynamicPrice: sibDynamicPrice
+        };
+      });
+    }
+
+    return this._formatTourForClient(tour, soldSeats, dynamicPrice, { seriesDepartures });
   }
 
-  async create(data, companyId) {
-    // 1. Abunəlik planı üzrə aktiv tur limitinin yoxlanılması (SaaS Quota Guard)
-    await this._enforceTourQuota(companyId);
+  _prepareTourWritePayload(data, companyId) {
+    const requestedPricingMode =
+      data.type === 'DOMESTIC' && String(data.pricingMode || 'SINGLE').trim().toUpperCase() === 'PACKAGES'
+        ? 'PACKAGES'
+        : 'SINGLE';
 
-    const id = await generateUniqueId('T', 'tour');
+    let normalizedPackages = [];
+    let resolvedPrice = parseFloat(data.price !== undefined ? data.price : (data.basePrice || 0));
+    const rawTopInclusions = data.includedServices !== undefined ? data.includedServices : data.inclusions;
+    let resolvedIncludedServices = parsePackageInclusions(rawTopInclusions);
 
-    const tourData = {
-      id,
+    if (requestedPricingMode === 'PACKAGES') {
+      normalizedPackages = normalizePackagesForWrite(data.packages);
+      resolvedPrice = Math.min(...normalizedPackages.map((p) => p.price));
+
+      if (resolvedIncludedServices.length === 0) {
+        const seen = new Set();
+        const union = [];
+        for (const pkg of normalizedPackages) {
+          for (const inc of pkg.inclusions) {
+            const key = inc.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              union.push(inc);
+            }
+          }
+        }
+        resolvedIncludedServices = union;
+      }
+    }
+
+    const baseTourData = {
       companyId,
       type: data.type,
       title: data.title,
@@ -732,13 +1118,13 @@ class ToursService {
       images: JSON.stringify(Array.isArray(data.images) ? data.images : (data.images ? [data.images] : [])),
       minParticipants: parseInt(data.minParticipants || 1, 10),
       maxParticipants: parseInt(data.maxParticipants || data.capacity || 40, 10),
-      startDate: new Date(data.startDate),
-      endDate: data.endDate ? new Date(data.endDate) : null,
-      includedServices: JSON.stringify(data.includedServices || data.inclusions || []),
+      includedServices: JSON.stringify(resolvedIncludedServices),
       excludedServices: JSON.stringify(data.excludedServices || data.exclusions || []),
-      itinerary: JSON.stringify(data.itinerary || []),
+      itinerary: serializeItineraryForDb(data.itinerary) ?? JSON.stringify([]),
       status: data.status || 'Active',
-      price: parseFloat(data.price !== undefined ? data.price : (data.basePrice || 0)),
+      price: resolvedPrice,
+      pricingMode: requestedPricingMode,
+      packages: requestedPricingMode === 'PACKAGES' ? JSON.stringify(normalizedPackages) : null,
       currency: data.currency || 'AZN',
       destinationCountry: data.destinationCountry || (data.type === 'FOREIGN' ? (data.hotelName || null) : null),
       hotelName: data.hotelName || data.destinationCountry || null,
@@ -755,30 +1141,155 @@ class ToursService {
       depositDueDaysBefore: data.depositDueDaysBefore ? parseInt(data.depositDueDaysBefore, 10) : 5
     };
 
+    const rawMeetingPoint = data.meetingPointAddress !== undefined ? data.meetingPointAddress : data.meetingPoint;
+    const normalizedMeetingPoint =
+      typeof rawMeetingPoint === 'string'
+        ? (rawMeetingPoint.trim() || null)
+        : (rawMeetingPoint || null);
+
+    const createMeetingLat = resolveOptionalCoordinate(data.meetingPointLat, data.meetingLat);
+    const createMeetingLng = resolveOptionalCoordinate(data.meetingPointLng, data.meetingLng);
+
     if (data.type === 'DOMESTIC') {
-      tourData.transportType = data.transportType || data.busType || 'BUS';
-      tourData.busCapacity = data.busCapacity ? parseInt(data.busCapacity, 10) : (data.capacity ? parseInt(data.capacity, 10) : null);
-      tourData.meetingPointAddress = data.meetingPointAddress || data.meetingPoint || 'Gənclik m/s';
-      tourData.meetingPointLat = data.meetingPointLat ? parseFloat(data.meetingPointLat) : null;
-      tourData.meetingPointLng = data.meetingPointLng ? parseFloat(data.meetingPointLng) : null;
+      const hasExplicitCap =
+        data.busCapacity !== undefined &&
+        data.busCapacity !== null &&
+        String(data.busCapacity).trim() !== '';
+      const hasLegacyCap =
+        data.capacity !== undefined &&
+        data.capacity !== null &&
+        String(data.capacity).trim() !== '';
+      const rawBusCap = hasExplicitCap ? data.busCapacity : (hasLegacyCap ? data.capacity : undefined);
+      const explicitCap = rawBusCap !== undefined ? Number(String(rawBusCap).trim()) : null;
+      if (explicitCap !== null && (!Number.isInteger(explicitCap) || explicitCap < 1 || explicitCap > 80)) {
+        throw ApiError.badRequest('Avtobus tutumu (busCapacity) 1 ilə 80 arasında tam ədəd olmalıdır.');
+      }
+
+      const spec = resolveVehicleSpec(data.transportType || data.busType, explicitCap);
+      const resolvedBusCap = explicitCap ?? spec.defaultCapacity;
+      const nowIso = new Date().toISOString();
+      const validHolds = data.vendorHoldSeats !== undefined
+        ? normalizeVendorHoldSeats(data.vendorHoldSeats, {
+            maxCapacity: resolvedBusCap,
+            userId: companyId || 'vendor',
+            lockedAt: nowIso,
+            strict: true
+          })
+        : [];
+      const sellableCapacity = resolvedBusCap - validHolds.length;
+      if (sellableCapacity <= 0) {
+        throw ApiError.badRequest('Satışa çıxarıla bilən oturacaq sayı ən azı 1 olmalıdır.');
+      }
+
+      baseTourData.transportType = spec.code;
+      baseTourData.busCapacity = resolvedBusCap;
+      baseTourData.vendorHoldSeats = validHolds.length > 0 ? JSON.stringify(validHolds) : null;
+      baseTourData.maxParticipants = Math.max(1, sellableCapacity);
+      baseTourData.meetingPointAddress = normalizedMeetingPoint;
+      baseTourData.meetingPointLat = createMeetingLat !== undefined ? createMeetingLat : null;
+      baseTourData.meetingPointLng = createMeetingLng !== undefined ? createMeetingLng : null;
+      baseTourData.additionalCountries = null;
+      baseTourData.flightDetails = null;
+      baseTourData.hotelOptions = null;
+      baseTourData.intercityTransfers = null;
     } else if (data.type === 'FOREIGN') {
-      tourData.flightIncluded = !!(data.flightIncluded ?? data.hasFlight);
-      tourData.passportVisaRequired = !!(data.passportVisaRequired ?? data.hasVisaSupport);
-      tourData.hotelName = data.hotelName || data.destinationCountry || 'Standart Otel';
-      tourData.hotelCategory = data.hotelCategory || '4*';
-      tourData.meetingPointAddress = data.meetingPointAddress || data.meetingPoint || 'Heydər Əliyev Beynəlxalq Hava Limanı';
+      const foreignFlightIncluded = !!(data.flightIncluded ?? data.hasFlight);
+      const primaryCountry = data.destinationCountry || data.hotelName || '';
+      const normalizedAdditionalCountries = normalizeAdditionalCountriesList(
+        data.additionalCountries,
+        primaryCountry
+      );
+      const normalizedFlightDetails = foreignFlightIncluded && data.flightDetails
+        ? normalizeFlightDetailsInput(data.flightDetails, {
+            strict: true,
+            defaultFlightIncluded: true
+          })
+        : null;
+
+      const hasHotelOptionsInput =
+        data.hotelOptions !== undefined &&
+        data.hotelOptions !== null &&
+        !(typeof data.hotelOptions === 'string' && data.hotelOptions.trim() === '');
+      const normalizedHotels = hasHotelOptionsInput
+        ? normalizeHotelOptionsInput(data.hotelOptions)
+        : [];
+      const normalizedTransfers = data.intercityTransfers !== undefined
+        ? normalizeIntercityTransfersInput(data.intercityTransfers)
+        : [];
+
+      baseTourData.flightIncluded = foreignFlightIncluded;
+      baseTourData.passportVisaRequired = data.passportVisaRequired !== undefined
+        ? !!data.passportVisaRequired
+        : false;
+      baseTourData.hotelOptions = normalizedHotels.length > 0 ? JSON.stringify(normalizedHotels) : null;
+      baseTourData.intercityTransfers = normalizedTransfers.length > 0 ? JSON.stringify(normalizedTransfers) : null;
+      if (normalizedHotels.length > 0) {
+        baseTourData.price = Math.min(...normalizedHotels.map((h) => h.price));
+        baseTourData.hotelName = normalizedHotels[0].hotelName;
+        baseTourData.hotelCategory = normalizedHotels[0].hotelCategory;
+      } else {
+        baseTourData.hotelName = data.hotelName || data.destinationCountry || 'Standart Otel';
+        baseTourData.hotelCategory = data.hotelCategory || '4*';
+      }
+      baseTourData.additionalCountries = normalizedAdditionalCountries.length > 0
+        ? JSON.stringify(normalizedAdditionalCountries)
+        : null;
+      baseTourData.flightDetails = normalizedFlightDetails
+        ? JSON.stringify(normalizedFlightDetails)
+        : null;
+      baseTourData.meetingPointAddress = normalizedMeetingPoint;
+      if (createMeetingLat !== undefined) baseTourData.meetingPointLat = createMeetingLat;
+      if (createMeetingLng !== undefined) baseTourData.meetingPointLng = createMeetingLng;
     }
+
+    const regionList = normalizeRegionInputList(data.regions, data.region) || [];
+    const regionStops = data.type === 'DOMESTIC' && regionList.length > 0
+      ? resolveRegionStops(regionList)
+      : [];
+
+    return { baseTourData, regionStops };
+  }
+
+  async _fetchAndFormatToursByIds(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    const tours = await prisma.tour.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      include: TOUR_CLIENT_INCLUDE,
+      orderBy: { startDate: 'asc' }
+    });
+    return tours.map((t) => {
+      const soldSeats = computeOccupiedSeatsCount(t.bookings);
+      const dynamicPrice = this.calculateDynamicPrice(t, soldSeats);
+      return this._formatTourForClient(t, soldSeats, dynamicPrice);
+    });
+  }
+
+  async create(data, companyId) {
+    // 1. Abunəlik planı üzrə aktiv tur limitinin yoxlanılması (SaaS Quota Guard)
+    await this._enforceTourQuota(companyId, 1);
+
+    const id = await generateUniqueId('T', 'tour');
+    const { baseTourData, regionStops } = this._prepareTourWritePayload(data, companyId);
+
+    const tourData = {
+      ...baseTourData,
+      id,
+      startDate: new Date(data.startDate),
+      endDate: data.endDate ? new Date(data.endDate) : null
+    };
 
     await prisma.tour.create({
       data: tourData
     });
 
-    const regionList = Array.isArray(data.regions) ? data.regions : (data.region ? [data.region] : []);
-    if (data.type === 'DOMESTIC' && regionList.length > 0) {
+    if (regionStops.length > 0) {
       await prisma.tourRegion.createMany({
-        data: regionList.map((regionName) => ({
+        data: regionStops.map((stop) => ({
           tourId: id,
-          name: regionName
+          name: stop.code,
+          sortOrder: stop.sortOrder,
+          lat: stop.lat,
+          lng: stop.lng
         }))
       });
     }
@@ -787,12 +1298,90 @@ class ToursService {
     return this.getById(id);
   }
 
+  async createBatch(data, companyId) {
+    if (!companyId) {
+      throw ApiError.badRequest('Yalnız şirkəti olan vendorlar tur yarada bilər.');
+    }
+
+    const normalizedInput = normalizeDepartureDatesInput(data.departureDates);
+    const parsedDurationDays = parseOptionalDurationDays(data.durationDays);
+
+    let defaultDurationMs = null;
+    if (
+      parsedDurationDays === null &&
+      data.startDate &&
+      data.endDate !== undefined &&
+      data.endDate !== null &&
+      String(data.endDate).trim() !== ''
+    ) {
+      const refStart = parseStrictIsoOrDate(String(data.startDate).trim(), 'Başlama tarixi');
+      const refEnd = parseStrictIsoOrDate(String(data.endDate).trim(), 'Bitmə tarixi');
+      if (refEnd.getTime() < refStart.getTime()) {
+        throw ApiError.badRequest('Bitmə tarixi başlama tarixindən əvvəl ola bilməz.');
+      }
+      defaultDurationMs = refEnd.getTime() - refStart.getTime();
+    }
+
+    const dedupedDepartures = deduplicateDateEntries(normalizedInput, {
+      defaultDurationMs,
+      durationDays: parsedDurationDays
+    });
+    if (dedupedDepartures.length === 0) {
+      throw ApiError.badRequest('Ən azı 1 unikal çıxış tarixi daxil edilməlidir.');
+    }
+
+    await this._enforceTourQuota(companyId, dedupedDepartures.length);
+
+    const { baseTourData, regionStops } = this._prepareTourWritePayload(data, companyId);
+    const seriesId = generateSeriesId();
+    const usedTourIds = new Set();
+
+    const createdIds = await prisma.$transaction(async (tx) => {
+      const ids = [];
+      for (const dep of dedupedDepartures) {
+        const tourId = await generateUniqueTxId('T', 'tour', tx, usedTourIds);
+        await tx.tour.create({
+          data: {
+            ...baseTourData,
+            id: tourId,
+            seriesId,
+            startDate: dep.startDate,
+            endDate: dep.endDate
+          }
+        });
+
+        if (regionStops.length > 0) {
+          await tx.tourRegion.createMany({
+            data: regionStops.map((stop) => ({
+              tourId,
+              name: stop.code,
+              sortOrder: stop.sortOrder,
+              lat: stop.lat,
+              lng: stop.lng
+            }))
+          });
+        }
+
+        ids.push(tourId);
+      }
+      return ids;
+    });
+
+    cacheService.clear();
+    return this._fetchAndFormatToursByIds(createdIds);
+  }
+
   async update(id, data, companyId = null) {
     const tour = await prisma.tour.findUnique({ where: { id } });
     if (!tour) return null;
     if (companyId && tour.companyId !== companyId) return null;
 
     const priceVal = data.price !== undefined ? data.price : data.basePrice;
+    const hasValidPriceVal =
+      priceVal !== undefined &&
+      priceVal !== null &&
+      priceVal !== '' &&
+      Number.isFinite(Number(priceVal));
     const maxPartVal = data.maxParticipants !== undefined ? data.maxParticipants : data.capacity;
     const meetingPointVal = data.meetingPointAddress !== undefined ? data.meetingPointAddress : data.meetingPoint;
     const flightVal = data.flightIncluded !== undefined ? data.flightIncluded : data.hasFlight;
@@ -810,9 +1399,9 @@ class ToursService {
       endDate: data.endDate !== undefined ? (data.endDate ? new Date(data.endDate) : null) : undefined,
       includedServices: data.includedServices ? JSON.stringify(data.includedServices) : (data.inclusions ? JSON.stringify(data.inclusions) : undefined),
       excludedServices: data.excludedServices ? JSON.stringify(data.excludedServices) : (data.exclusions ? JSON.stringify(data.exclusions) : undefined),
-      itinerary: data.itinerary ? JSON.stringify(data.itinerary) : undefined,
+      itinerary: serializeItineraryForDb(data.itinerary),
       status: data.status,
-      price: priceVal !== undefined ? parseFloat(priceVal) : undefined,
+      price: hasValidPriceVal ? parseFloat(priceVal) : undefined,
       currency: data.currency,
       destinationCountry: data.destinationCountry !== undefined ? data.destinationCountry : undefined,
       hotelName: data.hotelName !== undefined ? data.hotelName : (data.destinationCountry || undefined),
@@ -829,33 +1418,255 @@ class ToursService {
       depositDueDaysBefore: data.depositDueDaysBefore !== undefined ? parseInt(data.depositDueDaysBefore, 10) : undefined
     };
 
+    const existingPackages = parseTourPackages(tour.packages);
+    if (tour.type !== 'DOMESTIC') {
+      tourData.pricingMode = 'SINGLE';
+      tourData.packages = null;
+    } else if (data.pricingMode !== undefined || data.packages !== undefined) {
+      const targetPricingMode =
+        data.pricingMode !== undefined
+          ? (String(data.pricingMode || 'SINGLE').trim().toUpperCase() === 'PACKAGES' ? 'PACKAGES' : 'SINGLE')
+          : (data.packages === null ? 'SINGLE' : 'PACKAGES');
+
+      if (targetPricingMode === 'SINGLE') {
+        tourData.pricingMode = 'SINGLE';
+        tourData.packages = null;
+      } else {
+        tourData.pricingMode = 'PACKAGES';
+        if (data.packages !== undefined) {
+          const normalizedPackages = normalizePackagesForWrite(data.packages, existingPackages);
+          const minPackagePrice = Math.min(...normalizedPackages.map((p) => p.price));
+          tourData.packages = JSON.stringify(normalizedPackages);
+          if (!hasValidPriceVal) {
+            tourData.price = minPackagePrice;
+          }
+          if (data.includedServices === undefined && data.inclusions === undefined) {
+            const currentInclusions = parsePackageInclusions(tour.includedServices);
+            if (currentInclusions.length === 0) {
+              const seen = new Set();
+              const union = [];
+              for (const pkg of normalizedPackages) {
+                for (const inc of pkg.inclusions) {
+                  const key = inc.toLowerCase();
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    union.push(inc);
+                  }
+                }
+              }
+              tourData.includedServices = JSON.stringify(union);
+            }
+          }
+        } else {
+          if (existingPackages.length < 2) {
+            throw ApiError.badRequest('Paketli qiymətləndirmə üçün ən azı 2 paket daxil edilməlidir.');
+          }
+          if (!hasValidPriceVal && tour.pricingMode !== 'PACKAGES') {
+            tourData.price = Math.min(...existingPackages.map((p) => p.price));
+          }
+        }
+      }
+    }
+
+    const normalizedMeetingPointUpdate =
+      meetingPointVal !== undefined
+        ? (typeof meetingPointVal === 'string' ? (meetingPointVal.trim() || null) : (meetingPointVal || null))
+        : undefined;
+
+    const updateMeetingLat = resolveOptionalCoordinate(data.meetingPointLat, data.meetingLat);
+    const updateMeetingLng = resolveOptionalCoordinate(data.meetingPointLng, data.meetingLng);
+
     if (tour.type === 'DOMESTIC') {
-      tourData.transportType = data.transportType || data.busType || undefined;
-      const rawBusCap = data.busCapacity !== undefined && data.busCapacity !== ''
-        ? parseInt(data.busCapacity, 10)
-        : (data.capacity !== undefined && data.capacity !== '' ? parseInt(data.capacity, 10) : undefined);
-      tourData.busCapacity = Number.isInteger(rawBusCap) && rawBusCap > 0 ? rawBusCap : undefined;
-      tourData.meetingPointAddress = meetingPointVal;
-      tourData.meetingPointLat = data.meetingPointLat ? parseFloat(data.meetingPointLat) : undefined;
-      tourData.meetingPointLng = data.meetingPointLng ? parseFloat(data.meetingPointLng) : undefined;
+      const incomingTransport = data.transportType || data.busType;
+      const hasBusCapField =
+        data.busCapacity !== undefined &&
+        data.busCapacity !== null &&
+        String(data.busCapacity).trim() !== '';
+      const hasLegacyCapField =
+        data.capacity !== undefined &&
+        data.capacity !== null &&
+        String(data.capacity).trim() !== '';
+      const rawBusCapInput = hasBusCapField
+        ? data.busCapacity
+        : (hasLegacyCapField ? data.capacity : undefined);
+
+      let parsedBusCap;
+      if (rawBusCapInput !== undefined) {
+        parsedBusCap = Number(String(rawBusCapInput).trim());
+        if (!Number.isInteger(parsedBusCap) || parsedBusCap < 1 || parsedBusCap > 80) {
+          throw ApiError.badRequest('Avtobus tutumu (busCapacity) 1 ilə 80 arasında tam ədəd olmalıdır.');
+        }
+        tourData.busCapacity = parsedBusCap;
+      }
+
+      if (incomingTransport && String(incomingTransport).trim() !== '') {
+        const spec = resolveVehicleSpec(incomingTransport, parsedBusCap ?? tour.busCapacity);
+        tourData.transportType = spec.code;
+      }
+
+      tourData.meetingPointAddress = normalizedMeetingPointUpdate;
+      if (updateMeetingLat !== undefined) tourData.meetingPointLat = updateMeetingLat;
+      if (updateMeetingLng !== undefined) tourData.meetingPointLng = updateMeetingLng;
+
+      const currentCapInfo = resolveTourCapacity(tour);
+      const currentBusCap = currentCapInfo.busCapacity;
+      const newBusCap = tourData.busCapacity ?? currentBusCap;
+      const existingHolds = parseVendorHoldSeats(tour.vendorHoldSeats);
+      const existingHoldMap = new Map(existingHolds.map((h) => [h.seatNumber, h]));
+
+      const hasBusCapUpdate = parsedBusCap !== undefined;
+      const hasVendorHoldsUpdate = data.vendorHoldSeats !== undefined;
+
+      let finalHolds;
+      if (hasVendorHoldsUpdate) {
+        const nowIso = new Date().toISOString();
+        const normalizedIncoming = normalizeVendorHoldSeats(data.vendorHoldSeats, {
+          maxCapacity: newBusCap,
+          userId: companyId || tour.companyId || 'vendor',
+          lockedAt: nowIso,
+          strict: true
+        });
+        finalHolds = normalizedIncoming.map((h) => {
+          const prev = existingHoldMap.get(h.seatNumber);
+          return {
+            seatNumber: h.seatNumber,
+            reason: h.reason,
+            userId: prev?.userId || h.userId || companyId || tour.companyId || 'vendor',
+            lockedAt: prev?.lockedAt || h.lockedAt || nowIso
+          };
+        });
+      } else {
+        finalHolds = existingHolds.filter((h) => h.seatNumber >= 1 && h.seatNumber <= newBusCap);
+      }
+
+      const newSellableCapacity = Math.max(0, newBusCap - finalHolds.length);
+      if ((hasBusCapUpdate || hasVendorHoldsUpdate) && newSellableCapacity <= 0) {
+        throw ApiError.badRequest('Satışa çıxarıla bilən oturacaq sayı ən azı 1 olmalıdır.');
+      }
+
+      if (hasBusCapUpdate || hasVendorHoldsUpdate) {
+        const occupyingBookings = await prisma.booking.findMany({
+          where: {
+            tourId: id,
+            status: { in: OCCUPYING_BOOKING_STATUSES },
+            deletedAt: null
+          },
+          select: { id: true, seats: true, busSeatNumber: true }
+        });
+
+        let soldSeats = 0;
+        const bookedSeatNums = new Set();
+        for (const b of occupyingBookings) {
+          soldSeats += Number(b.seats || 1);
+          if (b.busSeatNumber) {
+            for (const rawSeat of String(b.busSeatNumber).split(',')) {
+              const sNum = parseInt(rawSeat.trim(), 10);
+              if (Number.isInteger(sNum) && sNum > 0) {
+                bookedSeatNums.add(sNum);
+              }
+            }
+          }
+        }
+
+        for (const seatNum of bookedSeatNums) {
+          if (seatNum > newBusCap) {
+            throw ApiError.conflict(
+              `Tutumu ${newBusCap} yerə endirmək mümkün deyil: #${seatNum} nömrəli oturacaq artıq bron edilib.`
+            );
+          }
+        }
+
+        if (newSellableCapacity < soldSeats) {
+          throw ApiError.conflict(
+            `Satış tutumu (${newSellableCapacity}) artıq bron edilmiş yerlərin sayından (${soldSeats}) az ola bilməz.`
+          );
+        }
+
+        for (const hold of finalHolds) {
+          if (bookedSeatNums.has(hold.seatNumber)) {
+            throw ApiError.conflict(
+              `#${hold.seatNumber} nömrəli yer artıq sərnişin tərəfindən bron edilib, xidməti kilidləmə mümkün deyil.`
+            );
+          }
+        }
+
+        tourData.vendorHoldSeats = finalHolds.length > 0 ? JSON.stringify(finalHolds) : null;
+        tourData.maxParticipants = newSellableCapacity;
+      }
+      tourData.additionalCountries = null;
+      tourData.flightDetails = null;
+      tourData.hotelOptions = null;
+      tourData.intercityTransfers = null;
     } else if (tour.type === 'FOREIGN') {
+      const effectiveFlightIncluded = flightVal !== undefined ? !!flightVal : !!tour.flightIncluded;
       tourData.flightIncluded = flightVal !== undefined ? !!flightVal : undefined;
-      tourData.passportVisaRequired = visaVal !== undefined ? !!visaVal : undefined;
-      tourData.meetingPointAddress = meetingPointVal || 'Heydər Əliyev Beynəlxalq Hava Limanı';
-    }
+      tourData.passportVisaRequired = data.passportVisaRequired !== undefined
+        ? !!data.passportVisaRequired
+        : (visaVal !== undefined ? !!visaVal : undefined);
+      tourData.meetingPointAddress = normalizedMeetingPointUpdate;
+      if (updateMeetingLat !== undefined) tourData.meetingPointLat = updateMeetingLat;
+      if (updateMeetingLng !== undefined) tourData.meetingPointLng = updateMeetingLng;
 
-    const newBusCap = tourData.busCapacity ?? tour.busCapacity;
-    const existingHolds = parseVendorHoldSeats(tour.vendorHoldSeats);
-    const keptHolds = newBusCap
-      ? existingHolds.filter((h) => h.seatNumber <= newBusCap)
-      : existingHolds;
+      if (data.hotelOptions !== undefined) {
+        if (
+          data.hotelOptions === null ||
+          (typeof data.hotelOptions === 'string' && data.hotelOptions.trim() === '')
+        ) {
+          tourData.hotelOptions = null;
+        } else {
+          const existingHotelOptions = parseHotelOptions(tour.hotelOptions);
+          const normalizedHotels = normalizeHotelOptionsInput(data.hotelOptions, existingHotelOptions, { strict: true });
+          tourData.hotelOptions = JSON.stringify(normalizedHotels);
+          if (normalizedHotels.length > 0) {
+            tourData.price = Math.min(...normalizedHotels.map((h) => h.price));
+            tourData.hotelName = normalizedHotels[0].hotelName;
+            tourData.hotelCategory = normalizedHotels[0].hotelCategory;
+          }
+        }
+      }
 
-    if (newBusCap && newBusCap !== tour.busCapacity && keptHolds.length !== existingHolds.length) {
-      tourData.vendorHoldSeats = keptHolds.length > 0 ? JSON.stringify(keptHolds) : null;
-    }
+      if (data.intercityTransfers !== undefined) {
+        if (
+          data.intercityTransfers === null ||
+          (typeof data.intercityTransfers === 'string' && data.intercityTransfers.trim() === '')
+        ) {
+          tourData.intercityTransfers = null;
+        } else {
+          const normalizedTransfers = normalizeIntercityTransfersInput(data.intercityTransfers, { strict: true });
+          tourData.intercityTransfers = normalizedTransfers.length > 0 ? JSON.stringify(normalizedTransfers) : null;
+        }
+      }
 
-    if (newBusCap) {
-      tourData.maxParticipants = Math.max(0, newBusCap - keptHolds.length);
+      const effectivePrimaryCountry = data.destinationCountry !== undefined
+        ? (data.destinationCountry || '')
+        : (tour.destinationCountry || '');
+      if (data.additionalCountries !== undefined) {
+        const additionalList = normalizeAdditionalCountriesList(
+          data.additionalCountries,
+          effectivePrimaryCountry
+        );
+        tourData.additionalCountries = additionalList.length > 0 ? JSON.stringify(additionalList) : null;
+      } else if (data.destinationCountry !== undefined && tour.additionalCountries) {
+        const additionalList = normalizeAdditionalCountriesList(
+          tour.additionalCountries,
+          effectivePrimaryCountry
+        );
+        tourData.additionalCountries = additionalList.length > 0 ? JSON.stringify(additionalList) : null;
+      }
+
+      if (flightVal !== undefined && !flightVal) {
+        tourData.flightDetails = null;
+      } else if (data.flightDetails !== undefined) {
+        if (data.flightDetails === null || data.flightDetails === '') {
+          tourData.flightDetails = null;
+        } else {
+          const normalizedFlight = normalizeFlightDetailsInput(data.flightDetails, {
+            strict: true,
+            defaultFlightIncluded: effectiveFlightIncluded
+          });
+          tourData.flightDetails = normalizedFlight ? JSON.stringify(normalizedFlight) : null;
+        }
+      }
     }
 
     await prisma.tour.update({
@@ -863,16 +1674,22 @@ class ToursService {
       data: tourData
     });
 
-    const regionList = Array.isArray(data.regions) ? data.regions : (data.region ? [data.region] : null);
-    if (tour.type === 'DOMESTIC' && regionList) {
+    const regionList = normalizeRegionInputList(data.regions, data.region);
+    if (tour.type === 'DOMESTIC' && regionList !== null) {
       await prisma.tourRegion.deleteMany({ where: { tourId: id } });
       if (regionList.length > 0) {
-        await prisma.tourRegion.createMany({
-          data: regionList.map((regionName) => ({
-            tourId: id,
-            name: regionName
-          }))
-        });
+        const stops = resolveRegionStops(regionList);
+        if (stops.length > 0) {
+          await prisma.tourRegion.createMany({
+            data: stops.map((stop) => ({
+              tourId: id,
+              name: stop.code,
+              sortOrder: stop.sortOrder,
+              lat: stop.lat,
+              lng: stop.lng
+            }))
+          });
+        }
       }
     }
 
@@ -883,11 +1700,7 @@ class ToursService {
   async toggleStatus(id, newStatus = null, companyId = null) {
     const tour = await prisma.tour.findUnique({
       where: { id },
-      include: {
-        regions: true,
-        bookings: { where: { status: 'CONFIRMED' } },
-        company: true
-      }
+      select: { id: true, companyId: true, status: true }
     });
     if (!tour) throw ApiError.notFound('Tur tapılmadı.');
     if (companyId && tour.companyId !== companyId) {
@@ -905,14 +1718,18 @@ class ToursService {
       where: { id },
       data: { status: targetStatus },
       include: {
-        regions: true,
-        bookings: { where: { status: 'CONFIRMED' } },
+        regions: { orderBy: { sortOrder: 'asc' } },
+        bookings: {
+          where: { status: { in: OCCUPYING_BOOKING_STATUSES }, deletedAt: null },
+          select: { seats: true, busSeatNumber: true }
+        },
+        reviews: { select: { rating: true } },
         company: true
       }
     });
 
     cacheService.clear();
-    const soldSeats = updated.bookings?.reduce((sum, b) => sum + b.seats, 0) || 0;
+    const soldSeats = computeOccupiedSeatsCount(updated.bookings);
     const dynamicPrice = this.calculateDynamicPrice(updated, soldSeats);
     return this._formatTourForClient(updated, soldSeats, dynamicPrice);
   }
@@ -942,89 +1759,318 @@ class ToursService {
     return true;
   }
 
+  async _cloneSingleTourInTx(tx, sourceTour, opts = {}) {
+    const startDate = opts.startDate instanceof Date
+      ? opts.startDate
+      : parseStrictIsoOrDate(opts.startDate, 'Başlama tarixi (startDate)');
+
+    let endDate = null;
+    if (opts.endDate !== undefined && opts.endDate !== null) {
+      endDate = opts.endDate instanceof Date
+        ? opts.endDate
+        : parseStrictIsoOrDate(opts.endDate, 'Bitmə tarixi (endDate)');
+    } else if (sourceTour.endDate && sourceTour.startDate) {
+      const durationMs = Math.max(0, new Date(sourceTour.endDate).getTime() - new Date(sourceTour.startDate).getTime());
+      endDate = new Date(startDate.getTime() + durationMs);
+    }
+
+    if (endDate && endDate.getTime() < startDate.getTime()) {
+      throw ApiError.badRequest('Bitmə tarixi başlama tarixindən əvvəl ola bilməz.');
+    }
+
+    const seriesId = opts.seriesId || sourceTour.seriesId || generateSeriesId();
+    if (!sourceTour.seriesId) {
+      await tx.tour.update({
+        where: { id: sourceTour.id },
+        data: { seriesId }
+      });
+      sourceTour.seriesId = seriesId;
+    }
+
+    const newId = opts.newId || await generateUniqueTxId('T', 'tour', tx, opts.usedTourIds);
+    const clonedTitle = opts.title || `${sourceTour.title} (Nüsxə)`;
+
+    let clonedPricingMode = sourceTour.type === 'DOMESTIC' && sourceTour.pricingMode === 'PACKAGES' ? 'PACKAGES' : 'SINGLE';
+    let clonedPackagesJson = null;
+    let clonedPrice = sourceTour.price;
+
+    if (clonedPricingMode === 'PACKAGES') {
+      const existingPackages = parseTourPackages(sourceTour.packages);
+      if (existingPackages.length >= 2) {
+        const regeneratedPackages = normalizePackagesForWrite(
+          existingPackages.map(({ id: _oldId, ...rest }) => rest),
+          []
+        );
+        clonedPackagesJson = JSON.stringify(regeneratedPackages);
+        clonedPrice = Math.min(...regeneratedPackages.map((p) => p.price));
+      } else if (existingPackages.length === 1) {
+        clonedPackagesJson = sourceTour.packages;
+      } else {
+        clonedPricingMode = 'SINGLE';
+        clonedPackagesJson = null;
+      }
+    }
+
+    const isDomestic = sourceTour.type === 'DOMESTIC';
+    const capInfo = resolveTourCapacity(sourceTour);
+    const clonedBusCap = isDomestic ? capInfo.busCapacity : sourceTour.busCapacity;
+    const clonedTransportType = isDomestic ? capInfo.spec.code : sourceTour.transportType;
+    const nowIso = new Date().toISOString();
+    const clonedHolds = isDomestic
+      ? normalizeVendorHoldSeats(capInfo.validHolds, {
+          maxCapacity: clonedBusCap,
+          userId: sourceTour.companyId || 'vendor',
+          lockedAt: nowIso,
+          refreshLockedAt: true,
+          strict: false
+        })
+      : [];
+    const clonedMaxParticipants = isDomestic
+      ? Math.max(1, clonedBusCap - clonedHolds.length)
+      : (sourceTour.maxParticipants || 30);
+
+    let clonedAdditionalCountries = null;
+    let clonedFlightDetails = null;
+    let clonedHotelOptions = null;
+    let clonedIntercityTransfers = null;
+    if (!isDomestic) {
+      clonedAdditionalCountries = sourceTour.additionalCountries || null;
+      let deltaDays = 0;
+      if (sourceTour.startDate && startDate) {
+        const srcYmd = new Date(sourceTour.startDate).toISOString().slice(0, 10);
+        const dstYmd = new Date(startDate).toISOString().slice(0, 10);
+        const srcParts = srcYmd.split('-').map(Number);
+        const dstParts = dstYmd.split('-').map(Number);
+        const srcUtcMid = Date.UTC(srcParts[0], srcParts[1] - 1, srcParts[2]);
+        const dstUtcMid = Date.UTC(dstParts[0], dstParts[1] - 1, dstParts[2]);
+        if (Number.isFinite(srcUtcMid) && Number.isFinite(dstUtcMid)) {
+          deltaDays = Math.round((dstUtcMid - srcUtcMid) / 86400000);
+        }
+      }
+      if (sourceTour.flightDetails) {
+        const parsedSourceFlight = parseFlightDetails(sourceTour.flightDetails);
+        if (parsedSourceFlight) {
+          const shiftedFlight = shiftFlightDetailsByDays(parsedSourceFlight, deltaDays);
+          clonedFlightDetails = shiftedFlight ? JSON.stringify(shiftedFlight) : null;
+        }
+      }
+      if (sourceTour.hotelOptions) {
+        const parsedSourceHotels = parseHotelOptions(sourceTour.hotelOptions);
+        if (parsedSourceHotels.length > 0) {
+          clonedHotelOptions = JSON.stringify(parsedSourceHotels);
+        }
+      }
+      if (sourceTour.intercityTransfers) {
+        const parsedSourceTransfers = parseIntercityTransfers(sourceTour.intercityTransfers);
+        if (parsedSourceTransfers.length > 0) {
+          const shiftedTransfers = shiftTransfersByDays(parsedSourceTransfers, deltaDays);
+          clonedIntercityTransfers = shiftedTransfers.length > 0 ? JSON.stringify(shiftedTransfers) : null;
+        }
+      }
+    }
+
+    await tx.tour.create({
+      data: {
+        id: newId,
+        companyId: sourceTour.companyId,
+        seriesId,
+        type: sourceTour.type,
+        title: clonedTitle,
+        description: sourceTour.description,
+        phoneNumber: sourceTour.phoneNumber || '',
+        email: sourceTour.email || '',
+        images: sourceTour.images,
+        minParticipants: sourceTour.minParticipants || 1,
+        maxParticipants: clonedMaxParticipants,
+        startDate,
+        endDate,
+        includedServices: sourceTour.includedServices,
+        excludedServices: sourceTour.excludedServices,
+        itinerary: sourceTour.itinerary,
+        status: 'Active',
+        transportType: clonedTransportType,
+        busCapacity: clonedBusCap,
+        vendorHoldSeats: clonedHolds.length > 0 ? JSON.stringify(clonedHolds) : null,
+        meetingPointAddress: sourceTour.meetingPointAddress,
+        meetingPointLat: sourceTour.meetingPointLat,
+        meetingPointLng: sourceTour.meetingPointLng,
+        guideId: sourceTour.guideId || null,
+        driverName: sourceTour.driverName || null,
+        driverPhone: sourceTour.driverPhone || null,
+        busPlateNumber: sourceTour.busPlateNumber || null,
+        departureNotes: sourceTour.departureNotes || null,
+        destinationCountry: sourceTour.destinationCountry,
+        additionalCountries: clonedAdditionalCountries,
+        hotelName: sourceTour.hotelName,
+        hotelCategory: sourceTour.hotelCategory,
+        hotelOptions: clonedHotelOptions,
+        intercityTransfers: clonedIntercityTransfers,
+        currency: sourceTour.currency || 'AZN',
+        price: clonedPrice,
+        pricingMode: clonedPricingMode,
+        packages: clonedPackagesJson,
+        flightIncluded: sourceTour.flightIncluded,
+        flightDetails: clonedFlightDetails,
+        passportVisaRequired: sourceTour.passportVisaRequired,
+        allowInstallments: sourceTour.allowInstallments,
+        maxInstallmentMonths: sourceTour.maxInstallmentMonths,
+        allowDeposit: sourceTour.allowDeposit,
+        depositPercentage: sourceTour.depositPercentage,
+        depositDueDaysBefore: sourceTour.depositDueDaysBefore,
+        dynamicPricingActive: sourceTour.dynamicPricingActive,
+        surgeThreshold: sourceTour.surgeThreshold,
+        surgePercent: sourceTour.surgePercent,
+        lastMinuteHours: sourceTour.lastMinuteHours,
+        lastMinuteDiscount: sourceTour.lastMinuteDiscount,
+        lastMinuteMinOccupancy: sourceTour.lastMinuteMinOccupancy,
+        earlyBirdDays: sourceTour.earlyBirdDays,
+        earlyBirdDiscount: sourceTour.earlyBirdDiscount
+      }
+    });
+
+    if (Array.isArray(sourceTour.regions) && sourceTour.regions.length > 0) {
+      const orderedRegions = [...sourceTour.regions].sort(
+        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      );
+      await tx.tourRegion.createMany({
+        data: orderedRegions.map((r, idx) => ({
+          tourId: newId,
+          name: r.name,
+          sortOrder: r.sortOrder ?? idx,
+          lat: r.lat ?? null,
+          lng: r.lng ?? null
+        }))
+      });
+    }
+
+    if (Array.isArray(sourceTour.recommendedHotels) && sourceTour.recommendedHotels.length > 0) {
+      const recRows = [];
+      for (const rec of sourceTour.recommendedHotels) {
+        const thrId = await generateUniqueTxId('THR', 'tourHotelRecommendation', tx, opts.usedThrIds);
+        recRows.push({
+          id: thrId,
+          tourId: newId,
+          hotelId: rec.hotelId,
+          packageDiscountPercent: rec.packageDiscountPercent ?? 10
+        });
+      }
+      if (recRows.length > 0) {
+        await tx.tourHotelRecommendation.createMany({ data: recRows });
+      }
+    }
+
+    return newId;
+  }
+
   async cloneTour(id, newStartDate, newEndDate = null, newTitle = null, companyId = null) {
     const tour = await prisma.tour.findFirst({
       where: { id, deletedAt: null },
-      include: { regions: true }
+      include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
+        recommendedHotels: true
+      }
     });
     if (!tour) throw ApiError.notFound('Klonlanacaq tur tapılmadı.');
     if (companyId && tour.companyId !== companyId) {
       throw ApiError.forbidden('Bu turu klonlamaq üçün icazəniz yoxdur.');
     }
 
-    // SaaS Quota Guard: klonlama zamanı da aktiv tur limiti yoxlanılır
-    await this._enforceTourQuota(tour.companyId);
+    const hasStartDate = newStartDate !== undefined && newStartDate !== null && String(newStartDate).trim() !== '';
+    const startDate = hasStartDate
+      ? parseStrictIsoOrDate(newStartDate, 'Başlama tarixi (startDate)')
+      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    const newId = await generateUniqueId('T', 'tour');
-    const startDate = newStartDate ? new Date(newStartDate) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const hasEndDate = newEndDate !== undefined && newEndDate !== null && String(newEndDate).trim() !== '';
     let endDate = null;
-    if (newEndDate) {
-      endDate = new Date(newEndDate);
+    if (hasEndDate) {
+      endDate = parseStrictIsoOrDate(newEndDate, 'Bitmə tarixi (endDate)');
     } else if (tour.endDate && tour.startDate) {
-      const durationMs = new Date(tour.endDate).getTime() - new Date(tour.startDate).getTime();
+      const durationMs = Math.max(0, new Date(tour.endDate).getTime() - new Date(tour.startDate).getTime());
       endDate = new Date(startDate.getTime() + durationMs);
     }
 
-    const clonedTitle = newTitle || `${tour.title} (Nüsxə)`;
+    if (endDate && endDate.getTime() < startDate.getTime()) {
+      throw ApiError.badRequest('Bitmə tarixi başlama tarixindən əvvəl ola bilməz.');
+    }
 
-    await prisma.tour.create({
-      data: {
-        id: newId,
-        companyId: tour.companyId,
-        type: tour.type,
-        title: clonedTitle,
-        description: tour.description,
-        phoneNumber: tour.phoneNumber || '',
-        email: tour.email || '',
-        images: tour.images,
-        minParticipants: tour.minParticipants || 1,
-        maxParticipants: tour.busCapacity || tour.maxParticipants || 48,
+    // SaaS Quota Guard: klonlama zamanı da aktiv tur limiti yoxlanılır
+    await this._enforceTourQuota(tour.companyId, 1);
+
+    const newId = await prisma.$transaction((tx) =>
+      this._cloneSingleTourInTx(tx, tour, {
         startDate,
         endDate,
-        includedServices: tour.includedServices,
-        excludedServices: tour.excludedServices,
-        itinerary: tour.itinerary,
-        status: 'Active',
-        transportType: tour.transportType,
-        busCapacity: tour.busCapacity,
-        vendorHoldSeats: null,
-        meetingPointAddress: tour.meetingPointAddress,
-        meetingPointLat: tour.meetingPointLat,
-        meetingPointLng: tour.meetingPointLng,
-        destinationCountry: tour.destinationCountry,
-        hotelName: tour.hotelName,
-        hotelCategory: tour.hotelCategory,
-        currency: tour.currency || 'AZN',
-        price: tour.price,
-        flightIncluded: tour.flightIncluded,
-        passportVisaRequired: tour.passportVisaRequired,
-        allowInstallments: tour.allowInstallments,
-        maxInstallmentMonths: tour.maxInstallmentMonths,
-        allowDeposit: tour.allowDeposit,
-        depositPercentage: tour.depositPercentage,
-        depositDueDaysBefore: tour.depositDueDaysBefore,
-        dynamicPricingActive: tour.dynamicPricingActive,
-        surgeThreshold: tour.surgeThreshold,
-        surgePercent: tour.surgePercent,
-        lastMinuteHours: tour.lastMinuteHours,
-        lastMinuteDiscount: tour.lastMinuteDiscount,
-        lastMinuteMinOccupancy: tour.lastMinuteMinOccupancy,
-        earlyBirdDays: tour.earlyBirdDays,
-        earlyBirdDiscount: tour.earlyBirdDiscount
-      }
-    });
-
-    if (tour.regions && tour.regions.length > 0) {
-      await prisma.tourRegion.createMany({
-        data: tour.regions.map((r) => ({
-          tourId: newId,
-          name: r.name
-        }))
-      });
-    }
+        title: newTitle || `${tour.title} (Nüsxə)`
+      })
+    );
 
     cacheService.clear();
     return this.getById(newId);
+  }
+
+  async cloneTourBatch(id, { dates, durationDays, titleMode } = {}, companyId = null) {
+    const sourceTour = await prisma.tour.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
+        recommendedHotels: true
+      }
+    });
+    if (!sourceTour) throw ApiError.notFound('Klonlanacaq tur tapılmadı.');
+    if (companyId && sourceTour.companyId !== companyId) {
+      throw ApiError.forbidden('Bu turu klonlamaq üçün icazəniz yoxdur.');
+    }
+
+    if (!Array.isArray(dates) || dates.length < 1 || dates.length > 30) {
+      throw ApiError.badRequest('Toplu klonlama üçün 1 ilə 30 arasında çıxış tarixi seçilməlidir.');
+    }
+
+    const parsedDurationDays = parseOptionalDurationDays(durationDays);
+    const sourceDurationMs = sourceTour.endDate && sourceTour.startDate
+      ? Math.max(0, new Date(sourceTour.endDate).getTime() - new Date(sourceTour.startDate).getTime())
+      : null;
+
+    const dedupedDates = deduplicateDateEntries(dates, {
+      defaultDurationMs: sourceDurationMs,
+      durationDays: parsedDurationDays
+    });
+    if (dedupedDates.length === 0) {
+      throw ApiError.badRequest('Ən azı 1 etibarlı çıxış tarixi seçilməlidir.');
+    }
+
+    await this._enforceTourQuota(sourceTour.companyId, dedupedDates.length);
+
+    const normalizedTitleMode = String(titleMode || 'KEEP').trim().toUpperCase();
+    const sharedSeriesId = sourceTour.seriesId || generateSeriesId();
+    const usedTourIds = new Set();
+    const usedThrIds = new Set();
+
+    const createdIds = await prisma.$transaction(async (tx) => {
+      const ids = [];
+      for (const entry of dedupedDates) {
+        const [yyyy, mm, dd] = entry.dateKey.split('-');
+        let clonedTitle = sourceTour.title;
+        if (normalizedTitleMode === 'WITH_DATE' || normalizedTitleMode === 'DATE_SUFFIX' || normalizedTitleMode === 'APPEND_DATE') {
+          clonedTitle = `${sourceTour.title} (${dd}.${mm}.${yyyy})`;
+        } else if (normalizedTitleMode === 'COPY' || normalizedTitleMode === 'COPY_SUFFIX' || normalizedTitleMode === 'SUFFIX') {
+          clonedTitle = `${sourceTour.title} (Nüsxə)`;
+        }
+
+        const newId = await this._cloneSingleTourInTx(tx, sourceTour, {
+          seriesId: sharedSeriesId,
+          startDate: entry.startDate,
+          endDate: entry.endDate,
+          title: clonedTitle,
+          usedTourIds,
+          usedThrIds
+        });
+        ids.push(newId);
+      }
+      return ids;
+    });
+
+    cacheService.clear();
+    return this._fetchAndFormatToursByIds(createdIds);
   }
 
   async bulkToggleStatus(tourIds, targetStatus, companyId = null) {
@@ -1182,7 +2228,7 @@ class ToursService {
       { key: 'title', width: 34 },
       { key: 'type', width: 16 },
       { key: 'region', width: 22 },
-      { key: 'price', width: 16 },
+      { key: 'price', width: 24 },
       { key: 'startDate', width: 16 },
       { key: 'endDate', width: 16 },
       { key: 'capacity', width: 14 },
@@ -1272,13 +2318,27 @@ class ToursService {
       }
 
       const statusText = t.status === 'ACTIVE' ? 'Aktiv (Satışda)' : 'Deaktiv';
+      const currency = t.currency || 'AZN';
+      let priceDisplay = `${t.basePrice || t.price || 0} ${currency}`;
+      if (t.pricingMode === 'PACKAGES' && Array.isArray(t.packages) && t.packages.length > 0) {
+        const pkgPrices = t.packages.map((p) => Number(p.price ?? 0)).filter(Number.isFinite);
+        const minPrice = t.minPrice !== undefined && t.minPrice !== null
+          ? Number(t.minPrice)
+          : (pkgPrices.length > 0 ? Math.min(...pkgPrices) : Number(t.basePrice || t.price || 0));
+        const maxPrice = t.maxPrice !== undefined && t.maxPrice !== null
+          ? Number(t.maxPrice)
+          : (pkgPrices.length > 0 ? Math.max(...pkgPrices) : minPrice);
+        priceDisplay = minPrice !== maxPrice
+          ? `${minPrice} - ${maxPrice} ${currency} (${t.packages.length} paket)`
+          : `${minPrice} ${currency} (${t.packages.length} paket)`;
+      }
 
       row.values = [
         t.id,
         t.title,
         t.type === 'DOMESTIC' ? 'Daxili' : 'Xarici',
         t.destinationCountry ? `${t.destinationCountry} - ${t.region}` : (t.region || '-'),
-        `${t.basePrice || t.price || 0} ${t.currency || 'AZN'}`,
+        priceDisplay,
         startFormatted,
         endFormatted,
         cap,
@@ -1335,7 +2395,7 @@ class ToursService {
         id: true,
         type: true,
         destinationCountry: true,
-        regions: { select: { name: true } },
+        regions: { orderBy: { sortOrder: 'asc' }, select: { name: true } },
         images: true
       }
     });
@@ -1347,8 +2407,11 @@ class ToursService {
       if (tour.type === 'DOMESTIC') {
         if (tour.regions && tour.regions.length > 0) {
           tour.regions.forEach((r) => {
-            const name = (r.name || '').trim();
-            if (name) regionCounts[name] = (regionCounts[name] || 0) + 1;
+            const rawName = (r.name || '').trim();
+            if (!rawName) return;
+            const matched = findAzRegion(rawName);
+            const canonical = matched ? matched.code : rawName;
+            regionCounts[canonical] = (regionCounts[canonical] || 0) + 1;
           });
         }
       } else if (tour.type === 'FOREIGN' && tour.destinationCountry) {
@@ -1382,7 +2445,7 @@ class ToursService {
       {
         id: 'dest-qebele',
         name: 'Qəbələ & İsmayıllı',
-        count: ((regionCounts['Qəbələ'] || 0) + (regionCounts['İsmayıllı'] || 0)) > 0 ? `${(regionCounts['Qəbələ'] || 0) + (regionCounts['İsmayıllı'] || 0)} Aktiv Tur` : 'Təbiət Qoynunda',
+        count: ((regionCounts['Gabala'] || 0) + (regionCounts['Ismayilli'] || 0)) > 0 ? `${(regionCounts['Gabala'] || 0) + (regionCounts['Ismayilli'] || 0)} Aktiv Tur` : 'Təbiət Qoynunda',
         image: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&q=80&w=600',
         link: '/tours?type=DOMESTIC&q=Qebele'
       }

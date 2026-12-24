@@ -1,9 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, extractImageList, resolveMediaUrl } from '@toursales/ui';
-import { AlertCircle, Eye, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
+import { resolveVehicleSpec } from '@toursales/types';
+import { AlertCircle, Eye, PauseCircle, Plane, PlayCircle, RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../../shared/components/DataTable/DataTable';
-import { AdminBookingItem, AdminTourItem, moderationApi } from '../../moderationApi';
+import {
+  AdminBookingItem,
+  AdminTourItem,
+  formatAdminTourDestination,
+  formatTourPriceRange,
+  getTourPriceRange,
+  getTourSearchText,
+  moderationApi,
+  resolveAdminVehicleLabel,
+} from '../../moderationApi';
 import { AdminBookingDetailModal } from '../../components/AdminBookingDetailModal/AdminBookingDetailModal';
 import { useAdminToast } from '../../../../shared/context/AdminToastContext';
 import { formatAzDate, formatCurrency, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
@@ -129,16 +139,17 @@ export const ModerationPage: React.FC = () => {
         <DataTable
           data={tours}
           isLoading={loading}
-          searchPlaceholder="Tur adı, şəhər, kod və ya agentlik ilə axtarın..."
-          searchField={(t: AdminTourItem) =>
-            `${t.id} ${t.title} ${t.destinationCountry || t.region || t.destination || t.city || ''} ${t.company?.name || t.companyName || ''}`
-          }
+          searchPlaceholder="Tur adı, rayon, marşrut, kod və ya agentlik ilə axtarın..."
+          searchField={(t: AdminTourItem) => getTourSearchText(t)}
           emptyMessage="Platformada tur tapılmadı."
           columns={[
             {
               header: 'Tur',
               accessor: (t: AdminTourItem) => {
                 const thumb = resolveMediaUrl(extractImageList(t.images)[0] || '');
+                const routeText = formatAdminTourDestination(t, 3);
+                const fullRouteTitle = formatAdminTourDestination(t);
+                const outboundAirline = t.flightDetails?.outbound?.airline?.trim();
                 return (
                   <div className="mod-tour-cell">
                     {thumb ? (
@@ -150,8 +161,16 @@ export const ModerationPage: React.FC = () => {
                       <Link to={`/moderation/tours/${t.id}`} className="mod-tour-link">
                         {t.title}
                       </Link>
-                      <div className="mod-tour-sub">
-                        {t.type === 'FOREIGN' ? 'Xarici' : 'Daxili'} · {t.destinationCountry || t.region || t.destination || t.city || '-'}
+                      <div className="mod-tour-sub" title={fullRouteTitle}>
+                        <span>
+                          {t.type === 'FOREIGN' ? 'Xarici' : 'Daxili'} · {routeText}
+                        </span>
+                        {t.type === 'FOREIGN' && outboundAirline && (
+                          <span className="mod-flight-pill" title={`Gediş aviaşirkəti: ${outboundAirline}`}>
+                            <Plane size={11} strokeWidth={2} />
+                            <span>{outboundAirline}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -184,13 +203,38 @@ export const ModerationPage: React.FC = () => {
               header: 'Tutum & Satış',
               accessor: (t: AdminTourItem) => {
                 const sold = t.soldSeats ?? 0;
-                const cap = t.capacity ?? t.maxParticipants ?? 0;
+                const holdCount = t.vendorHoldCount ?? t.vendorHoldSeats?.length ?? 0;
+                const busCap = t.busCapacity ?? t.capacity ?? t.maxParticipants ?? 0;
+                const sellable =
+                  t.sellableCapacity ??
+                  (t.busCapacity !== undefined && t.busCapacity !== null
+                    ? Math.max(0, Number(t.busCapacity) - holdCount)
+                    : (t.capacity ?? t.maxParticipants ?? 0));
+                const isForeignFlightOnly =
+                  t.type === 'FOREIGN' &&
+                  Boolean(t.flightIncluded) &&
+                  !t.transportType &&
+                  !t.busType &&
+                  !t.vehicleLabel;
+                const vehicleSpec = resolveVehicleSpec(t.transportType || t.busType, busCap || sellable);
+                const vehicleLabel = isForeignFlightOnly
+                  ? 'Aviabilet / Uçuş'
+                  : resolveAdminVehicleLabel(
+                      t.vehicleLabel,
+                      vehicleSpec,
+                      busCap,
+                      sellable,
+                      true
+                    );
                 return (
-                  <div style={{ fontSize: '0.8125rem' }}>
-                    <strong>{sold} / {cap}</strong>
-                    {(t.vendorHoldCount || 0) > 0 && (
+                  <div style={{ fontSize: '0.8125rem', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                    <strong>{sold} / {sellable}</strong>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary, #64748b)' }}>
+                      {vehicleLabel}
+                    </div>
+                    {holdCount > 0 && (
                       <div style={{ fontSize: '0.72rem', color: '#b45309' }}>
-                        +{t.vendorHoldCount} xidməti yer
+                        +{holdCount} bloklu yer
                       </div>
                     )}
                   </div>
@@ -199,9 +243,20 @@ export const ModerationPage: React.FC = () => {
             },
             {
               header: 'Qiymət',
-              accessor: (t: AdminTourItem) => (
-                <strong>{formatCurrency(t.dynamicPrice ?? t.price, t.currency || 'AZN')}</strong>
-              ),
+              accessor: (t: AdminTourItem) => {
+                const priceInfo = getTourPriceRange(t);
+                if (priceInfo.isPackages) {
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
+                      <strong>{formatTourPriceRange(priceInfo.min, priceInfo.max, t.currency || 'AZN')}</strong>
+                      <Badge variant="info" size="sm">
+                        {priceInfo.packageCount} paket
+                      </Badge>
+                    </div>
+                  );
+                }
+                return <strong>{formatCurrency(t.dynamicPrice ?? t.price, t.currency || 'AZN')}</strong>;
+              },
             },
             {
               header: 'Status',
@@ -246,7 +301,7 @@ export const ModerationPage: React.FC = () => {
             const passengerSearch = (b.passengers || [])
               .map((p) => `${p.fullName} ${p.finCode || ''} ${p.phone || ''}`)
               .join(' ');
-            return `${b.bookingCode || b.bookingNumber || b.id} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.passengerPassport || ''} ${b.contactEmail || ''} ${b.contactNumber || ''} ${b.user?.name || ''} ${b.user?.email || ''} ${passengerSearch} ${b.tour?.title || ''} ${b.company?.name || ''} ${b.busSeatNumber || ''}`;
+            return `${b.bookingCode || b.bookingNumber || b.id} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.passengerPassport || ''} ${b.contactEmail || ''} ${b.contactNumber || ''} ${b.user?.name || ''} ${b.user?.email || ''} ${passengerSearch} ${b.tour?.title || ''} ${b.packageName || ''} ${b.company?.name || ''} ${b.busSeatNumber || ''}`;
           }}
           emptyMessage="Seçilmiş filtr üzrə rezervasiya tapılmadı."
           columns={[
@@ -308,6 +363,11 @@ export const ModerationPage: React.FC = () => {
                     </Link>
                   ) : (
                     <span>{b.tour?.title || '-'}</span>
+                  )}
+                  {b.packageName && (
+                    <div style={{ marginTop: '0.2rem' }}>
+                      <Badge variant="info" size="sm">{b.packageName}</Badge>
+                    </div>
                   )}
                   {b.company?.id && (
                     <div>

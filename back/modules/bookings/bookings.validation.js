@@ -22,13 +22,56 @@ export const validateBooking = (req, res, next) => {
     return next(ApiError.badRequest(message));
   };
 
-  // Avtomatik olaraq sərnişinlər massivindən əsas sifarişçi məlumatlarını çıxarmaq
-  if (Array.isArray(req.body.passengers) && req.body.passengers.length > 0) {
+  // multipart/form-data sorğularında JSON string kimi gələn massivləri açmaq
+  if (typeof req.body.passengers === 'string') {
+    const trimmed = req.body.passengers.trim();
+    if (trimmed) {
+      try {
+        req.body.passengers = JSON.parse(trimmed);
+      } catch {
+        return fail('Sərnişin məlumatları (passengers) düzgün JSON formatında deyil.');
+      }
+    } else {
+      req.body.passengers = [];
+    }
+  }
+
+  if (req.body.passengers !== undefined && !Array.isArray(req.body.passengers)) {
+    return fail('Sərnişin məlumatları (passengers) massiv formatında olmalıdır.');
+  }
+
+  if (typeof req.body.seatNumbers === 'string') {
+    const trimmedSeats = req.body.seatNumbers.trim();
+    if (trimmedSeats.startsWith('[')) {
+      try {
+        const parsedSeatArr = JSON.parse(trimmedSeats);
+        if (Array.isArray(parsedSeatArr)) {
+          req.body.seatNumbers = parsedSeatArr;
+        }
+      } catch {
+        // Ignore non-JSON seatNumbers string
+      }
+    }
+  }
+
+  const hasPassengers = Array.isArray(req.body.passengers) && req.body.passengers.length > 0;
+
+  if (hasPassengers) {
+    for (let i = 0; i < req.body.passengers.length; i++) {
+      const p = req.body.passengers[i];
+      const fullName = typeof p?.fullName === 'string' ? p.fullName.trim() : '';
+      if (fullName.length < 2) {
+        return fail(`Sərnişin #${i + 1} üçün ad və soyad (minimum 2 simvol) daxil edilməlidir.`);
+      }
+    }
+
     const primary = req.body.passengers[0];
-    if (!req.body.passengerName && primary.fullName) {
-      const parts = primary.fullName.trim().split(/\s+/);
-      req.body.passengerName = parts[0] || 'Müştəri';
-      req.body.passengerSurname = parts.slice(1).join(' ') || 'Sərnişin';
+    const parts = primary.fullName.trim().split(/\s+/);
+    if (!req.body.passengerName || !String(req.body.passengerName).trim()) {
+      req.body.passengerName = parts[0] || '';
+    }
+    if (req.body.passengerSurname === undefined || req.body.passengerSurname === null || !String(req.body.passengerSurname).trim()) {
+      req.body.passengerSurname = parts.slice(1).join(' ');
     }
     if (!req.body.contactNumber && primary.phone) {
       req.body.contactNumber = primary.phone;
@@ -51,14 +94,32 @@ export const validateBooking = (req, res, next) => {
 
   const { tourId, passengerName, passengerSurname, contactNumber, contactEmail, seats, paymentStatus } = req.body;
 
-  if (!tourId || !passengerName || !passengerSurname || !contactNumber || !contactEmail || !seats) {
-    return fail('Tour ID (tourId), Sərnişin adı və soyadı, Əlaqə nömrəsi və emaili, Yer sayı vacibdir.');
+  if (!tourId || !contactNumber || !contactEmail || !seats) {
+    return fail('Tour ID (tourId), Əlaqə nömrəsi, Email və Yer sayı vacibdir.');
   }
 
   const parsedSeats = parseInt(seats, 10);
   if (isNaN(parsedSeats) || parsedSeats <= 0) {
     return fail('Yer sayı (seats) 0-dan böyük olmalıdır.');
   }
+
+  if (parsedSeats > 1 && (!Array.isArray(req.body.passengers) || req.body.passengers.length < parsedSeats)) {
+    return fail(`Çoxnəfərlik sifarişdə bütün ${parsedSeats} sərnişinin adı daxil edilməlidir.`);
+  }
+
+  const trimmedFirstName = typeof passengerName === 'string' ? passengerName.trim() : '';
+  const trimmedLastName = typeof passengerSurname === 'string' ? passengerSurname.trim() : '';
+
+  if (!hasPassengers) {
+    if (trimmedFirstName.length < 2 || trimmedLastName.length < 1) {
+      return fail('Sərnişinin adı (minimum 2 simvol) və soyadı daxil edilməlidir.');
+    }
+  } else if (trimmedFirstName.length < 2) {
+    return fail('Əsas sərnişinin adı (minimum 2 simvol) daxil edilməlidir.');
+  }
+
+  req.body.passengerName = trimmedFirstName;
+  req.body.passengerSurname = trimmedLastName;
 
   if (paymentStatus !== 'PAID' && paymentStatus !== 'PARTIALLY_PAID' && paymentStatus !== 'PENDING') {
     return fail("Ödəniş statusu yalnız 'PAID', 'PARTIALLY_PAID' və ya 'PENDING' ola bilər.");

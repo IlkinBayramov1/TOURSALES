@@ -17,7 +17,12 @@ class ToursController {
     if (!req.user.companyId) {
       throw ApiError.badRequest('Bu istifadəçi hər hansı şirkətə bağlı deyil.');
     }
-    const { data, meta } = await toursService.getAll(req.query, req.user.companyId, {
+    const agencyRole = String(req.user.agencyRole || '').trim().toUpperCase();
+    const filters = { ...req.query };
+    if (req.user.role === ROLES.VENDOR && agencyRole === 'GUIDE') {
+      filters.guideId = req.user.id;
+    }
+    const { data, meta } = await toursService.getAll(filters, req.user.companyId, {
       reqUser: req.user,
       withMeta: true
     });
@@ -43,6 +48,18 @@ class ToursController {
     }
     const result = await toursService.create(req.body, req.user.companyId);
     return res.status(201).json({ status: 'success', msg: 'Tur uğurla yaradıldı', data: result });
+  });
+
+  createBatch = asyncHandler(async (req, res) => {
+    if (!req.user.companyId) {
+      throw ApiError.badRequest('Yalnız şirkəti olan vendorlar tur yarada bilər.');
+    }
+    const result = await toursService.createBatch(req.body, req.user.companyId);
+    return res.status(201).json({
+      status: 'success',
+      msg: `${result.length} çıxış tarixi ilə tur seriyası uğurla yaradıldı`,
+      data: result
+    });
   });
 
   update = asyncHandler(async (req, res) => {
@@ -71,6 +88,21 @@ class ToursController {
     const { startDate, endDate, title } = req.body;
     const result = await toursService.cloneTour(req.params.id, startDate, endDate, title, companyId);
     return res.status(201).json({ status: 'success', msg: 'Tur uğurla nüsxələndi və yaradıldı', data: result });
+  });
+
+  cloneBatch = asyncHandler(async (req, res) => {
+    const companyId = req.user.role === ROLES.SUPERADMIN ? null : req.user.companyId;
+    const { dates, departureDates, durationDays, titleMode } = req.body || {};
+    const result = await toursService.cloneTourBatch(
+      req.params.id,
+      { dates: dates ?? departureDates, durationDays, titleMode },
+      companyId
+    );
+    return res.status(201).json({
+      status: 'success',
+      msg: `${result.length} yeni çıxış tarixi uğurla yaradıldı`,
+      data: result
+    });
   });
 
   bulkToggleStatus = asyncHandler(async (req, res) => {
@@ -195,12 +227,14 @@ class ToursController {
 
   // Dinamik Qiymət Hesablama (Pricing Engine)
   calculatePrice = asyncHandler(async (req, res) => {
-    const { seats, seatsCount, promoCode = null, targetCurrency = 'AZN' } = req.body;
+    const { seats, seatsCount, packageId = null, hotelId = null, promoCode = null, targetCurrency = 'AZN' } = req.body;
     const finalSeats = parseInt(seatsCount || seats || 1, 10);
     const loyaltyPoints = req.user?.loyaltyPoints || 0;
     const result = await pricingEngine.calculateFinalPrice({
       tourId: req.params.id,
       seats: isNaN(finalSeats) || finalSeats < 1 ? 1 : finalSeats,
+      packageId: packageId ? String(packageId).trim() : null,
+      hotelId: hotelId ? String(hotelId).trim() : null,
       loyaltyPoints,
       promoCode,
       targetCurrency,

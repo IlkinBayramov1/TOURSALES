@@ -1,184 +1,309 @@
-import React, { useEffect, useState } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
-import { 
-  Users, 
-  QrCode, 
-  Ticket, 
-  Eye, 
-  Calendar, 
-  Download, 
-  CheckCircle2, 
-  Clock,
-  TrendingUp,
-  MapPin,
-  ChevronDown,
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Calendar,
+  Compass,
+  Download,
+  Eye,
+  Filter,
+  RotateCcw,
+  Search,
   Send,
-  CreditCard
+  Ticket,
+  Wallet,
 } from 'lucide-react';
-import { Badge, Button, Spinner, Card } from '@toursales/ui';
-import { Booking, Tour } from '@toursales/types';
-import { DataTable, Column } from '@/shared/components';
-import { QrScannerModal } from '../../components/QrScannerModal/QrScannerModal';
-import { PassengerRosterTable } from '../../components/PassengerRosterTable/PassengerRosterTable';
-import { BookingDetailModal } from '../../components/BookingDetailModal/BookingDetailModal';
-import { vendorBookingApi, RosterPassenger, BookingStats } from '../../api/vendorBookingApi';
-import { tourManageApi } from '../../../tour-manage/api/tourManageApi';
+import { Badge, Button } from '@toursales/ui';
+import { Booking } from '@toursales/types';
+import { Column, DataTable } from '@/shared/components';
+import { useVendorAuth } from '@/shared/context/VendorAuthContext';
 import { useVendorToast } from '@/shared/context/VendorToastContext';
+import { tourManageApi } from '../../../tour-manage/api/tourManageApi';
+import { guideApi } from '../../../guide-portal/guideApi';
+import { BookingListParams, BookingStats, vendorBookingApi } from '../../api/vendorBookingApi';
 import './VendorBookingsPage.css';
 
+interface TourFilterOption {
+  id: string;
+  title: string;
+  startDate?: string;
+}
+
+const DEFAULT_STATS: BookingStats = {
+  last7DaysCount: 0,
+  last7DaysAmount: 0,
+  totalRemainingDebt: 0,
+  debtorBookingsCount: 0,
+  upcoming7DaysToursCount: 0,
+  upcoming7DaysPassengersCount: 0,
+};
+
+const getRemainingAmount = (b: Booking): number => {
+  if (b.remainingAmount !== undefined && b.remainingAmount !== null) {
+    return Number(b.remainingAmount);
+  }
+  const total = Number(b.totalAmount || b.totalPrice || 0);
+  const paid = Number(b.paidAmount || 0);
+  return Math.max(0, Math.round((total - paid) * 100) / 100);
+};
+
+const getPaymentTypeLabel = (b: Booking): string => {
+  if (b.paymentType === 'DEPOSIT') return 'Depozit (30%)';
+  if (b.paymentType === 'INSTALLMENT') {
+    return `Taksit${b.installmentMonths ? ` (${b.installmentMonths} ay)` : ''}`;
+  }
+  if (b.paymentType === 'BALANCE') return 'Qalıq Ödənişi';
+  return 'Tam Ödəniş';
+};
+
+const getBookingStatusMeta = (
+  status?: string
+): { label: string; variant: 'success' | 'warning' | 'error' | 'info' | 'neutral' } => {
+  switch (status) {
+    case 'CONFIRMED':
+      return { label: 'Təsdiqlənib', variant: 'success' };
+    case 'PENDING':
+      return { label: 'Ödəniş Gözləyən', variant: 'warning' };
+    case 'PARTIALLY_PAID':
+      return { label: 'Qismən Ödənilib', variant: 'warning' };
+    case 'CANCELLED':
+      return { label: 'Ləğv edilib', variant: 'error' };
+    case 'REFUNDED':
+      return { label: 'Geri qaytarılıb', variant: 'neutral' };
+    case 'COMPLETED':
+      return { label: 'Tamamlanıb', variant: 'info' };
+    case 'CHECKED_IN':
+      return { label: 'Minikdən keçib', variant: 'success' };
+    default:
+      return { label: status || '—', variant: 'neutral' };
+  }
+};
+
+const getPaymentStatusMeta = (
+  paymentStatus?: string
+): { label: string; variant: 'success' | 'warning' | 'error' | 'neutral' } => {
+  switch (paymentStatus) {
+    case 'PAID':
+      return { label: 'Tam ödənilib', variant: 'success' };
+    case 'PARTIALLY_PAID':
+      return { label: 'Qismən ödənilib', variant: 'warning' };
+    case 'PENDING':
+      return { label: 'Ödəniş Gözləyən', variant: 'warning' };
+    case 'OVERDUE':
+      return { label: 'Gecikmiş ödəniş', variant: 'error' };
+    case 'FAILED':
+      return { label: 'Uğursuz', variant: 'error' };
+    case 'REFUNDED':
+      return { label: 'Geri qaytarılıb', variant: 'neutral' };
+    default:
+      return { label: paymentStatus || '—', variant: 'neutral' };
+  }
+};
+
 export const VendorBookingsPage: React.FC = () => {
+  const navigate = useNavigate();
   const toast = useVendorToast();
+  const { activeAgencyRole } = useVendorAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const selectedTourIdFromUrl = searchParams.get('tourId');
+
+  const isGuide = activeAgencyRole === 'GUIDE';
+  const canExportAndManageBalance = ['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(activeAgencyRole);
+
+  const urlSearch = searchParams.get('search') || '';
+  const urlTourId = searchParams.get('tourId') || '';
 
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [roster, setRoster] = useState<RosterPassenger[]>([]);
-  const [tours, setTours] = useState<Tour[]>([]);
-  const [selectedTourId, setSelectedTourId] = useState<string>(selectedTourIdFromUrl || '');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  
-  const [stats, setStats] = useState<BookingStats>({
-    totalBookings: 0,
-    totalPassengers: 0,
-    checkedInCount: 0,
-    checkedInRate: 0,
-    totalRevenue: 0,
-  });
+  const [tours, setTours] = useState<TourFilterOption[]>([]);
+  const [stats, setStats] = useState<BookingStats>(DEFAULT_STATS);
 
-  const [activeTab, setActiveTab] = useState<'all' | 'roster'>(
-    selectedTourIdFromUrl ? 'roster' : 'all'
-  );
-  const [loading, setLoading] = useState(true);
-  const [isScannerOpen, setIsScannerOpen] = useState(false);
-  const [modalBooking, setModalBooking] = useState<Booking | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [searchInput, setSearchInput] = useState<string>(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(urlSearch);
+  const [selectedTourId, setSelectedTourId] = useState<string>(urlTourId);
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [dateType, setDateType] = useState<'booking' | 'trip'>('booking');
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [exporting, setExporting] = useState<boolean>(false);
   const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
   const [reminderSuccessId, setReminderSuccessId] = useState<string | null>(null);
 
-  // Initial load of tours & stats
+  // Sync URL ?search= parameter (e.g. triggered from VendorHeader search bar)
   useEffect(() => {
-    const initData = async () => {
+    setSearchInput(urlSearch);
+    setDebouncedSearch(urlSearch);
+  }, [urlSearch]);
+
+  useEffect(() => {
+    if (urlTourId) {
+      setSelectedTourId(urlTourId);
+    }
+  }, [urlTourId]);
+
+  // Debounce local typing
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  // Load tours for dropdown based on active role
+  useEffect(() => {
+    let active = true;
+    const loadTours = async () => {
       try {
-        const [toursRes, statsRes] = await Promise.all([
-          tourManageApi.getMyTours(),
-          vendorBookingApi.getStats(),
-        ]);
-        if (toursRes.data) {
-          setTours(toursRes.data);
-          if (!selectedTourId && toursRes.data.length > 0) {
-            setSelectedTourId(toursRes.data[0].id);
+        if (isGuide) {
+          const guideTours = await guideApi.getGuideTours();
+          if (active) {
+            setTours(
+              (guideTours || []).map((t) => ({
+                id: t.id,
+                title: t.title,
+                startDate: t.startDate,
+              }))
+            );
+          }
+        } else {
+          const toursRes = await tourManageApi.getMyTours();
+          if (active && toursRes.data) {
+            setTours(
+              toursRes.data.map((t) => ({
+                id: t.id,
+                title: t.title,
+                startDate: t.startDate,
+              }))
+            );
           }
         }
-        if (statsRes.data) {
-          setStats(statsRes.data);
-        }
       } catch (err) {
-        console.error('İlkin məlumatların yüklənməsi xətası:', err);
+        console.error('Turların yüklənməsi xətası:', err);
       }
     };
-    initData();
-  }, []);
+    loadTours();
+    return () => {
+      active = false;
+    };
+  }, [isGuide]);
 
-  // Fetch bookings or roster based on tab & filters
-  const fetchData = async () => {
+  const buildFilterParams = useCallback((): BookingListParams => {
+    const params: BookingListParams = {};
+    if (selectedTourId) params.tourId = selectedTourId;
+    if (statusFilter !== 'ALL') params.status = statusFilter;
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+    if (dateFrom) params.dateFrom = dateFrom;
+    if (dateTo) params.dateTo = dateTo;
+    if (dateFrom || dateTo) params.dateType = dateType;
+    return params;
+  }, [selectedTourId, statusFilter, debouncedSearch, dateFrom, dateTo, dateType]);
+
+  const fetchBookingsAndStats = useCallback(async () => {
     try {
       setLoading(true);
-      if (activeTab === 'roster') {
-        const activeId = selectedTourId || (tours.length > 0 ? tours[0].id : '');
-        if (activeId) {
-          const rosterRes = await vendorBookingApi.getRoster(activeId);
-          setRoster(rosterRes.data || []);
-        }
-      } else {
-        const params: { status?: string } = {};
-        if (statusFilter !== 'ALL') {
-          params.status = statusFilter;
-        }
+      const params = buildFilterParams();
+
+      if (isGuide) {
+        // GUIDE must NEVER call /bookings/vendor/stats (403 Forbidden)
         const listRes = await vendorBookingApi.getBookings(params);
         setBookings(listRes.data || []);
-      }
-      // Also refresh stats
-      const updatedStats = await vendorBookingApi.getStats();
-      if (updatedStats.data) {
-        setStats(updatedStats.data);
+      } else {
+        const [listRes, statsRes] = await Promise.all([
+          vendorBookingApi.getBookings(params),
+          vendorBookingApi.getStats().catch(() => null),
+        ]);
+        setBookings(listRes.data || []);
+        if (statsRes?.data) {
+          setStats({
+            last7DaysCount: Number(statsRes.data.last7DaysCount ?? statsRes.data.totalBookings ?? 0),
+            last7DaysAmount: Number(statsRes.data.last7DaysAmount ?? statsRes.data.totalRevenue ?? 0),
+            totalRemainingDebt: Number(statsRes.data.totalRemainingDebt ?? 0),
+            debtorBookingsCount: Number(statsRes.data.debtorBookingsCount ?? 0),
+            upcoming7DaysToursCount: Number(statsRes.data.upcoming7DaysToursCount ?? 0),
+            upcoming7DaysPassengersCount: Number(statsRes.data.upcoming7DaysPassengersCount ?? 0),
+          });
+        }
       }
     } catch (err) {
-      console.error('Məlumatların yüklənməsi xətası:', err);
+      console.error('Sifarişlərin yüklənməsi xətası:', err);
+      toast.error('Sifarişlər yüklənərkən xəta baş verdi.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [buildFilterParams, isGuide, toast]);
 
   useEffect(() => {
-    fetchData();
-  }, [activeTab, selectedTourId, statusFilter]);
+    fetchBookingsAndStats();
+  }, [fetchBookingsAndStats]);
 
-  const handleToggleCheckIn = async (passenger: RosterPassenger) => {
-    if (!passenger.bookingId && !passenger.bookingNumber) return;
-    const bId = passenger.bookingId || passenger.bookingNumber;
-    try {
-      // Optimistic update in state
-      setRoster((prev) =>
-        prev.map((p) =>
-          p.id === passenger.id || (p.bookingNumber === passenger.bookingNumber && p.seatNumber === passenger.seatNumber)
-            ? { ...p, isCheckedIn: !p.isCheckedIn }
-            : p
-        )
-      );
+  // Derived 3 summary cards for GUIDE from their own filtered booking list (zero total revenue exposed)
+  const guideDerivedStats = useMemo(() => {
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
-      await vendorBookingApi.toggleCheckIn(bId, passenger.seatNumber);
-      // Refresh stats
-      const updatedStats = await vendorBookingApi.getStats();
-      if (updatedStats.data) {
-        setStats(updatedStats.data);
+    let last7DaysCount = 0;
+    let totalRemainingDebt = 0;
+    let debtorBookingsCount = 0;
+    const upcomingTourIds = new Set<string>();
+    let upcoming7DaysPassengersCount = 0;
+
+    for (const b of bookings) {
+      const isCancelled = ['CANCELLED', 'REFUNDED', 'EXPIRED'].includes(b.status);
+      if (!isCancelled && b.createdAt) {
+        const created = new Date(b.createdAt);
+        if (!Number.isNaN(created.getTime()) && created >= sevenDaysAgo) {
+          last7DaysCount += 1;
+        }
       }
-    } catch (err) {
-      console.error('Minik statusu dəyişdirilərkən xəta:', err);
-      // Revert on failure
-      fetchData();
+
+      if (!isCancelled && b.status !== 'PENDING') {
+        const remaining = getRemainingAmount(b);
+        if (remaining > 0 || b.hasRemainingDebt) {
+          totalRemainingDebt += remaining;
+          debtorBookingsCount += 1;
+        }
+      }
+
+      if (!isCancelled && b.tourStartDate) {
+        const start = new Date(b.tourStartDate);
+        if (!Number.isNaN(start.getTime()) && start >= startOfToday && start <= sevenDaysLater) {
+          upcomingTourIds.add(b.tourId);
+          upcoming7DaysPassengersCount += b.passengers?.length || b.seats || 1;
+        }
+      }
     }
-  };
+
+    return {
+      last7DaysCount,
+      totalRemainingDebt: Math.round(totalRemainingDebt * 100) / 100,
+      debtorBookingsCount,
+      upcoming7DaysToursCount: upcomingTourIds.size,
+      upcoming7DaysPassengersCount,
+    };
+  }, [bookings]);
 
   const handleExportBookings = async () => {
+    if (!canExportAndManageBalance) return;
     try {
       setExporting(true);
-      await vendorBookingApi.exportBookingsExcel({
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-      });
-    } catch (err) {
-      console.error('Excel ixrac xətası:', err);
+      await vendorBookingApi.exportBookingsExcel(buildFilterParams());
+      toast.success('Sifarişlər Excel faylı kimi ixrac edildi.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Excel ixracı zamanı xəta baş verdi.');
     } finally {
       setExporting(false);
     }
   };
 
-  const handleExportRoster = async () => {
-    if (!selectedTourId) return;
-    try {
-      await vendorBookingApi.exportRosterExcel(selectedTourId);
-    } catch (err) {
-      console.error('Roster Excel ixrac xətası:', err);
-    }
-  };
-
-  const handleBulkCheckIn = async (tourIdToProcess: string) => {
-    try {
-      setLoading(true);
-      await vendorBookingApi.bulkCheckIn(tourIdToProcess);
-      await fetchData();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Kütləvi minik icra edilə bilmədi.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSendBalanceReminder = async (booking: Booking) => {
+    if (!canExportAndManageBalance) return;
     try {
       setSendingReminderId(booking.id);
       await vendorBookingApi.sendBalanceReminderWhatsApp(booking.id);
       setReminderSuccessId(booking.id);
-      setTimeout(() => setReminderSuccessId(null), 3000);
+      toast.success('Qalıq ödəniş linki WhatsApp ilə göndərildi.');
+      window.setTimeout(() => setReminderSuccessId(null), 3000);
     } catch (err: any) {
       toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Qalıq bildirişi göndərilə bilmədi.');
     } finally {
@@ -186,111 +311,51 @@ export const VendorBookingsPage: React.FC = () => {
     }
   };
 
-  const currentTourTitle = tours.find((t) => t.id === selectedTourId)?.title || 'Tur';
+  const hasActiveFilters =
+    Boolean(selectedTourId) ||
+    statusFilter !== 'ALL' ||
+    Boolean(searchInput.trim()) ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo);
+
+  const handleResetFilters = () => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setSelectedTourId('');
+    setStatusFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+    setDateType('booking');
+    if (searchParams.toString()) {
+      setSearchParams({});
+    }
+  };
 
   const bookingColumns: Column<Booking>[] = [
     {
-      key: 'bookingNumber',
-      header: 'Bilet №',
-      render: (b: Booking) => (
-          <button
-          type="button"
-          onClick={() => setModalBooking(b)}
-          className="vbp-ticket-link"
-          title="Təfərrüatlara bax"
-        >
-          {b.bookingNumber}
-        </button>
-      ),
-    },
-    {
-      key: 'tourTitle',
-      header: 'Tur',
-      render: (b: Booking) => (
-        <div>
-          <strong className="vendor-booking-title">{b.tourTitle || 'Tur'}</strong>
-          {b.tourStartDate && (
-            <div className="text-secondary text-xs mt-1">
-              {new Date(b.tourStartDate).toLocaleDateString('az-AZ')}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'passengers',
-      header: 'Sərnişin & Əlaqə',
-      render: (b: Booking) => (
-        <div>
-          <div className="font-medium">{b.passengers?.[0]?.fullName || `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim()}</div>
-          <small className="text-secondary">{b.passengers?.[0]?.phone || b.contactNumber || b.userId}</small>
-          {b.passengers && b.passengers.length > 1 && (
-            <span className="text-xs text-primary-600 block mt-0.5">
-              +{b.passengers.length - 1} digər sərnişin
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'seats',
-      header: 'Oturacaqlar',
-      render: (b: Booking) => (
-        <div className="vendor-seat-tags">
-          {b.passengers && b.passengers.length > 0 ? (
-            b.passengers.map((p: any, idx: number) => (
-              <span
-                key={idx}
-                className={`vendor-seat-pill ${p.isCheckedIn ? 'checked' : ''}`}
-                title={p.isCheckedIn ? 'Mindirildi' : 'Gözləyir'}
-              >
-                №{p.seatNumber}
-              </span>
-            ))
-          ) : b.busSeatNumber ? (
-            b.busSeatNumber
-              .split(',')
-              .map((s) => s.trim().replace(/^№/, ''))
-              .filter(Boolean)
-              .map((seat, idx) => (
-                <span key={idx} className="vendor-seat-pill">
-                  №{seat}
-                </span>
-              ))
-          ) : (
-            <span className="text-secondary">—</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'totalAmount',
-      header: 'Məbləğ / Qalıq',
+      key: 'customer',
+      header: 'Müştəri',
       render: (b: Booking) => {
-        const total = Number(b.totalAmount || b.totalPrice || 0);
-        const paid = Number(b.paidAmount || 0);
-        const remaining = Number(
-          b.remainingAmount !== undefined && b.remainingAmount !== null
-            ? b.remainingAmount
-            : Math.max(0, total - paid)
-        );
+        const primaryName =
+          `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim() ||
+          b.passengers?.[0]?.fullName ||
+          'Müştəri';
+        const phone = b.contactNumber || b.passengers?.[0]?.phone || '';
+        const passengerCount = b.passengers?.length || b.seats || 1;
 
         return (
-          <div>
-            <strong>{total} AZN</strong>
-            {(paid > 0 || (b.paidAmount !== undefined && b.paidAmount !== null)) && (
-              <div className="vbp-paid-note">
-                Ödənilib: {paid} AZN
-              </div>
-            )}
-            {remaining > 0 && (
-              <div className="vbp-remaining-note">
-                Qalıq: {remaining} AZN
-              </div>
-            )}
-            {b.paymentType === 'INSTALLMENT' && b.installmentMonths && (
-              <div className="vbp-installment-note">
-                {b.installmentMonths} taksit
+          <div className="vbp-customer-cell">
+            <Link to={`/bookings/${b.id}`} className="vbp-customer-link">
+              {primaryName}
+            </Link>
+            <div className="vbp-customer-meta">
+              <span className="vbp-ticket-code">№{b.bookingNumber}</span>
+              <span>•</span>
+              <span>{passengerCount} sərnişin</span>
+            </div>
+            {(phone || b.contactEmail) && (
+              <div className="vbp-customer-contact">
+                {phone || b.contactEmail}
               </div>
             )}
           </div>
@@ -298,80 +363,115 @@ export const VendorBookingsPage: React.FC = () => {
       },
     },
     {
-      key: 'status',
-      header: 'Bilet Statusu',
+      key: 'tourAndDate',
+      header: 'Tur və tarix',
       render: (b: Booking) => {
-        const total = Number(b.totalAmount || b.totalPrice || 0);
-        const paid = Number(b.paidAmount || 0);
-        const remaining = Number(
-          b.remainingAmount !== undefined && b.remainingAmount !== null
-            ? b.remainingAmount
-            : Math.max(0, total - paid)
-        );
-        const isPartiallyPaid =
-          b.paymentStatus === 'PARTIALLY_PAID' ||
-          b.status === 'PARTIALLY_PAID' ||
-          (b.paymentType === 'DEPOSIT' && remaining > 0);
+        const isDomestic = b.tourType !== 'FOREIGN';
+        const seatsFromPassengers =
+          b.passengers?.map((p) => ({ seatNumber: p.seatNumber, isCheckedIn: p.isCheckedIn })) || [];
+        const fallbackSeats = b.busSeatNumber
+          ? b.busSeatNumber
+              .split(',')
+              .map((s) => s.trim().replace(/^№/, ''))
+              .filter(Boolean)
+              .map((s) => ({ seatNumber: Number(s) || s, isCheckedIn: b.isCheckedIn }))
+          : [];
+        const seatBadges = seatsFromPassengers.length > 0 ? seatsFromPassengers : fallbackSeats;
 
         return (
-          <Badge
-            variant={
-              b.status === 'CONFIRMED'
-                ? 'success'
-                : b.status === 'CANCELLED'
-                ? 'error'
-                : isPartiallyPaid
-                ? 'warning'
-                : 'warning'
-            }
-            pill
-          >
-            {b.status === 'CONFIRMED'
-              ? 'Təsdiqlənib'
-              : b.status === 'CANCELLED'
-              ? 'Ləğv edilib'
-              : isPartiallyPaid
-              ? '30% Depozit'
-              : b.status}
-          </Badge>
+          <div className="vbp-tour-cell">
+            <strong className="vendor-booking-title">{b.tourTitle || 'Tur'}</strong>
+            <div className="vbp-tour-date">
+              {b.tourStartDate
+                ? new Date(b.tourStartDate).toLocaleDateString('az-AZ', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                : 'Tarix təyin edilməyib'}
+            </div>
+            {b.packageName && (
+              <div className="vbp-package-badge-row">
+                <Badge variant="primary" pill className="vbp-package-badge">
+                  Paket: {b.packageName}
+                </Badge>
+              </div>
+            )}
+            {isDomestic && seatBadges.length > 0 && (
+              <div className="vendor-seat-tags">
+                {seatBadges.slice(0, 6).map((s, idx) => (
+                  <span
+                    key={idx}
+                    className={`vendor-seat-pill ${s.isCheckedIn ? 'checked' : ''}`}
+                    title={s.isCheckedIn ? 'Minib' : 'Gözləyir'}
+                  >
+                    №{s.seatNumber}
+                  </span>
+                ))}
+                {seatBadges.length > 6 && (
+                  <span className="vendor-seat-pill">+{seatBadges.length - 6}</span>
+                )}
+              </div>
+            )}
+          </div>
         );
       },
     },
     {
-      key: 'paymentStatus',
+      key: 'payment',
       header: 'Ödəniş',
       render: (b: Booking) => {
+        const isMasked = isGuide || Boolean(b.isFinancialMasked);
+        const remaining = getRemainingAmount(b);
+
+        if (isMasked) {
+          return (
+            <div className="vbp-payment-masked">
+              <Badge variant={remaining > 0 ? 'warning' : 'success'} pill>
+                {remaining > 0 ? `Borc: ${remaining} ${b.currency || 'AZN'}` : 'Borc yoxdur'}
+              </Badge>
+            </div>
+          );
+        }
+
         const total = Number(b.totalAmount || b.totalPrice || 0);
         const paid = Number(b.paidAmount || 0);
-        const remaining = Number(
-          b.remainingAmount !== undefined && b.remainingAmount !== null
-            ? b.remainingAmount
-            : Math.max(0, total - paid)
+
+        return (
+          <div className="vbp-payment-cell">
+            <strong className="vbp-amount-pair">
+              {paid} / {total} {b.currency || 'AZN'}
+            </strong>
+            <div className="vbp-payment-type-note">{getPaymentTypeLabel(b)}</div>
+            {remaining > 0 && !['CANCELLED', 'REFUNDED'].includes(b.status) && (
+              <Badge variant="warning" pill className="vbp-debt-badge">
+                Qalıq: {remaining} {b.currency || 'AZN'}
+              </Badge>
+            )}
+          </div>
         );
-        const isPartiallyPaid =
-          b.paymentStatus === 'PARTIALLY_PAID' ||
-          b.status === 'PARTIALLY_PAID' ||
-          (b.paymentType === 'DEPOSIT' && remaining > 0);
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (b: Booking) => {
+        const isMasked = isGuide || Boolean(b.isFinancialMasked);
+        const remaining = getRemainingAmount(b);
+        const bookingMeta = getBookingStatusMeta(b.status);
+        const paymentMeta = getPaymentStatusMeta(b.paymentStatus);
 
         return (
           <div className="vbp-payment-stack">
-            <Badge
-              variant={
-                b.paymentStatus === 'PAID'
-                  ? 'success'
-                  : isPartiallyPaid
-                  ? 'warning'
-                  : 'neutral'
-              }
-              pill
-            >
-              {b.paymentStatus === 'PAID'
-                ? 'Ödənilib'
-                : isPartiallyPaid
-                ? 'Depozit (30%)'
-                : b.paymentStatus}
+            <Badge variant={bookingMeta.variant} pill>
+              {bookingMeta.label}
             </Badge>
-            {b.depositDueDate && remaining > 0 && (
+            {b.paymentStatus && paymentMeta.label !== bookingMeta.label && (
+              <Badge variant={paymentMeta.variant} pill>
+                {paymentMeta.label}
+              </Badge>
+            )}
+            {!isMasked && b.depositDueDate && remaining > 0 && !['CANCELLED', 'REFUNDED'].includes(b.status) && (
               <span className="vbp-due-date">
                 Son: {new Date(b.depositDueDate).toLocaleDateString('az-AZ')}
               </span>
@@ -382,23 +482,27 @@ export const VendorBookingsPage: React.FC = () => {
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Əməliyyatlar',
       render: (b: Booking) => {
-        const total = Number(b.totalAmount || b.totalPrice || 0);
-        const paid = Number(b.paidAmount || 0);
-        const remaining = Number(
-          b.remainingAmount !== undefined && b.remainingAmount !== null
-            ? b.remainingAmount
-            : Math.max(0, total - paid)
-        );
-        const isPartiallyPaid =
-          b.paymentStatus === 'PARTIALLY_PAID' ||
-          b.status === 'PARTIALLY_PAID' ||
-          (b.paymentType === 'DEPOSIT' && remaining > 0);
+        const remaining = getRemainingAmount(b);
+        const showBalanceLinkBtn =
+          canExportAndManageBalance &&
+          !b.isFinancialMasked &&
+          remaining > 0 &&
+          !['CANCELLED', 'REFUNDED'].includes(b.status);
 
         return (
           <div className="vbp-actions-row">
-            {isPartiallyPaid && remaining > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(`/bookings/${b.id}`)}
+              title="Sifariş detalına keç"
+            >
+              <Eye size={14} />
+              <span>Ətraflı</span>
+            </Button>
+            {showBalanceLinkBtn && (
               <Button
                 variant="outline"
                 size="sm"
@@ -411,129 +515,147 @@ export const VendorBookingsPage: React.FC = () => {
                 <span>{reminderSuccessId === b.id ? 'Göndərildi!' : 'Qalıq Linki'}</span>
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setModalBooking(b)}
-              title="Sürətli baxış"
-            >
-              <Eye size={14} />
-              <span>Ətraflı</span>
-            </Button>
           </div>
         );
       },
     },
   ];
 
+  const card1Count = isGuide ? guideDerivedStats.last7DaysCount : stats.last7DaysCount;
+  const card2Debt = isGuide ? guideDerivedStats.totalRemainingDebt : stats.totalRemainingDebt;
+  const card2Count = isGuide ? guideDerivedStats.debtorBookingsCount : stats.debtorBookingsCount;
+  const card3Tours = isGuide ? guideDerivedStats.upcoming7DaysToursCount : stats.upcoming7DaysToursCount;
+  const card3Passengers = isGuide
+    ? guideDerivedStats.upcoming7DaysPassengersCount
+    : stats.upcoming7DaysPassengersCount;
+
   return (
     <div className="vendor-bookings-page">
-      {/* Page Header */}
       <div className="vendor-page-header">
         <div>
-          <h1 className="vendor-page-title">Sifarişlər & Minik Nəzarəti</h1>
-          <p className="vendor-page-subtitle">Real-vaxt bilet satışı, QR yoxlanış və avtobus sərnişin manifestləri</p>
+          <h1 className="vendor-page-title">Sifarişlər</h1>
+          <p className="vendor-page-subtitle">
+            {isGuide
+              ? 'Sizə təhkim olunmuş turların rezervasiyaları və qalıq borc nəzarəti'
+              : 'Bütün rezervasiyalar, ödəniş statusları, qalıq borclar və sifariş idarəetməsi'}
+          </p>
         </div>
+
+        {canExportAndManageBalance && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportBookings}
+            isLoading={exporting}
+          >
+            <Download size={16} />
+            <span>Excel İxrac</span>
+          </Button>
+        )}
       </div>
 
-      {/* KPI Metrics Dashboard Cards */}
+      {/* 3 Summary Cards */}
       <div className="vendor-bookings-kpi-grid">
         <div className="vendor-booking-kpi-card">
           <div className="vendor-kpi-icon-wrap primary">
             <Ticket size={22} />
           </div>
           <div className="vendor-kpi-info">
-            <span className="vendor-kpi-label">Ümumi Sifarişlər</span>
-            <strong className="vendor-kpi-val">{stats.totalBookings}</strong>
-            <small className="vendor-kpi-sub">Bazada qeydiyyatdan keçən</small>
-          </div>
-        </div>
-
-        <div className="vendor-booking-kpi-card">
-          <div className="vendor-kpi-icon-wrap info">
-            <Users size={22} />
-          </div>
-          <div className="vendor-kpi-info">
-            <span className="vendor-kpi-label">Cəmi Sərnişinlər</span>
-            <strong className="vendor-kpi-val">{stats.totalPassengers} nəfər</strong>
-            <small className="vendor-kpi-sub">Bütün aktiv yerlər</small>
-          </div>
-        </div>
-
-        <div className="vendor-booking-kpi-card">
-          <div className="vendor-kpi-icon-wrap success">
-            <CheckCircle2 size={22} />
-          </div>
-          <div className="vendor-kpi-info">
-            <span className="vendor-kpi-label">Minik Nisbəti</span>
-            <strong className="vendor-kpi-val">
-              {stats.checkedInCount} / {stats.totalPassengers} ({stats.checkedInRate}%)
-            </strong>
-            <small className="vendor-kpi-sub">Avtobusa minikdən keçən</small>
+            <span className="vendor-kpi-label">Son 7 günün sifarişləri</span>
+            <strong className="vendor-kpi-val">{card1Count} sifariş</strong>
+            <small className="vendor-kpi-sub">
+              {isGuide
+                ? 'Öz turlarınız üzrə aktiv qeydlər'
+                : `${stats.last7DaysAmount} AZN cəmi məbləğ`}
+            </small>
           </div>
         </div>
 
         <div className="vendor-booking-kpi-card">
           <div className="vendor-kpi-icon-wrap warning">
-            <TrendingUp size={22} />
+            <Wallet size={22} />
           </div>
           <div className="vendor-kpi-info">
-            <span className="vendor-kpi-label">Cəmi Dövriyyə</span>
-            <strong className="vendor-kpi-val">{stats.totalRevenue} AZN</strong>
-            <small className="vendor-kpi-sub">Təsdiqlənmiş biletlərdən</small>
+            <span className="vendor-kpi-label">Qalıq borc</span>
+            <strong className="vendor-kpi-val">{card2Debt} ₼</strong>
+            <small className="vendor-kpi-sub">{card2Count} borclu sifariş</small>
+          </div>
+        </div>
+
+        <div className="vendor-booking-kpi-card">
+          <div className="vendor-kpi-icon-wrap info">
+            <Calendar size={22} />
+          </div>
+          <div className="vendor-kpi-info">
+            <span className="vendor-kpi-label">Yaxın 7 günün səfərləri</span>
+            <strong className="vendor-kpi-val">{card3Tours} tur</strong>
+            <small className="vendor-kpi-sub">{card3Passengers} sərnişin</small>
           </div>
         </div>
       </div>
 
-      {/* Toolbar & Filter Navigation */}
-      <div className="vendor-bookings-toolbar">
-        <div className="vendor-tabs">
-          <button
-            type="button"
-            className={`vendor-tab-btn ${activeTab === 'all' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('all');
-              setSearchParams({});
-            }}
-          >
-            <Ticket size={16} />
-            <span>Bütün Rezervasiyalar</span>
-          </button>
-          <button
-            type="button"
-            className={`vendor-tab-btn ${activeTab === 'roster' ? 'active' : ''}`}
-            onClick={() => setActiveTab('roster')}
-          >
-            <Users size={16} />
-            <span>Sərnişin Manifesti (Roster)</span>
-          </button>
-        </div>
+      {/* Filter & Search Toolbar */}
+      <div className="vendor-bookings-filters-panel">
+        <div className="vbp-filter-row">
+          <div className="vbp-search-box">
+            <Search size={16} className="vbp-search-icon" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Bilet №, müştəri adı, telefon və ya e-poçt..."
+              className="vbp-filter-input"
+            />
+          </div>
 
-        {/* Tour Selector Dropdown for Roster Tab */}
-        {activeTab === 'roster' && tours.length > 0 && (
-          <div className="vendor-tour-selector-box">
-            <label htmlFor="tour-select">Tur:</label>
+          <div className="vbp-select-box">
+            <Compass size={15} className="vbp-field-icon" />
             <select
-              id="tour-select"
-              className="vendor-tour-select"
+              aria-label="Tur filtri"
+              className="vbp-filter-select"
               value={selectedTourId}
-              onChange={(e) => {
-                setSelectedTourId(e.target.value);
-                setSearchParams({ tourId: e.target.value });
-              }}
+              onChange={(e) => setSelectedTourId(e.target.value)}
             >
+              <option value="">Bütün turlar</option>
               {tours.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.title} ({new Date(t.startDate).toLocaleDateString('az-AZ')})
+                  {t.title}
+                  {t.startDate ? ` (${new Date(t.startDate).toLocaleDateString('az-AZ')})` : ''}
                 </option>
               ))}
             </select>
           </div>
-        )}
 
-        {/* Status Filter for All Bookings Tab */}
-        {activeTab === 'all' && (
-          <div className="vendor-status-filter-pills">
+          <div className="vbp-date-group">
+            <select
+              aria-label="Tarix növü"
+              className="vbp-date-type-select"
+              value={dateType}
+              onChange={(e) => setDateType(e.target.value as 'booking' | 'trip')}
+            >
+              <option value="booking">Sifariş tarixi</option>
+              <option value="trip">Səfər tarixi</option>
+            </select>
+            <input
+              type="date"
+              aria-label="Başlanğıc tarixi"
+              className="vbp-date-input"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+            />
+            <span className="vbp-date-sep">—</span>
+            <input
+              type="date"
+              aria-label="Son tarix"
+              className="vbp-date-input"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="vbp-status-row">
+          <div className="vendor-status-filter-pills" role="group" aria-label="Status filtri">
             <button
               type="button"
               className={`vendor-filter-pill ${statusFilter === 'ALL' ? 'active' : ''}`}
@@ -550,10 +672,17 @@ export const VendorBookingsPage: React.FC = () => {
             </button>
             <button
               type="button"
+              className={`vendor-filter-pill ${statusFilter === 'PENDING' ? 'active' : ''}`}
+              onClick={() => setStatusFilter('PENDING')}
+            >
+              Ödəniş Gözləyən
+            </button>
+            <button
+              type="button"
               className={`vendor-filter-pill ${statusFilter === 'PARTIALLY_PAID' ? 'active' : ''}`}
               onClick={() => setStatusFilter('PARTIALLY_PAID')}
             >
-              30% Depozitlər
+              Qismən Ödənilib
             </button>
             <button
               type="button"
@@ -563,88 +692,38 @@ export const VendorBookingsPage: React.FC = () => {
               Ləğv edilib
             </button>
           </div>
-        )}
 
-        <div className="vendor-bookings-actions">
-          {activeTab === 'all' && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportBookings}
-              isLoading={exporting}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="vbp-reset-filters-btn"
+              onClick={handleResetFilters}
             >
-              <Download size={16} />
-              <span>Excel İxrac</span>
-            </Button>
+              <RotateCcw size={14} />
+              <span>Filtrləri Sıfırla</span>
+            </button>
           )}
-
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setIsScannerOpen(true)}
-          >
-            <QrCode size={16} />
-            <span>QR Check-in Skaner</span>
-          </Button>
         </div>
       </div>
 
-      {/* Main Content Area */}
+      {/* Bookings Table */}
       <div className="vendor-bookings-content">
-        {activeTab === 'roster' ? (
-          <PassengerRosterTable
-            passengers={roster}
-            isLoading={loading}
-            tourTitle={currentTourTitle}
-            tourId={selectedTourId}
-            tourMeta={{
-              title: currentTourTitle,
-              startDate: tours.find((t) => t.id === selectedTourId)?.startDate,
-              meetingPointAddress: (tours.find((t) => t.id === selectedTourId) as any)?.meetingPointAddress,
-              busPlateNumber: (tours.find((t) => t.id === selectedTourId) as any)?.busPlateNumber,
-              driverName: (tours.find((t) => t.id === selectedTourId) as any)?.driverName,
-              driverPhone: (tours.find((t) => t.id === selectedTourId) as any)?.driverPhone,
-            }}
-            onToggleCheckIn={handleToggleCheckIn}
-            onBulkCheckIn={handleBulkCheckIn}
-            onExportExcel={handleExportRoster}
-          />
-        ) : (
-          <DataTable<Booking>
-            columns={bookingColumns}
-            data={bookings}
-            isLoading={loading}
-            searchPlaceholder="Bilet №, sərnişin adı, telefon və ya FİN ilə axtarın..."
-            searchField={(b: Booking) => `${b.bookingNumber} ${b.tourTitle || ''} ${b.passengerName || ''} ${b.passengerSurname || ''} ${b.contactNumber || ''} ${b.passengers?.map((p: any) => `${p.fullName} ${p.phone} ${p.finCode || ''}`).join(' ') || ''}`}
-            emptyMessage="Axtarışa uyğun rezervasiya tapılmadı."
-          />
-        )}
-      </div>
-
-      {/* Real QR Scanner & Check-in Modal */}
-      <QrScannerModal
-        isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
-        onSuccess={() => fetchData()}
-      />
-
-      {/* Interactive Quick Booking Detail Modal */}
-      <BookingDetailModal
-        booking={modalBooking}
-        isOpen={!!modalBooking}
-        onClose={() => setModalBooking(null)}
-        onStatusUpdated={async () => {
-          await fetchData();
-          if (modalBooking?.id) {
-            try {
-              const updated = await vendorBookingApi.getBookingById(modalBooking.id);
-              if (updated.data) setModalBooking(updated.data);
-            } catch {
-              // Ignore silent refresh error
-            }
+        <DataTable<Booking>
+          columns={bookingColumns}
+          data={bookings}
+          isLoading={loading}
+          pageSize={15}
+          emptyMessage="Seçilmiş filtrlərə uyğun sifariş tapılmadı."
+          headerActions={
+            <div className="vbp-table-meta-bar">
+              <Filter size={14} />
+              <span>
+                Cəmi göstərilən: <strong>{bookings.length}</strong> sifariş
+              </span>
+            </div>
           }
-        }}
-      />
+        />
+      </div>
     </div>
   );
 };

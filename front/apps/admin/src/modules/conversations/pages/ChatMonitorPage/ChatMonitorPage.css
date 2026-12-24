@@ -454,3 +454,39 @@
   flex-shrink: 0;
   opacity: 0.85;
 }
+
+.cm-readonly-audit-bar {
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  padding: 0.75rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cm-block-reason-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.cm-block-reason-row input {
+  flex: 1;
+  min-width: 220px;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+
+.cm-ticket-jump-link {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.cm-ticket-jump-link:hover {
+  text-decoration: underline;
+}

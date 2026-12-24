@@ -13,6 +13,7 @@ export interface ConversationItem {
   id: string;
   userId: string;
   companyId: string;
+  threadScope?: 'DIRECT' | 'CUSTOM_TOUR' | string;
   contextType: ConversationContextType;
   contextTourId?: string | null;
   contextHotelId?: string | null;
@@ -20,7 +21,9 @@ export interface ConversationItem {
   contextCustomTourRequestId?: string | null;
   contextCustomTourBidId?: string | null;
   pinnedMeta?: string | null;
-  status: string;
+  status: 'ACTIVE' | 'BLOCKED' | string;
+  blockedByRole?: string | null;
+  blockedReason?: string | null;
   lastMessageText?: string | null;
   lastMessageAt: string;
   unreadCountUser?: number;
@@ -39,8 +42,15 @@ export interface ConversationItem {
     name?: string;
     logoUrl?: string | null;
   };
+  sourceTickets?: Array<{
+    id: string;
+    ticketNumber: string;
+    status: string;
+    subject: string;
+  }>;
   _count?: {
     messages?: number;
+    sourceTickets?: number;
   };
 }
 
@@ -49,6 +59,7 @@ export interface ChatMessageItem {
   conversationId: string;
   senderId: string;
   senderRole: 'USER' | 'VENDOR' | 'ADMIN' | 'SYSTEM' | string;
+  messageType?: string;
   content: string;
   attachments?: string | Array<{ url: string; name: string; size?: number; type?: string }> | null;
   isRead?: boolean;
@@ -59,6 +70,7 @@ export interface ChatMessageItem {
 
 export interface GetConversationsParams {
   contextType?: string;
+  status?: string;
   search?: string;
   page?: number;
   limit?: number;
@@ -79,10 +91,13 @@ export const conversationsAdminApi = {
     return [];
   },
 
-  getConversationMessages: async (conversationId: string): Promise<ChatMessageItem[]> => {
-    const res = await adminAxiosClient.get(
-      ADMIN_ENDPOINTS.CONVERSATIONS.MESSAGES(conversationId)
-    );
+  getConversationMessages: async (
+    conversationId: string,
+    auditMeta?: { reason?: string; ticketId?: string }
+  ): Promise<ChatMessageItem[]> => {
+    const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.CONVERSATIONS.MESSAGES(conversationId), {
+      params: auditMeta,
+    });
     const raw = res.data?.data ?? res.data;
     if (Array.isArray(raw)) return raw;
     if (Array.isArray(raw?.messages)) return raw.messages;
@@ -90,14 +105,15 @@ export const conversationsAdminApi = {
     return [];
   },
 
-  sendAdminMessage: async (
+  updateConversationStatus: async (
     conversationId: string,
-    content: string
-  ): Promise<ChatMessageItem> => {
-    const res = await adminAxiosClient.post(
-      ADMIN_ENDPOINTS.CONVERSATIONS.MESSAGES(conversationId),
-      { content }
-    );
+    status: 'ACTIVE' | 'BLOCKED',
+    reason?: string
+  ): Promise<ConversationItem> => {
+    const res = await adminAxiosClient.patch(`/chat/conversations/${conversationId}/status`, {
+      status,
+      reason,
+    });
     return res.data?.data ?? res.data;
   },
 };

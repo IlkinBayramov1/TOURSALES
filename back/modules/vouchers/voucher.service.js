@@ -16,6 +16,20 @@ const SAFE_COMPANY_SELECT = {
   address: true
 };
 
+function parsePackageInclusions(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim())).filter(Boolean);
+  }
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim())).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 class VoucherService {
   constructor() {
     this.secretKey = env.JWT_SECRET || 'toursales_voucher_secret_key';
@@ -248,6 +262,8 @@ class VoucherService {
         tourTitle: booking.tour ? booking.tour.title : 'N/A',
         tourType: booking.tour ? booking.tour.type : 'DOMESTIC',
         tourStartDate: booking.tour ? booking.tour.startDate : null,
+        packageId: booking.packageId || null,
+        packageName: booking.packageName || null,
         seats: booking.seats,
         busSeatNumber: booking.tour?.type === 'FOREIGN' ? null : (booking.busSeatNumber || 'Təyin edilməyib'),
         paymentStatus: booking.paymentStatus,
@@ -334,11 +350,23 @@ class VoucherService {
     }
 
     const company = rec.tour?.company || rec.company;
+    const packageInclusions = parsePackageInclusions(rec.packageInclusions);
+    const rawPkgPrice = rec.packageUnitPrice;
+    const numericPkgPrice = rawPkgPrice !== null && rawPkgPrice !== undefined && rawPkgPrice !== ''
+      ? Number(rawPkgPrice)
+      : null;
+    const packageUnitPrice = numericPkgPrice !== null && Number.isFinite(numericPkgPrice)
+      ? numericPkgPrice
+      : null;
 
     return {
       voucherType: 'TOUR',
       booking: {
         ...safeTourBooking,
+        packageId: rec.packageId || null,
+        packageName: rec.packageName || null,
+        packageUnitPrice,
+        packageInclusions,
         passengers: passengers.length > 0 ? passengers : [
           {
             seatNumber: rec.busSeatNumber ? parseInt(rec.busSeatNumber.split(',')[0], 10) : 1,

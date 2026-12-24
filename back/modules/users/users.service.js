@@ -2,6 +2,56 @@ import crypto from 'crypto';
 import prisma from '../../config/db.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import ApiError from '../../core/api.error.js';
+import { resolveRegionStops } from '../../config/azRegions.js';
+
+function parseTourPackagesSafe(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+
+  return list
+    .filter((pkg) => pkg && typeof pkg === 'object' && !Array.isArray(pkg))
+    .map((pkg, idx) => {
+      let inclusions = [];
+      const rawInc = pkg.inclusions !== undefined ? pkg.inclusions : pkg.inclusionsText;
+      if (Array.isArray(rawInc)) {
+        inclusions = rawInc.map((i) => String(i ?? '').trim()).filter(Boolean);
+      } else if (typeof rawInc === 'string' && rawInc.trim()) {
+        const trimmedInc = rawInc.trim();
+        if (trimmedInc.startsWith('[')) {
+          try {
+            const parsedInc = JSON.parse(trimmedInc);
+            if (Array.isArray(parsedInc)) {
+              inclusions = parsedInc.map((i) => String(i ?? '').trim()).filter(Boolean);
+            }
+          } catch {
+            inclusions = trimmedInc.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          }
+        } else {
+          inclusions = trimmedInc.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        }
+      }
+      const parsedPrice = Number(pkg.price);
+      const parsedSort = Number(pkg.sortOrder);
+      return {
+        ...pkg,
+        id: typeof pkg.id === 'string' ? pkg.id.trim() : String(pkg.id ?? '').trim(),
+        name: typeof pkg.name === 'string' ? pkg.name.trim() : String(pkg.name ?? '').trim(),
+        price: Number.isFinite(parsedPrice) ? Math.round(parsedPrice * 100) / 100 : 0,
+        inclusions,
+        sortOrder: Number.isFinite(parsedSort) ? Math.trunc(parsedSort) : idx,
+      };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
 
 class UsersService {
   async getAllCustomers(filters = {}) {
@@ -378,6 +428,7 @@ class UsersService {
         deletedAt: null
       },
       include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
         company: {
           select: {
             id: true,
@@ -390,7 +441,38 @@ class UsersService {
       }
     });
 
-    const tourMap = new Map(tours.map((t) => [t.id, t]));
+    const tourMap = new Map(
+      tours.map((t) => {
+        const sortedRegions = [...(t.regions || [])].sort(
+          (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+        );
+        const routeStops = t.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+        const regions = routeStops.length > 0
+          ? routeStops.map((s) => s.code)
+          : sortedRegions.map((r) => r.name).filter(Boolean);
+        const primaryRegion =
+          regions[0] ||
+          t.destinationCountry ||
+          t.hotelName ||
+          (t.type === 'FOREIGN' ? 'Beynəlxalq' : 'Qarabağ');
+
+        return [
+          t.id,
+          {
+            ...t,
+            region: primaryRegion,
+            regions,
+            routeStops,
+            meetingPoint: t.meetingPointAddress || '',
+            meetingPointAddress: t.meetingPointAddress || '',
+            meetingLat: t.meetingPointLat ?? null,
+            meetingLng: t.meetingPointLng ?? null,
+            pricingMode: t.pricingMode || 'SINGLE',
+            packages: parseTourPackagesSafe(t.packages),
+          },
+        ];
+      })
+    );
     return tourIds.map((id) => tourMap.get(id)).filter(Boolean);
   }
 

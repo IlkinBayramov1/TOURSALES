@@ -73,6 +73,27 @@
   gap: 4px;
 }
 
+.web-itinerary-list-route-header {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #4338ca;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.web-itinerary-step-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .web-itinerary-time {
   display: flex;
   align-items: center;
@@ -80,6 +101,29 @@
   font-size: 12px;
   font-weight: 700;
   color: #635bff;
+}
+
+.web-itinerary-region-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.web-itinerary-region-badge.is-clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.web-itinerary-region-badge.is-clickable:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
 }
 
 .web-itinerary-step-title {

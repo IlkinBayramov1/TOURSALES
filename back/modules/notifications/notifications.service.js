@@ -3,7 +3,7 @@ import nodemailer from 'nodemailer';
 import { Server } from 'socket.io';
 import prisma from '../../config/db.js';
 import env from '../../config/env.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isAdminStaffRole } from '../../config/constants.js';
 import whatsappProvider from './whatsapp.provider.js';
 import smsProvider from './sms.provider.js';
 
@@ -66,6 +66,20 @@ class NotificationsService {
   constructor() {
     this.io = null;
     this.mailTransporter = null;
+    this.onlineUsers = new Map(); // userId -> Set<socketId>
+    this.onlineCompanyManagers = new Map(); // companyId -> Set<socketId>
+  }
+
+  isUserOnline(userId) {
+    if (!userId) return false;
+    const sockets = this.onlineUsers.get(userId);
+    return Boolean(sockets && sockets.size > 0);
+  }
+
+  isAgencyChatOnline(companyId) {
+    if (!companyId) return false;
+    const sockets = this.onlineCompanyManagers.get(companyId);
+    return Boolean(sockets && sockets.size > 0);
   }
 
   emitToRooms(rooms, event, payload) {
@@ -129,6 +143,7 @@ class NotificationsService {
                 name: true,
                 role: true,
                 agencyRole: true,
+                supportDepartments: true,
                 companyId: true,
                 status: true,
                 deletedAt: true,
@@ -153,15 +168,43 @@ class NotificationsService {
       // Auto-join scoped rooms for authenticated users
       if (socket.user) {
         socket.join(`user:${socket.user.id}`);
+        if (!this.onlineUsers.has(socket.user.id)) {
+          this.onlineUsers.set(socket.user.id, new Set());
+        }
+        this.onlineUsers.get(socket.user.id).add(socket.id);
+
         if (socket.user.companyId) {
           socket.join(`company:${socket.user.companyId}`);
+          const agencyRole = String(socket.user.agencyRole || 'OWNER').trim().toUpperCase();
+          if (socket.user.role === ROLES.VENDOR && ['OWNER', 'MANAGER'].includes(agencyRole)) {
+            socket.join(`company-chat:${socket.user.companyId}`);
+            if (!this.onlineCompanyManagers.has(socket.user.companyId)) {
+              this.onlineCompanyManagers.set(socket.user.companyId, new Set());
+            }
+            this.onlineCompanyManagers.get(socket.user.companyId).add(socket.id);
+          }
         }
         if (socket.user.role === ROLES.VENDOR) {
           socket.join('vendors');
         }
-        if (socket.user.role === ROLES.SUPERADMIN) {
+        if (isAdminStaffRole(socket.user.role)) {
           socket.join('admin');
         }
+
+        socket.on('disconnect', () => {
+          const userSet = this.onlineUsers.get(socket.user.id);
+          if (userSet) {
+            userSet.delete(socket.id);
+            if (userSet.size === 0) this.onlineUsers.delete(socket.user.id);
+          }
+          if (socket.user.companyId) {
+            const compSet = this.onlineCompanyManagers.get(socket.user.companyId);
+            if (compSet) {
+              compSet.delete(socket.id);
+              if (compSet.size === 0) this.onlineCompanyManagers.delete(socket.user.companyId);
+            }
+          }
+        });
       }
 
       // Public tour seat map subscription (allowed for guests & authenticated users)
@@ -175,7 +218,7 @@ class NotificationsService {
         socket.leave(`tour:${tourId}`);
       });
 
-      // Real-time Chat Events (Authenticated + Ownership verified)
+      // Real-time Chat Events (Authenticated + Ownership & OWNER/MANAGER verified)
       socket.on('chat:join', async (conversationId) => {
         if (!socket.user || !isValidRoomId(conversationId)) return;
         try {
@@ -186,10 +229,15 @@ class NotificationsService {
           if (!conv) return;
 
           const isOwner = conv.userId === socket.user.id;
-          const isCompanyMember = Boolean(socket.user.companyId) && conv.companyId === socket.user.companyId;
-          const isAdmin = socket.user.role === ROLES.SUPERADMIN;
+          const agencyRole = String(socket.user.agencyRole || 'OWNER').trim().toUpperCase();
+          const isCompanyChatMember =
+            socket.user.role === ROLES.VENDOR &&
+            ['OWNER', 'MANAGER'].includes(agencyRole) &&
+            Boolean(socket.user.companyId) &&
+            conv.companyId === socket.user.companyId;
+          const isAdmin = isAdminStaffRole(socket.user.role);
 
-          if (isOwner || isCompanyMember || isAdmin) {
+          if (isOwner || isCompanyChatMember || isAdmin) {
             socket.join(`chat:${conversationId}`);
           }
         } catch (err) {
@@ -204,15 +252,15 @@ class NotificationsService {
 
       socket.on('chat:typing', ({ conversationId, senderName, isTyping } = {}) => {
         if (!socket.user || !isValidRoomId(conversationId)) return;
+        if (isAdminStaffRole(socket.user.role)) return;
+        if (socket.user.role === ROLES.VENDOR) {
+          const agencyRole = String(socket.user.agencyRole || 'OWNER').trim().toUpperCase();
+          if (!['OWNER', 'MANAGER'].includes(agencyRole)) return;
+        }
         const room = `chat:${conversationId}`;
         if (!socket.rooms.has(room)) return;
 
-        const derivedRole =
-          socket.user.role === ROLES.SUPERADMIN
-            ? 'ADMIN'
-            : socket.user.role === ROLES.VENDOR
-              ? 'VENDOR'
-              : 'USER';
+        const derivedRole = socket.user.role === ROLES.VENDOR ? 'VENDOR' : 'USER';
 
         socket.to(room).emit('chat:typing', {
           conversationId,
@@ -222,21 +270,62 @@ class NotificationsService {
         });
       });
 
-      // Real-time Ticket Events (Authenticated + Ownership verified)
+      // Real-time Ticket Events (Authenticated + Ownership & Agency Isolation verified)
       socket.on('ticket:join', async (ticketId) => {
         if (!socket.user || !isValidRoomId(ticketId)) return;
         try {
           const ticket = await prisma.supportTicket.findUnique({
             where: { id: ticketId },
-            select: { id: true, userId: true, companyId: true }
+            select: {
+              id: true,
+              userId: true,
+              companyId: true,
+              requesterType: true,
+              department: true,
+              category: true,
+              assignedAdminId: true,
+            }
           });
           if (!ticket) return;
 
-          const isOwner = ticket.userId === socket.user.id;
-          const isCompanyMember = Boolean(socket.user.companyId) && ticket.companyId === socket.user.companyId;
-          const isAdmin = socket.user.role === ROLES.SUPERADMIN;
+          if (isAdminStaffRole(socket.user.role)) {
+            if (socket.user.role === ROLES.SUPPORT_AGENT) {
+              let allowedDepts = [];
+              try {
+                const raw = socket.user.supportDepartments;
+                allowedDepts = Array.isArray(raw) ? raw : raw ? JSON.parse(raw) : [];
+              } catch {
+                allowedDepts = [];
+              }
+              const deptKey = String(ticket.department || ticket.category || 'OTHER').toUpperCase();
+              const isAssigned = ticket.assignedAdminId === socket.user.id;
+              if (!isAssigned && !allowedDepts.map((d) => String(d).toUpperCase()).includes(deptKey)) {
+                return;
+              }
+            }
+            socket.join(`ticket:${ticketId}`);
+            return;
+          }
 
-          if (isOwner || isCompanyMember || isAdmin) {
+          if (socket.user.role === ROLES.VENDOR) {
+            const agencyRole = String(socket.user.agencyRole || 'OWNER').toUpperCase();
+            if (agencyRole === 'GUIDE') return;
+            const isOwnAgencyTicket =
+              (ticket.requesterType || 'CUSTOMER') === 'AGENCY' &&
+              Boolean(socket.user.companyId) &&
+              ticket.companyId === socket.user.companyId;
+            if (!isOwnAgencyTicket) return;
+
+            if (agencyRole === 'ACCOUNTANT') {
+              const dept = String(ticket.department || ticket.category || '').toUpperCase();
+              if (dept !== 'FINANCE_PAYOUT' && dept !== 'FINANCIAL_DISPUTE') return;
+            }
+            socket.join(`ticket:${ticketId}`);
+            return;
+          }
+
+          // Customer (Web): yalnız öz bileti
+          if (ticket.userId === socket.user.id) {
             socket.join(`ticket:${ticketId}`);
           }
         } catch (err) {
@@ -285,27 +374,29 @@ class NotificationsService {
     if (!this.io || !conversationId) return;
 
     const emitEvents = (userId, companyId, unreadCountUser, unreadCountVendor) => {
-      this.emitToRooms(
-        [
-          `chat:${conversationId}`,
-          userId ? `user:${userId}` : null,
-          companyId ? `company:${companyId}` : null,
-        ],
-        'chat:new_message',
-        messageData
-      );
+      if (messageData) {
+        this.emitToRooms(
+          [
+            `chat:${conversationId}`,
+            userId ? `user:${userId}` : null,
+            companyId ? `company-chat:${companyId}` : null,
+          ],
+          'chat:new_message',
+          messageData
+        );
+      }
 
       this.emitToRooms(
         [
           `chat:${conversationId}`,
           userId ? `user:${userId}` : null,
-          companyId ? `company:${companyId}` : null,
+          companyId ? `company-chat:${companyId}` : null,
           'admin',
         ],
         'chat:conversation_updated',
         {
           conversationId,
-          lastMessageText: messageData?.content || 'Fayl göndərildi',
+          lastMessageText: messageData?.content || (meta.status === 'BLOCKED' ? 'Söhbət bloklandı' : 'Fayl göndərildi'),
           lastMessageAt: messageData?.createdAt || new Date(),
           unreadCountUser,
           unreadCountVendor,
@@ -313,6 +404,7 @@ class NotificationsService {
           senderId: messageData?.senderId,
           companyId,
           userId,
+          ...(meta.status ? { status: meta.status } : {}),
         }
       );
     };
@@ -353,24 +445,33 @@ class NotificationsService {
   broadcastTicketReply(ticketId, reply, ticket) {
     if (!this.io || !ticketId) return;
 
-    if (reply?.isInternalNote) {
-      this.emitToRooms(
-        [ticket?.companyId ? `company:${ticket.companyId}` : null, 'admin'],
-        'ticket:reply',
-        { ticketId, reply, ticket }
-      );
-      this.emitToRooms(
-        [ticket?.companyId ? `company:${ticket.companyId}` : null, 'admin'],
-        'ticket:updated',
-        { ticketId, status: ticket?.status, ticket }
-      );
+    const visibility = reply?.visibility || (reply?.isInternalNote ? 'INTERNAL_NOTE' : 'PUBLIC');
+    const isAgencyTicket = (ticket?.requesterType || 'CUSTOMER') === 'AGENCY';
+
+    // Daxili qeyd: yalnız Admin (Support) heyəti görür
+    if (reply?.isInternalNote || visibility === 'INTERNAL_NOTE') {
+      this.emitToRooms(['admin'], 'ticket:reply', { ticketId, reply, ticket });
+      this.emitToRooms(['admin'], 'ticket:updated', { ticketId, status: ticket?.status, ticket });
       return;
     }
 
+    // Legacy / staff-only qeydlər: müştəri görmür; Agentlik yalnız öz AGENCY biletində iştirak edir
+    if (visibility === 'SUPPORT_AGENCY') {
+      const staffRooms = [
+        isAgencyTicket && ticket?.companyId ? `company:${ticket.companyId}` : null,
+        'admin',
+      ];
+      this.emitToRooms(staffRooms, 'ticket:reply', { ticketId, reply, ticket });
+      this.emitToRooms(staffRooms, 'ticket:updated', { ticketId, status: ticket?.status, ticket });
+      return;
+    }
+
+    // Açıq yazışma (PUBLIC)
+    // QEYD: Müştəri biletləri (CUSTOMER) heç vaxt company:<id> otağına yayımlanmır!
     const scopedRooms = [
       `ticket:${ticketId}`,
       ticket?.userId ? `user:${ticket.userId}` : null,
-      ticket?.companyId ? `company:${ticket.companyId}` : null,
+      isAgencyTicket && ticket?.companyId ? `company:${ticket.companyId}` : null,
       'admin',
     ];
     this.emitToRooms(scopedRooms, 'ticket:reply', { ticketId, reply, ticket });
@@ -382,10 +483,11 @@ class NotificationsService {
    */
   broadcastTicketStatusChange(ticketId, ticket) {
     if (!this.io || !ticketId) return;
+    const isAgencyTicket = (ticket?.requesterType || 'CUSTOMER') === 'AGENCY';
     const scopedRooms = [
       `ticket:${ticketId}`,
       ticket?.userId ? `user:${ticket.userId}` : null,
-      ticket?.companyId ? `company:${ticket.companyId}` : null,
+      isAgencyTicket && ticket?.companyId ? `company:${ticket.companyId}` : null,
       'admin',
     ];
     this.emitToRooms(scopedRooms, 'ticket:status_change', { ticketId, ticket });
@@ -393,14 +495,15 @@ class NotificationsService {
   }
 
   /**
-   * Yeni bilet yaradıldıqda yalnız əlaqəli istifadəçi, şirkət və admin otaqlarına bildiriş yayımlayır
+   * Yeni bilet yaradıldıqda yalnız əlaqəli istifadəçi, (AGENCY biletdirsə) şirkət və admin otaqlarına bildiriş yayımlayır
    */
   broadcastTicketCreated(ticket) {
     if (!this.io || !ticket) return;
+    const isAgencyTicket = (ticket?.requesterType || 'CUSTOMER') === 'AGENCY';
     this.emitToRooms(
       [
         ticket.userId ? `user:${ticket.userId}` : null,
-        ticket.companyId ? `company:${ticket.companyId}` : null,
+        isAgencyTicket && ticket.companyId ? `company:${ticket.companyId}` : null,
         'admin',
       ],
       'ticket:created',
@@ -503,11 +606,12 @@ class NotificationsService {
   /**
    * Tur otağına real-vaxt oturacaq azad olunmasını yayımlayır
    */
-  broadcastSeatReleased(tourId, seatNumbers) {
+  broadcastSeatReleased(tourId, seatNumbers, extra = {}) {
     if (!this.io || !tourId) return;
     this.io.to(`tour:${tourId}`).emit('seats:released', {
       tourId,
-      seatNumbers: Array.isArray(seatNumbers) ? seatNumbers : [seatNumbers]
+      seatNumbers: Array.isArray(seatNumbers) ? seatNumbers : [seatNumbers],
+      ...extra
     });
   }
 

@@ -1,6 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { SlidersHorizontal, RotateCcw, ChevronDown, Star, Search, Building2, MapPin } from 'lucide-react';
-import { TourFilterParams, TourType, CompanyPublic } from '@toursales/types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { SlidersHorizontal, RotateCcw, ChevronDown, Star, Search, X } from 'lucide-react';
+import {
+  TourFilterParams,
+  TourType,
+  CompanyPublic,
+  AZ_REGIONS_CATALOG,
+  AZ_REGION_GROUPS,
+  findAzRegion,
+  getAzRegionLabel,
+} from '@toursales/types';
 import { companyApi } from '@/modules/company/api/companyApi';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import './TourFilter.css';
@@ -11,19 +19,39 @@ interface TourFilterProps {
   onReset: () => void;
 }
 
-const REGIONS = [
-  { value: '', label: 'Bütün Regionlar' },
-  { value: 'Shusha', label: 'Şuşa (Qarabağ)' },
-  { value: 'Khankendi', label: 'Xankəndi & Ağdam' },
-  { value: 'Lachin', label: 'Laçın & Kəlbəcər' },
-  { value: 'Quba', label: 'Quba & Qusar' },
-  { value: 'Gabala', label: 'Qəbələ & Şəki' },
-  { value: 'Lankaran', label: 'Lənkəran & Lerik' },
-  { value: 'Georgia', label: 'Gürcüstan (Tbilisi/Batumi)' },
-  { value: 'Turkey', label: 'Türkiyə (İstanbul/Antalya)' },
-  { value: 'Europe', label: 'Avropa Turları' },
-  { value: 'UAE', label: 'BƏƏ (Dubay)' },
+const FOREIGN_REGIONS = [
+  { code: 'Georgia', label: 'Gürcüstan (Tbilisi/Batumi)' },
+  { code: 'Turkey', label: 'Türkiyə (İstanbul/Antalya)' },
+  { code: 'Europe', label: 'Avropa Turları' },
+  { code: 'UAE', label: 'BƏƏ (Dubay)' },
+  { code: 'Egypt', label: 'Misir' },
+  { code: 'Russia', label: 'Rusiya' },
 ];
+
+const parseFilterRegions = (filters: TourFilterParams): string[] => {
+  const raw = filters.regions ?? filters.region;
+  if (!raw) return [];
+  const list = Array.isArray(raw) ? raw : String(raw).split(',');
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of list) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const canonical = findAzRegion(trimmed)?.code || trimmed;
+    const key = canonical.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(canonical);
+    }
+  }
+  return result;
+};
+
+const getRegionDisplayLabel = (code: string): string => {
+  const foreign = FOREIGN_REGIONS.find((r) => r.code.toLowerCase() === code.toLowerCase());
+  if (foreign) return foreign.label;
+  return getAzRegionLabel(code) || code;
+};
 
 export const TourFilter: React.FC<TourFilterProps> = ({
   filters,
@@ -33,6 +61,7 @@ export const TourFilter: React.FC<TourFilterProps> = ({
   const { currency } = useCurrency();
   const [companies, setCompanies] = useState<CompanyPublic[]>([]);
   const [searchInput, setSearchInput] = useState(filters.search || '');
+  const [regionSearch, setRegionSearch] = useState('');
 
   useEffect(() => {
     setSearchInput(filters.search || '');
@@ -59,6 +88,67 @@ export const TourFilter: React.FC<TourFilterProps> = ({
     };
   }, []);
 
+  const selectedRegions = useMemo(() => parseFilterRegions(filters), [filters.region, filters.regions]);
+  const selectedRegionKeys = useMemo(
+    () => new Set(selectedRegions.map((r) => r.toLowerCase())),
+    [selectedRegions]
+  );
+
+  const filteredDomesticGroups = useMemo(() => {
+    if (filters.type === 'FOREIGN') return [];
+    const q = regionSearch.trim().toLowerCase();
+    const baseGroups =
+      AZ_REGION_GROUPS.length > 0
+        ? AZ_REGION_GROUPS
+        : [{ group: 'Azərbaycan Bölgələri', options: AZ_REGIONS_CATALOG }];
+
+    if (!q) return baseGroups;
+    return baseGroups
+      .map((grp) => ({
+        ...grp,
+        options: grp.options.filter(
+          (item) =>
+            item.nameAz.toLowerCase().includes(q) ||
+            item.code.toLowerCase().includes(q) ||
+            grp.group.toLowerCase().includes(q) ||
+            (item.popularSpot || '').toLowerCase().includes(q) ||
+            item.aliases.some((alias) => alias.toLowerCase().includes(q))
+        ),
+      }))
+      .filter((grp) => grp.options.length > 0);
+  }, [filters.type, regionSearch]);
+
+  const filteredForeignRegions = useMemo(() => {
+    if (filters.type === 'DOMESTIC') return [];
+    const q = regionSearch.trim().toLowerCase();
+    if (!q) return FOREIGN_REGIONS;
+    return FOREIGN_REGIONS.filter(
+      (r) => r.label.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)
+    );
+  }, [filters.type, regionSearch]);
+
+  const updateSelectedRegions = (nextList: string[]) => {
+    onChange({
+      ...filters,
+      region: nextList.length === 1 ? nextList[0] : undefined,
+      regions: nextList.length > 0 ? nextList.join(',') : undefined,
+      page: 1,
+    });
+  };
+
+  const toggleRegion = (code: string) => {
+    const key = code.toLowerCase();
+    const next = selectedRegionKeys.has(key)
+      ? selectedRegions.filter((item) => item.toLowerCase() !== key)
+      : [...selectedRegions, code];
+    updateSelectedRegions(next);
+  };
+
+  const handleResetAll = () => {
+    setRegionSearch('');
+    onReset();
+  };
+
   const currencySymbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'TRY' ? '₺' : currency === 'RUB' ? '₽' : '₼';
 
   return (
@@ -71,7 +161,7 @@ export const TourFilter: React.FC<TourFilterProps> = ({
         <button
           type="button"
           className="web-tour-filter-reset"
-          onClick={onReset}
+          onClick={handleResetAll}
           title="Süzgəcləri sıfırla"
         >
           <RotateCcw size={14} /> Sıfırla
@@ -132,8 +222,11 @@ export const TourFilter: React.FC<TourFilterProps> = ({
             }
           >
             <option value="">Bütün Nəqliyyat</option>
-            <option value="SPRINTER">Sprinter VIP (15-20 Yer)</option>
-            <option value="STANDARD_48">Böyük Komfort Avtobus (48 Yer)</option>
+            <option value="MINI">Mini Transfer — Vito / Sedan (4-7 Yer)</option>
+            <option value="SPRINTER">Mikroavtobus — Sprinter / Viano (18-20 Yer)</option>
+            <option value="ISUZU_28">Midibus — Isuzu (28 Yer)</option>
+            <option value="VIP_30">VIP Komfort Avtobus (2+1 · 30 Yer)</option>
+            <option value="STANDARD_48">Böyük Tur Avtobusu — Travego / Setra (40-54 Yer)</option>
             <option value="FLIGHT">Təyyarə / Aviabiletli</option>
           </select>
           <ChevronDown size={14} className="web-filter-select-arrow" />
@@ -166,28 +259,112 @@ export const TourFilter: React.FC<TourFilterProps> = ({
         </div>
       </div>
 
-      {/* Region Dropdown */}
+      {/* Multi-Region / City Filter */}
       <div className="web-filter-group">
-        <label className="web-filter-label">Region / Şəhər</label>
-        <div className="web-filter-select-wrap">
-          <select
-            className="web-filter-select"
-            value={filters.region || ''}
-            onChange={(e) =>
-              onChange({
-                ...filters,
-                region: e.target.value || undefined,
-                page: 1,
-              })
-            }
-          >
-            {REGIONS.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
+        <div className="web-filter-label-row">
+          <label className="web-filter-label">Region / Şəhər</label>
+          {selectedRegions.length > 0 && (
+            <button
+              type="button"
+              className="web-filter-inline-clear"
+              onClick={() => updateSelectedRegions([])}
+            >
+              Təmizlə ({selectedRegions.length})
+            </button>
+          )}
+        </div>
+
+        {selectedRegions.length > 0 && (
+          <div className="web-filter-selected-chips">
+            {selectedRegions.map((code) => (
+              <button
+                key={code}
+                type="button"
+                className="web-filter-selected-chip"
+                onClick={() => toggleRegion(code)}
+              >
+                <span>{getRegionDisplayLabel(code)}</span>
+                <X size={12} />
+              </button>
             ))}
-          </select>
-          <ChevronDown size={14} className="web-filter-select-arrow" />
+          </div>
+        )}
+
+        <div className="web-filter-search-wrap">
+          <Search size={15} className="web-filter-search-icon" />
+          <input
+            type="text"
+            className="web-filter-text-input"
+            placeholder="Bölgə və ya ölkə axtar..."
+            value={regionSearch}
+            onChange={(e) => setRegionSearch(e.target.value)}
+          />
+          {regionSearch && (
+            <button
+              type="button"
+              className="web-filter-search-clear"
+              onClick={() => setRegionSearch('')}
+              aria-label="Region axtarışını təmizlə"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="web-filter-region-scroll">
+          {filteredDomesticGroups.length === 0 && filteredForeignRegions.length === 0 ? (
+            <div className="web-filter-region-empty">Uyğun region tapılmadı</div>
+          ) : (
+            <>
+              {filteredDomesticGroups.map((group) => (
+                <div key={group.group} className="web-filter-region-group">
+                  <div className="web-filter-region-group-title">{group.group}</div>
+                  <div className="web-checkbox-list web-filter-region-checkbox-list">
+                    {group.options.map((region) => {
+                      const checked = selectedRegionKeys.has(region.code.toLowerCase());
+                      return (
+                        <label
+                          key={region.code}
+                          className="web-checkbox-label"
+                          title={region.popularSpot || region.nameAz}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRegion(region.code)}
+                          />
+                          <span className="web-custom-checkbox" />
+                          <span className="web-checkbox-text">{region.nameAz}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {filteredForeignRegions.length > 0 && (
+                <div className="web-filter-region-group">
+                  <div className="web-filter-region-group-title">Xarici İstiqamətlər</div>
+                  <div className="web-checkbox-list web-filter-region-checkbox-list">
+                    {filteredForeignRegions.map((region) => {
+                      const checked = selectedRegionKeys.has(region.code.toLowerCase());
+                      return (
+                        <label key={region.code} className="web-checkbox-label">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRegion(region.code)}
+                          />
+                          <span className="web-custom-checkbox" />
+                          <span className="web-checkbox-text">{region.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 

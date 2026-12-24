@@ -8,6 +8,7 @@ import ledgerService from '../finance/ledger.service.js';
 import notificationsService from '../notifications/notifications.service.js';
 import whatsappProvider from '../notifications/whatsapp.provider.js';
 import { resolveCompanyPlan, getCommissionRateForTour } from '../subscriptions/plan.helper.js';
+import { campaignsService } from '../campaigns/campaigns.service.js';
 import {
   StripeAdapter,
   BirBankAdapter,
@@ -238,13 +239,10 @@ class PaymentOrchestrator {
               }
             });
 
-            // Şirkətin balansının artırılması (Aktiv turlar üçün Escrow / pendingBalance, bitmiş turlar üçün availableBalance)
-            const isTourActive = tour?.endDate && new Date(tour.endDate) > new Date();
+            // Müştəri ödənişi edildikdə xalis məbləğ dərhal agentliyin mövcud balansına köçürülür
             await tx.company.update({
               where: { id: booking.companyId },
-              data: isTourActive
-                ? { pendingBalance: { increment: netDec } }
-                : { availableBalance: { increment: netDec } }
+              data: { availableBalance: { increment: netDec } }
             });
 
             // Ledger İkiqat yazılışı
@@ -291,33 +289,11 @@ class PaymentOrchestrator {
               }
             }
 
-            if (booking.promoCode) {
-              const campaign = await tx.campaign.findUnique({
-                where: { promoCode: String(booking.promoCode).trim().toUpperCase() }
+            if (!wasAlreadyConfirmed && booking.promoCode) {
+              await campaignsService.recordPromoUsageInTx(tx, {
+                promoCode: booking.promoCode,
+                userId: customer?.id || null
               });
-              if (campaign) {
-                const existingUsage = customer
-                  ? await tx.campaignUsage.findFirst({
-                      where: { campaignId: campaign.id, userId: customer.id }
-                    })
-                  : null;
-                if (!existingUsage) {
-                  await tx.campaign.update({
-                    where: { id: campaign.id },
-                    data: { usedCount: { increment: 1 } }
-                  });
-                  if (customer) {
-                    const cuId = await generateUniqueId('CPU', 'campaignUsage');
-                    await tx.campaignUsage.create({
-                      data: {
-                        id: cuId,
-                        campaignId: campaign.id,
-                        userId: customer.id
-                      }
-                    });
-                  }
-                }
-              }
             }
 
             notificationContext = {
@@ -344,18 +320,6 @@ class PaymentOrchestrator {
                 paymentStatus: 'FAILED'
               }
             });
-
-            if (booking.promoCode) {
-              const campaign = await tx.campaign.findUnique({
-                where: { promoCode: String(booking.promoCode).trim().toUpperCase() }
-              });
-              if (campaign && campaign.usedCount > 0) {
-                await tx.campaign.update({
-                  where: { id: campaign.id },
-                  data: { usedCount: { decrement: 1 } }
-                });
-              }
-            }
 
             const seatNums = booking.busSeatNumber
               ? booking.busSeatNumber.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n))

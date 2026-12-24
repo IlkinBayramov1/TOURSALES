@@ -404,8 +404,20 @@ export const CmsManagePage: React.FC = () => {
             {
               header: 'Status',
               accessor: (bn: Ad) => {
-                const isActive = bn.isActive || String(bn.status || '').toLowerCase() === 'active';
-                return <Badge variant={isActive ? 'success' : 'neutral'}>{isActive ? 'Aktiv' : 'Dayandırılıb'}</Badge>;
+                const st = String(bn.status || '').toLowerCase();
+                if (bn.isActive || st === 'active') {
+                  return <Badge variant="success">Aktiv</Badge>;
+                }
+                if (st === 'pendingpayment') {
+                  return <Badge variant="warning">Ödəniş Gözləyir</Badge>;
+                }
+                if (st === 'cancelled') {
+                  return <Badge variant="error">Ləğv Edilib</Badge>;
+                }
+                if (st === 'expired') {
+                  return <Badge variant="neutral">Müddəti Bitib</Badge>;
+                }
+                return <Badge variant="neutral">Dayandırılıb</Badge>;
               },
             },
             {

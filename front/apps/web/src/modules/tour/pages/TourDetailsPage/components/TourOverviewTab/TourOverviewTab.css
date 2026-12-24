@@ -55,6 +55,41 @@
   letter-spacing: -0.01em;
 }
 
+.web-overview-route-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.web-overview-route-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.web-overview-route-header .web-section-heading {
+  margin-bottom: 0;
+}
+
+.web-overview-route-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #4338ca;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.web-overview-route-pill svg {
+  flex-shrink: 0;
+}
+
 .web-tour-desc-text {
   font-size: 16px;
   line-height: 1.8;
@@ -102,4 +137,657 @@
   font-weight: 800;
   color: #0f172a;
   margin: 2px 0 0 0;
+}
+
+/* Foreign Countries & Hotel Summary */
+.web-overview-foreign-summary,
+.web-overview-flight-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.web-foreign-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.web-foreign-summary-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+}
+
+.web-foreign-summary-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.web-foreign-summary-label svg {
+  color: #635bff;
+}
+
+.web-foreign-countries-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.web-foreign-country-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.web-foreign-country-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.web-foreign-hotel-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* Flight Details Section */
+.web-flight-segments-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.web-flight-segment-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+
+.web-flight-segment-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.web-flight-segment-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.web-flight-segment-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background-color: #eef2ff;
+  color: #4f46e5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.web-flight-segment-heading-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.web-flight-segment-heading {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.web-flight-direction-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+.web-flight-custom-label {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.web-flight-airline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.web-flight-airline-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.web-flight-number-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+}
+
+.web-flight-duration-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.web-flight-schedule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background-color: #f8fafc;
+  border-radius: 12px;
+  border: 1px solid #f1f5f9;
+}
+
+.web-flight-time-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.web-flight-time-block-end {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.web-flight-time-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.web-flight-time-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.web-flight-date-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.web-flight-route-arrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  color: #635bff;
+  min-width: 48px;
+}
+
+.web-flight-arrow-line {
+  height: 1px;
+  flex: 1;
+  background-color: #cbd5e1;
+}
+
+.web-flight-segment-notes {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.web-flight-additional-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.web-flight-additional-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+/* Foreign Hotel Options & Meal Plan */
+.web-foreign-hotel-meal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #059669;
+}
+
+.web-foreign-hotels-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.web-foreign-subsection-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.web-foreign-hotels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.web-foreign-hotel-option-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.web-foreign-hotel-option-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.web-foreign-hotel-option-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.web-foreign-hotel-option-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.web-foreign-hotel-star-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.web-foreign-hotel-option-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.web-foreign-hotel-option-price strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+.web-foreign-hotel-option-price span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.web-foreign-hotel-notes {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+/* Intercity Transfers Section */
+.web-overview-transfers-section,
+.web-overview-chronological-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.web-transfers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.web-transfer-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.web-transfer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.web-transfer-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.web-transfer-datetime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.web-transfer-route-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 15px;
+  color: #0f172a;
+}
+
+.web-transfer-route-arrow {
+  color: #635bff;
+  flex-shrink: 0;
+}
+
+.web-transfer-notes {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+/* Chronological Travel Timeline */
+.web-chrono-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  padding-left: 16px;
+}
+
+.web-chrono-timeline-list::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  background-color: #e2e8f0;
+}
+
+.web-chrono-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  position: relative;
+}
+
+.web-chrono-marker {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: #eef2ff;
+  border: 2px solid #ffffff;
+  color: #4f46e5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: -16px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  z-index: 1;
+}
+
+.web-chrono-transfer .web-chrono-marker {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.web-chrono-itinerary .web-chrono-marker {
+  background-color: #fff7ed;
+  color: #ea580c;
+}
+
+.web-chrono-card {
+  flex: 1;
+  min-width: 0;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.web-chrono-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.web-chrono-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.web-chrono-kind-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.web-chrono-kind-badge.flight {
+  background-color: #eef2ff;
+  color: #4338ca;
+}
+
+.web-chrono-kind-badge.transfer {
+  background-color: #ecfdf5;
+  color: #047857;
+}
+
+.web-chrono-kind-badge.itinerary {
+  background-color: #fff7ed;
+  color: #c2410c;
+}
+
+.web-chrono-duration-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.web-chrono-datetime {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.web-chrono-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.web-chrono-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.web-chrono-notes {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* VAS Contact Visa & Passport Notice */
+.web-vas-contact-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  border: 1px solid #bfdbfe;
+}
+
+.web-vas-contact-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.web-vas-contact-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background-color: #dbeafe;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.web-vas-contact-title {
+  margin: 0 0 4px 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.web-vas-contact-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.web-vas-contact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+.web-vas-contact-link:hover {
+  background-color: #1e40af;
+  transform: translateY(-1px);
 }

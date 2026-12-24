@@ -219,7 +219,13 @@
   text-align: right;
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.atd-kv-vehicle {
+  font-weight: 700;
 }
 
 .atd-link {
@@ -313,11 +319,70 @@
   flex-shrink: 0;
 }
 
+.atd-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.atd-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.atd-step-day-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.atd-step-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.atd-step-region-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.55rem;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .atd-step-title {
   font-weight: 700;
   color: #0f172a;
   font-size: 0.875rem;
-  margin-bottom: 0.2rem;
+  margin-bottom: 0;
+}
+
+.atd-route-map {
+  border-color: #e2e8f0;
+  border-radius: 14px;
+  padding: 1.15rem 1.25rem;
 }
 
 .atd-step-desc {
@@ -408,8 +473,22 @@
   margin-bottom: 1rem;
 }
 
+.atd-seat-heading-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.atd-seat-capacity-note {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
 .atd-legend {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.875rem;
   font-size: 0.78rem;
   color: #475569;
@@ -431,6 +510,370 @@
 .atd-legend .dot.avail { background: #dcfce7; border: 1px solid #86efac; }
 .atd-legend .dot.booked { background: #dbeafe; border: 1px solid #93c5fd; }
 .atd-legend .dot.hold { background: #fef3c7; border: 1px solid #fcd34d; }
+.atd-legend .dot.locked { background: #e2e8f0; border: 1px solid #94a3b8; }
+
+.atd-seat-layout-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 410px) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .atd-seat-layout-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.atd-bus-schematic-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.atd-bus-chassis {
+  width: 100%;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 28px 28px 18px 18px;
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.atd-bus-front {
+  background: #f8fafc;
+  border-bottom: 2px dashed #cbd5e1;
+  padding: 0.85rem 1rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.atd-bus-windshield {
+  background: linear-gradient(180deg, #e2e8f0 0%, #f1f5f9 100%);
+  border: 1px solid #cbd5e1;
+  border-radius: 16px 16px 6px 6px;
+  padding: 0.45rem 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #334155;
+  text-align: center;
+}
+
+.atd-bus-layout-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.68rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.atd-bus-driver-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.atd-bus-driver-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 8px;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.atd-bus-door-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.atd-bus-interior {
+  padding: 0.9rem 0.85rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.atd-bus-aisle-guide {
+  display: grid;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.25rem;
+}
+
+.atd-aisle-pill {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 0.12rem 0.35rem;
+  font-size: 0.64rem;
+  color: #475569;
+}
+
+.atd-bus-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.atd-bus-row {
+  display: grid;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.atd-bus-side {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.atd-bus-aisle-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.atd-bus-aisle-cell::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: 50%;
+  width: 1px;
+  border-left: 1px dashed #e2e8f0;
+  z-index: 0;
+}
+
+.atd-bus-row-num {
+  position: relative;
+  z-index: 1;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #94a3b8;
+  font-size: 0.64rem;
+  font-weight: 700;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.atd-bus-seat {
+  position: relative;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  padding: 0.38rem 0.42rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.18rem;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  min-width: 0;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.atd-bus-seat:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+}
+
+.atd-bus-seat.selected {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+.atd-bus-seat.avail {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.atd-bus-seat.booked {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
+.atd-bus-seat.hold {
+  background: #fffbeb;
+  border-color: #fbbf24;
+  color: #92400e;
+}
+
+.atd-bus-seat.locked {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.atd-bus-seat-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+}
+
+.atd-bus-seat-num {
+  font-size: 0.7rem;
+  font-weight: 800;
+  font-family: monospace;
+}
+
+.atd-bus-seat-label {
+  width: 100%;
+  font-size: 0.67rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atd-bus-seat-checkin {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 1.5px solid #ffffff;
+}
+
+.atd-bus-rear {
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  padding: 0.55rem 0.75rem;
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.atd-seat-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.atd-seat-inspector {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+}
+
+.atd-seat-inspector-empty {
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.atd-seat-inspector-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.atd-seat-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.atd-seat-inspector-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.atd-inspector-clear {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.atd-inspector-clear:hover {
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.atd-seat-inspector-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.atd-inspector-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+}
+
+.atd-inspector-kv > span {
+  color: #64748b;
+}
+
+.atd-inspector-kv > strong {
+  color: #0f172a;
+  text-align: right;
+}
+
+.atd-inspector-actions {
+  margin-top: 0.25rem;
+}
+
+.atd-inspector-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #475569;
+  line-height: 1.4;
+}
 
 .atd-seats-grid {
   display: grid;
@@ -448,6 +891,13 @@
   gap: 0.2rem;
   text-align: left;
   font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.atd-seat-cell.selected {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
 }
 
 .atd-seat-cell.avail {
@@ -497,4 +947,548 @@
 .atd-muted {
   color: #94a3b8;
   font-size: 0.78rem;
+}
+
+.atd-packages-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.875rem;
+}
+
+.atd-package-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.95rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.atd-package-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.atd-package-name {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.atd-package-price-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  flex-shrink: 0;
+}
+
+.atd-package-price {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #1d4ed8;
+  white-space: nowrap;
+}
+
+.atd-package-base-price {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  text-decoration: line-through;
+  white-space: nowrap;
+}
+
+.atd-kv-countries {
+  align-items: flex-start;
+}
+
+.atd-country-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.atd-country-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.atd-country-pill.primary {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.atd-country-pill.extra {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.atd-country-role {
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.atd-flights-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.atd-flights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.875rem;
+}
+
+.atd-additional-flights {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.atd-flights-subhead {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.atd-flight-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.atd-flight-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.atd-flight-dir-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.atd-flight-custom-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.atd-flight-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.atd-flight-airline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  color: #0f172a;
+}
+
+.atd-flight-icon {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.atd-flight-number {
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.atd-flight-times-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.atd-flight-time-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.atd-flight-time-label {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+
+.atd-flight-time-val {
+  font-size: 0.8125rem;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.atd-flight-next-day {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b45309;
+}
+
+.atd-flight-notes {
+  font-size: 0.76rem;
+  color: #475569;
+  background: #ffffff;
+  border-left: 3px solid #93c5fd;
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+}
+
+.atd-flights-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.atd-flight-compact-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.6rem 0.8rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 0.8125rem;
+}
+
+.atd-flight-compact-left,
+.atd-flight-compact-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.atd-flight-compact-right {
+  font-variant-numeric: tabular-nums;
+  color: #334155;
+  font-weight: 600;
+}
+
+.atd-visa-val-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.atd-vas-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.atd-vas-link:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  text-decoration: none;
+}
+
+.atd-hotels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.875rem;
+}
+
+.atd-hotel-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.atd-hotel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.atd-hotel-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.atd-hotel-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.atd-hotel-price {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #0284c7;
+  white-space: nowrap;
+}
+
+.atd-hotel-meal {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.atd-hotel-meal > span {
+  color: #64748b;
+}
+
+.atd-hotel-notes {
+  font-size: 0.76rem;
+  color: #475569;
+  background: #ffffff;
+  border-left: 3px solid #7dd3fc;
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+}
+
+.atd-transfers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.atd-transfer-row {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.atd-transfer-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.atd-transfer-route {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  color: #0f172a;
+}
+
+.atd-transfer-pin {
+  color: #059669;
+  flex-shrink: 0;
+}
+
+.atd-transfer-arrow {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.atd-transfer-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.78rem;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.atd-transfer-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.atd-transfer-notes {
+  font-size: 0.76rem;
+  color: #475569;
+  background: #ffffff;
+  border-left: 3px solid #6ee7b7;
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+}
+
+.atd-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.atd-timeline-item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: start;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+}
+
+.atd-timeline-item.kind-flight {
+  border-left-color: #3b82f6;
+}
+
+.atd-timeline-item.kind-transfer {
+  border-left-color: #10b981;
+}
+
+.atd-timeline-item.kind-itinerary {
+  border-left-color: #64748b;
+}
+
+@media (max-width: 640px) {
+  .atd-timeline-item {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+}
+
+.atd-timeline-datetime {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.atd-timeline-date {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.atd-timeline-time {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.atd-timeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.atd-timeline-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.atd-timeline-subbadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.atd-timeline-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.atd-timeline-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.atd-timeline-subtitle {
+  font-size: 0.8rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.atd-timeline-notes {
+  font-size: 0.76rem;
+  color: #475569;
+  background: #ffffff;
+  border-left: 3px solid #cbd5e1;
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Headset, X, MessageSquare, Sparkles, MessageCircle, ChevronUp } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Headset, X, MessageSquare, Sparkles, MessageCircle, ChevronUp, LifeBuoy } from 'lucide-react';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';
 import { AiTravelConciergeModal } from '@/modules/ai-concierge/components/AiTravelConciergeModal/AiTravelConciergeModal';
 import { useAuth } from '@/shared/context/AuthContext';
@@ -116,8 +117,8 @@ export const SupportDock: React.FC = () => {
                 <MessageSquare size={17} strokeWidth={1.75} />
               </span>
               <span className="web-support-dock-item-body">
-                <strong>Canlı Çat</strong>
-                <small>Operatorla birbaşa yazışma</small>
+                <strong>Agentliklərlə Çat</strong>
+                <small>Tur sualları üçün agentliklərlə yazış</small>
               </span>
               {unreadChatCount > 0 && (
                 <span className="web-support-dock-unread-badge">
@@ -125,6 +126,21 @@ export const SupportDock: React.FC = () => {
                 </span>
               )}
             </button>
+
+            <Link
+              to="/account/tickets"
+              className="web-support-dock-item"
+              onClick={() => setIsExpanded(false)}
+              role="menuitem"
+            >
+              <span className="web-support-dock-item-icon ai">
+                <LifeBuoy size={17} strokeWidth={1.75} />
+              </span>
+              <span className="web-support-dock-item-body">
+                <strong>Dəstək Bileti (Admin)</strong>
+                <small>Problem, şikayət və geri ödəniş</small>
+              </span>
+            </Link>
 
             <button
               type="button"

@@ -5,6 +5,8 @@ import whatsappProvider from '../modules/notifications/whatsapp.provider.js';
 import notificationsService from '../modules/notifications/notifications.service.js';
 import subscriptionsService from '../modules/subscriptions/subscriptions.service.js';
 import financeService from '../modules/finance/finance.service.js';
+import ticketsService from '../modules/tickets/tickets.service.js';
+import chatService from '../modules/chat/chat.service.js';
 
 let scheduledTasks = [];
 
@@ -173,6 +175,9 @@ export const startCronJobs = () => {
         data: { status: 'EXPIRED' }
       });
 
+      // Support Biletləri SLA: "Cavablandırıldı" 5 gün cavabsız -> Xəbərdarlıq; +2 gün -> Avto-bağlanma
+      await ticketsService.processSupportTicketSla({ now });
+
       // Qalıq borcu olan aktiv rezervasiyaları tap
       const pendingDeposits = await prisma.booking.findMany({
         where: {
@@ -305,7 +310,26 @@ export const startCronJobs = () => {
     }
   });
 
-  scheduledTasks = [dailyTask, departureReminderTask, hourlyTask, expiredPendingBookingsTask];
+  // 5. Hər 2 dəqiqədən bir: Müştəri Çatı (10 dəq oxunmayan tək WA/Email + 24 saat cavabsız Dəstək təklifi)
+  const chatNotificationTask = cron.schedule('*/2 * * * *', async () => {
+    try {
+      await chatService.processChatNotificationTimers({
+        now: new Date(),
+        frontendWebUrl: env.FRONTEND_WEB_URL,
+        frontendVendorUrl: env.FRONTEND_VENDOR_URL,
+      });
+    } catch (err) {
+      console.error('[Cron Job Chat Notifications Error]', err.message);
+    }
+  });
+
+  scheduledTasks = [
+    dailyTask,
+    departureReminderTask,
+    hourlyTask,
+    expiredPendingBookingsTask,
+    chatNotificationTask,
+  ];
 };
 
 export default startCronJobs;

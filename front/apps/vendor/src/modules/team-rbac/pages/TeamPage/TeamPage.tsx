@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Badge, ConfirmModal } from '@toursales/ui';
 import { DataTable } from '@/shared/components';
-import { AgencyMember, TeamKpis, teamApi } from '../../teamApi';
+import { AgencyMember, CompanyInviteItem, TeamKpis, TeamQuotaInfo, teamApi } from '../../teamApi';
 import { vendorFinanceApi, CurrentSubscriptionInfo } from '../../../finance/vendorFinanceApi';
 import { TeamKpiCards } from '../../components/TeamKpiCards/TeamKpiCards';
 import { RolePermissionsMatrix } from '../../components/RolePermissionsMatrix/RolePermissionsMatrix';
@@ -20,9 +20,13 @@ import {
   Sparkles,
   Phone,
   Mail,
-  CheckCircle2,
   KeyRound,
-  AlertCircle
+  Link2,
+  RefreshCw,
+  Copy,
+  Check,
+  XCircle,
+  Clock
 } from 'lucide-react';
 import { useVendorAuth, AgencyRole } from '@/shared/context/VendorAuthContext';
 import { useVendorToast } from '@/shared/context/VendorToastContext';
@@ -34,15 +38,31 @@ export const TeamPage: React.FC = () => {
   const [pendingAction, setPendingAction] = useState<
     | { type: 'remove'; id: string; name: string }
     | { type: 'toggle'; member: AgencyMember }
+    | { type: 'revokeInvite'; invite: CompanyInviteItem }
     | null
   >(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [members, setMembers] = useState<AgencyMember[]>([]);
-  const [kpis, setKpis] = useState<TeamKpis>({ total: 0, managers: 0, accountants: 0, guides: 0 });
+  const [invites, setInvites] = useState<CompanyInviteItem[]>([]);
+  const [quota, setQuota] = useState<TeamQuotaInfo | null>(null);
+  const [kpis, setKpis] = useState<TeamKpis>({
+    total: 0,
+    managers: 0,
+    accountants: 0,
+    guides: 0,
+    pendingInvites: 0,
+  });
   const [subInfo, setSubInfo] = useState<CurrentSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'MEMBERS' | 'MATRIX' | 'AUDIT'>('MEMBERS');
+  const [activeTab, setActiveTab] = useState<'MEMBERS' | 'INVITES' | 'MATRIX' | 'AUDIT'>('MEMBERS');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
+  const [inviteStatusFilter, setInviteStatusFilter] = useState<string>('ALL');
+  const [latestGeneratedLink, setLatestGeneratedLink] = useState<{
+    email: string;
+    url: string;
+  } | null>(null);
+  const [copiedBannerLink, setCopiedBannerLink] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   // Modals state
   const [isInviteOpen, setIsInviteOpen] = useState(false);
@@ -59,7 +79,17 @@ export const TeamPage: React.FC = () => {
 
       if (teamRes.status === 'fulfilled') {
         setMembers(teamRes.value.members || []);
-        setKpis(teamRes.value.kpis || { total: 0, managers: 0, accountants: 0, guides: 0 });
+        setInvites(teamRes.value.invites || []);
+        setQuota(teamRes.value.quota || null);
+        setKpis(
+          teamRes.value.kpis || {
+            total: 0,
+            managers: 0,
+            accountants: 0,
+            guides: 0,
+            pendingInvites: 0,
+          }
+        );
       }
 
       if (subRes.status === 'fulfilled') {
@@ -85,6 +115,39 @@ export const TeamPage: React.FC = () => {
     setPendingAction({ type: 'toggle', member });
   };
 
+  const handleResendInvite = async (inv: CompanyInviteItem) => {
+    try {
+      setResendingId(inv.id);
+      const res = await teamApi.resendInvite(inv.id);
+      setLatestGeneratedLink({ email: inv.email, url: res.inviteUrl });
+      try {
+        await navigator.clipboard.writeText(res.inviteUrl);
+        setCopiedBannerLink(true);
+        setTimeout(() => setCopiedBannerLink(false), 2500);
+        toast.success(`"${inv.email}" üçün yeni dəvət linki yaradıldı və buferə kopyalandı.`);
+      } catch {
+        toast.success(`"${inv.email}" üçün yeni dəvət linki yaradıldı.`);
+      }
+      loadData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.msg || err?.message || 'Dəvət linki yenilənə bilmədi.');
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const handleCopyLatestBannerLink = async () => {
+    if (!latestGeneratedLink?.url) return;
+    try {
+      await navigator.clipboard.writeText(latestGeneratedLink.url);
+      setCopiedBannerLink(true);
+      setTimeout(() => setCopiedBannerLink(false), 2500);
+      toast.success('Dəvət linki buferə kopyalandı.');
+    } catch {
+      // ignore
+    }
+  };
+
   const confirmPendingAction = async () => {
     if (!pendingAction) return;
     try {
@@ -92,6 +155,9 @@ export const TeamPage: React.FC = () => {
       if (pendingAction.type === 'remove') {
         await teamApi.removeMember(pendingAction.id);
         toast.success('Əməkdaş komandadan silindi.');
+      } else if (pendingAction.type === 'revokeInvite') {
+        await teamApi.revokeInvite(pendingAction.invite.id);
+        toast.success('Dəvət linki ləğv edildi və kvota yeri azad olundu.');
       } else {
         await teamApi.toggleStatus(pendingAction.member.id);
         toast.success('Əməkdaşın statusu yeniləndi.');
@@ -130,6 +196,31 @@ export const TeamPage: React.FC = () => {
     return m.role === roleFilter;
   });
 
+  const filteredInvites = invites.filter((inv) => {
+    if (inviteStatusFilter === 'ALL') return true;
+    return inv.status === inviteStatusFilter;
+  });
+
+  const pendingInvitesCount =
+    kpis.pendingInvites ?? invites.filter((inv) => inv.status === 'PENDING').length;
+
+  const resolvedMaxMembers = quota?.maxMembers ?? subInfo?.maxMembers ?? -1;
+  const resolvedUsedSlots = quota?.usedSlots ?? kpis.total + pendingInvitesCount;
+  const resolvedRbacRestricted =
+    quota?.rbacRestricted ??
+    (subInfo?.entitlements ? !subInfo.entitlements.canUseTeamRBAC && resolvedMaxMembers <= 1 : false);
+  const resolvedPlanName = quota?.planName || subInfo?.planName || 'Hazırkı';
+
+  const getInviteStatusLabel = (status: string) => {
+    switch (status) {
+      case 'PENDING': return 'Gözləyir';
+      case 'ACCEPTED': return 'Qoşuldu';
+      case 'EXPIRED': return 'Müddəti Bitib';
+      case 'REVOKED': return 'Ləğv Edilib';
+      default: return status;
+    }
+  };
+
   return (
     <div className="team-page">
       {/* Header */}
@@ -166,13 +257,13 @@ export const TeamPage: React.FC = () => {
 
           <Button variant="primary" onClick={() => setIsInviteOpen(true)}>
             <UserPlus size={16} />
-            <span>+ Yeni Əməkdaş Əlavə Et</span>
+            <span>+ Yeni Əməkdaş Dəvət Et</span>
           </Button>
         </div>
       </div>
 
-      {/* 4 Dynamic KPI Cards */}
-      <TeamKpiCards kpis={kpis} />
+      {/* Dynamic KPI Cards */}
+      <TeamKpiCards kpis={kpis} usedSlots={resolvedUsedSlots} maxMembers={resolvedMaxMembers} />
 
       {/* Navigation Tabs */}
       <div className="team-tabs-container">
@@ -184,6 +275,14 @@ export const TeamPage: React.FC = () => {
           >
             <Users size={16} />
             <span>Əməkdaşlar Siyahısı ({members.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`team-tab-btn ${activeTab === 'INVITES' ? 'active' : ''}`}
+            onClick={() => setActiveTab('INVITES')}
+          >
+            <Link2 size={16} />
+            <span>Dəvət Linkləri ({pendingInvitesCount})</span>
           </button>
           <button
             type="button"
@@ -372,14 +471,176 @@ export const TeamPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Roles Matrix */}
+      {/* TAB 2: Invites */}
+      {activeTab === 'INVITES' && (
+        <div className="team-tab-content">
+          {latestGeneratedLink && (
+            <div className="invite-fresh-link-banner">
+              <div className="invite-fresh-link-info">
+                <Link2 size={16} />
+                <div>
+                  <strong>{latestGeneratedLink.email}</strong> üçün yeni dəvət linki hazırdır (72 saat etibarlıdır):
+                </div>
+              </div>
+              <div className="invite-fresh-link-controls">
+                <input
+                  type="text"
+                  readOnly
+                  value={latestGeneratedLink.url}
+                  onFocus={(e) => e.target.select()}
+                />
+                <Button variant="primary" size="sm" onClick={handleCopyLatestBannerLink}>
+                  {copiedBannerLink ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedBannerLink ? 'Kopyalandı' : 'Kopyala'}</span>
+                </Button>
+                <button
+                  type="button"
+                  className="invite-banner-dismiss"
+                  onClick={() => setLatestGeneratedLink(null)}
+                  title="Bağla"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="team-table-card">
+            <div className="team-table-header-row">
+              <div>
+                <h3>Göndərilmiş Dəvət Linkləri</h3>
+                <p>
+                  Əməkdaşlar öz dəvət linkinə klikləyərək ad, telefon və şifrələrini müəyyənləşdirib komandaya qoşulurlar
+                </p>
+              </div>
+
+              <div className="team-filter-pills">
+                <button
+                  type="button"
+                  className={`team-pill ${inviteStatusFilter === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setInviteStatusFilter('ALL')}
+                >
+                  Hamısı ({invites.length})
+                </button>
+                <button
+                  type="button"
+                  className={`team-pill ${inviteStatusFilter === 'PENDING' ? 'active' : ''}`}
+                  onClick={() => setInviteStatusFilter('PENDING')}
+                >
+                  Gözləyənlər ({pendingInvitesCount})
+                </button>
+                <button
+                  type="button"
+                  className={`team-pill ${inviteStatusFilter === 'ACCEPTED' ? 'active' : ''}`}
+                  onClick={() => setInviteStatusFilter('ACCEPTED')}
+                >
+                  Qoşulanlar ({invites.filter((i) => i.status === 'ACCEPTED').length})
+                </button>
+              </div>
+            </div>
+
+            <DataTable<CompanyInviteItem>
+              data={filteredInvites}
+              isLoading={loading}
+              columns={[
+                {
+                  header: 'Dəvət Olunan E-poçt',
+                  render: (inv: CompanyInviteItem) => (
+                    <div>
+                      <div className="member-name">{inv.email}</div>
+                      {(inv.invitedName || inv.note) && (
+                        <div className="member-email">
+                          {[inv.invitedName, inv.note].filter(Boolean).join(' • ')}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  header: 'Təyin Olunan Rol',
+                  render: (inv: CompanyInviteItem) => (
+                    <Badge variant={getRoleBadgeVariant(inv.role)} pill>
+                      {getRoleLabel(inv.role)}
+                    </Badge>
+                  ),
+                },
+                {
+                  header: 'Dəvət Edən',
+                  render: (inv: CompanyInviteItem) => (
+                    <span className="text-secondary text-sm">{inv.invitedByName || 'Rəhbərlik'}</span>
+                  ),
+                },
+                {
+                  header: 'Bitmə Tarixi',
+                  render: (inv: CompanyInviteItem) => (
+                    <div className="invite-expiry-cell">
+                      <Clock size={13} />
+                      <span>
+                        {new Date(inv.expiresAt).toLocaleDateString('az-AZ', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  header: 'Status',
+                  render: (inv: CompanyInviteItem) => (
+                    <span className={`invite-status-pill ${inv.status.toLowerCase()}`}>
+                      <span className="status-dot" />
+                      <span>{getInviteStatusLabel(inv.status)}</span>
+                    </span>
+                  ),
+                },
+                {
+                  header: 'Əməliyyatlar',
+                  render: (inv: CompanyInviteItem) => (
+                    <div className="member-actions-row">
+                      {inv.status !== 'ACCEPTED' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          isLoading={resendingId === inv.id}
+                          onClick={() => handleResendInvite(inv)}
+                          title="Yeni token yaradın və linki kopyalayın"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Yeni Link Yarat</span>
+                        </Button>
+                      )}
+                      {inv.status === 'PENDING' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          style={{ color: '#ef4444' }}
+                          onClick={() => setPendingAction({ type: 'revokeInvite', invite: inv })}
+                          title="Dəvəti ləğv et"
+                        >
+                          <XCircle size={13} />
+                          <span>Ləğv Et</span>
+                        </Button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+              emptyMessage="Hələlik dəvət linki yaradılmayıb. Yeni əməkdaş dəvət etmək üçün yuxarıdakı düymədən istifadə edin."
+            />
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Roles Matrix */}
       {activeTab === 'MATRIX' && (
         <div className="team-tab-content">
           <RolePermissionsMatrix />
         </div>
       )}
 
-      {/* TAB 3: Audit Logs */}
+      {/* TAB 4: Audit Logs */}
       {activeTab === 'AUDIT' && (
         <div className="team-tab-content">
           <TeamActivityLogTable />
@@ -391,8 +652,11 @@ export const TeamPage: React.FC = () => {
         isOpen={isInviteOpen}
         onClose={() => setIsInviteOpen(false)}
         onSuccess={loadData}
-        currentMembersCount={kpis.total}
-        maxMembers={subInfo?.maxMembers ?? -1}
+        activeMembersCount={quota?.activeMembers ?? kpis.total}
+        pendingInvitesCount={pendingInvitesCount}
+        maxMembers={resolvedMaxMembers}
+        rbacRestricted={resolvedRbacRestricted}
+        planName={resolvedPlanName}
       />
 
       <EditMemberModal
@@ -412,17 +676,31 @@ export const TeamPage: React.FC = () => {
 
       <ConfirmModal
         isOpen={!!pendingAction}
-        title={pendingAction?.type === 'remove' ? 'Əməkdaşı Sil' : 'Giriş Hüququnu Dəyiş'}
+        title={
+          pendingAction?.type === 'remove'
+            ? 'Əməkdaşı Sil'
+            : pendingAction?.type === 'revokeInvite'
+            ? 'Dəvət Linkini Ləğv Et'
+            : 'Giriş Hüququnu Dəyiş'
+        }
         message={
           pendingAction?.type === 'remove'
             ? `"${pendingAction.name}" adlı əməkdaşı komandadan silmək istədiyinizə əminsiniz?`
+            : pendingAction?.type === 'revokeInvite'
+            ? `"${pendingAction.invite.email}" ünvanına göndərilən dəvət linkini ləğv etmək istəyirsiniz? Bu link artıq işləməyəcək və kvota yeri boşalacaq.`
             : pendingAction?.type === 'toggle'
             ? `"${pendingAction.member.name}" adlı əməkdaşın giriş hüququnu ${pendingAction.member.status === 'Active' ? 'dondurmaq' : 'aktivləşdirmək'} istədiyinizə əminsiniz?`
             : ''
         }
-        confirmText={pendingAction?.type === 'remove' ? 'Sil' : 'Təsdiq et'}
-        cancelText="Ləğv et"
-        variant={pendingAction?.type === 'remove' ? 'danger' : 'warning'}
+        confirmText={
+          pendingAction?.type === 'remove'
+            ? 'Sil'
+            : pendingAction?.type === 'revokeInvite'
+            ? 'Ləğv Et'
+            : 'Təsdiq et'
+        }
+        cancelText="İmtina"
+        variant={pendingAction?.type === 'toggle' ? 'warning' : 'danger'}
         isLoading={actionLoading}
         onConfirm={confirmPendingAction}
         onCancel={() => setPendingAction(null)}

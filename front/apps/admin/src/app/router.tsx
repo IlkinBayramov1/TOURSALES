@@ -2,6 +2,7 @@ import React from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { AdminLayout } from './AdminLayout';
+import { useAdminAuth } from '../shared/context/AdminAuthContext';
 
 // Auth
 import { AdminLoginPage } from '../modules/auth/pages/AdminLoginPage/AdminLoginPage';
@@ -25,7 +26,7 @@ import { AuditLogsPage } from '../modules/audit-logs/pages/AuditLogsPage/AuditLo
 // CMS
 import { CmsManagePage } from '../modules/cms-manage/pages/CmsManagePage/CmsManagePage';
 
-// Arbitration & Disputes (Faza 4)
+// Arbitration & Disputes (Support Center)
 import { DisputesArbitrationPage } from '../modules/disputes/pages/DisputesArbitrationPage/DisputesArbitrationPage';
 
 // Users & Moderation (Faza 6)
@@ -37,6 +38,14 @@ import { AdminTourDetailPage } from '../modules/moderation/pages/AdminTourDetail
 // Custom Tours & Conversations Oversight
 import { CustomToursOversightPage } from '../modules/custom-tours/pages/CustomToursOversightPage/CustomToursOversightPage';
 import { ChatMonitorPage } from '../modules/conversations/pages/ChatMonitorPage/ChatMonitorPage';
+
+const SuperAdminOnly: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { isSuperAdmin } = useAdminAuth();
+  if (!isSuperAdmin) {
+    return <Navigate to="/disputes" replace />;
+  }
+  return children;
+};
 
 export const router = createBrowserRouter([
   {
@@ -51,55 +60,55 @@ export const router = createBrowserRouter([
         children: [
           {
             path: '/',
-            element: <AdminDashboardPage />,
+            element: <SuperAdminOnly><AdminDashboardPage /></SuperAdminOnly>,
           },
           {
             path: '/companies',
-            element: <CompaniesListPage />,
+            element: <SuperAdminOnly><CompaniesListPage /></SuperAdminOnly>,
           },
           {
             path: '/companies/:id',
-            element: <CompanyDetailPage />,
+            element: <SuperAdminOnly><CompanyDetailPage /></SuperAdminOnly>,
           },
           {
             path: '/users',
-            element: <UsersManagePage />,
+            element: <SuperAdminOnly><UsersManagePage /></SuperAdminOnly>,
           },
           {
             path: '/users/:id',
-            element: <UserDetailPage />,
+            element: <SuperAdminOnly><UserDetailPage /></SuperAdminOnly>,
           },
           {
             path: '/moderation',
-            element: <ModerationPage />,
+            element: <SuperAdminOnly><ModerationPage /></SuperAdminOnly>,
           },
           {
             path: '/moderation/tours/:id',
-            element: <AdminTourDetailPage />,
+            element: <SuperAdminOnly><AdminTourDetailPage /></SuperAdminOnly>,
           },
           {
             path: '/custom-tours',
-            element: <CustomToursOversightPage />,
+            element: <SuperAdminOnly><CustomToursOversightPage /></SuperAdminOnly>,
           },
           {
             path: '/conversations',
-            element: <ChatMonitorPage />,
+            element: <SuperAdminOnly><ChatMonitorPage /></SuperAdminOnly>,
           },
           {
             path: '/subscriptions',
-            element: <SubscriptionPlansPage />,
+            element: <SuperAdminOnly><SubscriptionPlansPage /></SuperAdminOnly>,
           },
           {
             path: '/finance-audit',
-            element: <FinanceAuditPage />,
+            element: <SuperAdminOnly><FinanceAuditPage /></SuperAdminOnly>,
           },
           {
             path: '/audit-logs',
-            element: <AuditLogsPage />,
+            element: <SuperAdminOnly><AuditLogsPage /></SuperAdminOnly>,
           },
           {
             path: '/cms',
-            element: <CmsManagePage />,
+            element: <SuperAdminOnly><CmsManagePage /></SuperAdminOnly>,
           },
           {
             path: '/disputes',
@@ -111,7 +120,7 @@ export const router = createBrowserRouter([
   },
   {
     path: '*',
-    element: <Navigate to="/" replace />,
+    element: <Navigate to="/disputes" replace />,
   },
 ], {
   basename: '/admin',

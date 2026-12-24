@@ -1,25 +1,38 @@
 .vendor-header {
   height: 64px;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 0 32px;
   position: sticky;
   top: 0;
   z-index: 40;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+@media (max-width: 1024px) {
+  .vendor-header {
+    padding: 0 20px;
+    gap: 12px;
+  }
 }
 
 @media (max-width: 768px) {
   .vendor-header {
-    padding: 0 16px;
+    padding: 10px 14px;
     height: auto;
-    padding-top: 12px;
-    padding-bottom: 12px;
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
+    gap: 10px;
+    max-width: 100%;
+    overflow-x: clip;
   }
 }
 
@@ -53,8 +66,10 @@
 
 .vendor-header-search {
   position: relative;
-  width: 380px;
-  max-width: 100%;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  max-width: 380px;
 }
 
 .vendor-search-icon {
@@ -68,8 +83,9 @@
 
 .vendor-search-input {
   width: 100%;
+  min-width: 0;
   height: 38px;
-  padding: 0 42px 0 36px;
+  padding: 0 14px 0 36px;
   background: #f1f5f9;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -78,6 +94,7 @@
   outline: none;
   transition: all 0.2s ease;
   font-family: inherit;
+  text-overflow: ellipsis;
 }
 
 .vendor-search-input:focus {
@@ -106,6 +123,7 @@
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .vendor-quick-create-btn,
@@ -362,6 +380,7 @@
   padding: 4px 8px;
   border-radius: 10px;
   transition: background 0.2s;
+  min-width: 0;
 }
 
 .vendor-header-user:hover {
@@ -387,11 +406,13 @@
   justify-content: center;
   font-size: 13px;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .vendor-user-meta {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .vendor-user-name {
@@ -399,10 +420,114 @@
   font-weight: 700;
   color: #0f172a;
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vendor-user-role {
   font-size: 11px;
   color: #64748b;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1024px) {
+  .vendor-header-search {
+    max-width: 300px;
+  }
+
+  .vendor-user-name,
+  .vendor-user-role {
+    max-width: 130px;
+  }
+}
+
+@media (max-width: 768px) {
+  .vendor-header-left {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .vendor-header-search {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .vendor-header-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .vendor-header .vendor-quick-create-btn,
+  .vendor-header .vendor-quick-scan-btn {
+    padding: 0.36rem 0.65rem;
+    font-size: 0.78rem;
+    gap: 5px;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .vendor-notif-wrapper {
+    position: static;
+  }
+
+  .vendor-notif-popover {
+    left: 12px;
+    right: 12px;
+    top: calc(100% + 6px);
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .vendor-header-divider {
+    display: none;
+  }
+
+  .vendor-user-meta {
+    display: none;
+  }
+
+  .vendor-header-user {
+    padding: 2px;
+  }
+}
+
+@media (max-width: 480px) {
+  .vendor-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .vendor-header-right {
+    gap: 6px;
+  }
+
+  .vendor-header .vendor-quick-create-btn,
+  .vendor-header .vendor-quick-scan-btn {
+    padding: 0.32rem 0.55rem;
+    font-size: 0.74rem;
+    gap: 4px;
+  }
+
+  .vendor-header-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .vendor-user-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
 }

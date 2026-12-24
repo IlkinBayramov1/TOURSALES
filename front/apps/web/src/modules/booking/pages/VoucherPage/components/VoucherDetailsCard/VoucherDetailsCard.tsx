@@ -17,10 +17,23 @@ import {
   Sparkles,
   ExternalLink,
   PlaneTakeoff,
-  Plane
+  Plane,
+  MessageCircle,
+  Layers,
+  Navigation,
 } from 'lucide-react';
-import { Card, Badge, Button } from '@toursales/ui';
-import { Booking } from '@toursales/types';
+import { Card, Badge, Button, buildGoogleMapsDirectionsUrl } from '@toursales/ui';
+import {
+  Booking,
+  Tour,
+  TourFlightDetails,
+  TourTransferItem,
+  FlightSegment,
+  formatTourRouteText,
+  buildTourMapPoints,
+  formatFlightDuration,
+  getFlightDirectionLabel,
+} from '@toursales/types';
 import { formatDate } from '@/shared/utils/formatters';
 import './VoucherDetailsCard.css';
 
@@ -28,8 +41,38 @@ interface VoucherDetailsCardProps {
   booking: Booking;
 }
 
+type VoucherTourSnapshot = Partial<Tour> & {
+  meetingPointAddress?: string | null;
+  meetingLat?: number | null;
+  meetingLng?: number | null;
+  meetingPointLat?: number | null;
+  meetingPointLng?: number | null;
+};
+
+const formatFlightDateLabel = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  const trimmed = dateStr.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (match) {
+    return formatDate(`${match[1]}-${match[2]}-${match[3]}T12:00:00`) || trimmed;
+  }
+  return formatDate(trimmed) || trimmed;
+};
+
+const formatVoucherFlightLine = (segment: FlightSegment): string => {
+  const depDate = formatFlightDateLabel(segment.departureDate);
+  const arrDateSuffix =
+    segment.arrivalDate && segment.arrivalDate !== segment.departureDate
+      ? ` (${formatFlightDateLabel(segment.arrivalDate)})`
+      : '';
+  const durationSuffix =
+    segment.durationMinutes > 0 ? ` (${formatFlightDuration(segment.durationMinutes)})` : '';
+  const flightNo = segment.flightNumber?.trim() ? ` · ${segment.flightNumber.trim()}` : '';
+  return `${segment.airline}${flightNo} · ${depDate ? `${depDate} ` : ''}${segment.departureTime} → ${segment.arrivalTime}${arrDateSuffix}${durationSuffix}`;
+};
+
 export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking }) => {
-  const tour = booking.tour;
+  const tour = booking.tour as VoucherTourSnapshot | undefined;
   const company = (booking as any).company || tour?.company;
 
   const getPaymentMethodLabel = (method?: string) => {
@@ -54,17 +97,80 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
   const remainingAmount = Number((booking as any).remainingAmount ?? Math.max(0, totalPrice - paidAmount));
   const isDeposit = (booking as any).paymentType === 'DEPOSIT';
   const hasRemainingDebt = isDeposit && remainingAmount > 0 && booking.paymentStatus !== 'PAID';
-  const isForeign = tour?.type === 'FOREIGN';
+  const isForeign = (tour?.type || booking.tourType) === 'FOREIGN';
+  const flightDetails = (tour?.flightDetails ?? (booking as any).flightDetails ?? null) as TourFlightDetails | null;
 
   const busSeats = (booking as any).busSeatNumber
     ? String((booking as any).busSeatNumber).split(',').filter(Boolean)
     : booking.passengers?.map((p) => p.seatNumber) || [];
 
+  const packageInclusions: string[] = Array.isArray(booking.packageInclusions)
+    ? booking.packageInclusions.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : typeof booking.packageInclusions === 'string'
+    ? (() => {
+        try {
+          const parsed = JSON.parse(booking.packageInclusions);
+          return Array.isArray(parsed)
+            ? parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            : [];
+        } catch {
+          return [];
+        }
+      })()
+    : [];
+  const hasPackageInfo = Boolean(booking.packageName || packageInclusions.length > 0);
+  const intercityTransfers: TourTransferItem[] = Array.isArray(tour?.intercityTransfers)
+    ? tour.intercityTransfers
+    : Array.isArray((booking as any)?.intercityTransfers)
+    ? (booking as any).intercityTransfers
+    : [];
+
   const balancePaymentUrl = `/pay/balance/${booking.id}${(booking as any).balanceToken ? `?token=${(booking as any).balanceToken}` : ''}`;
 
-  const meetingLocation = isForeign
-    ? (tour?.meetingPointAddress || tour?.location || 'Heydər Əliyev Beynəlxalq Aeroportu (GYD) - Terminal 1')
-    : (tour?.location || tour?.meetingPoint || 'Gənclik m/s, Caspian Shopping qarşısı');
+  const rawMeetingLocation = String(
+    tour?.meetingPointAddress || tour?.meetingPoint || tour?.location || booking.meetingPointAddress || ''
+  ).trim();
+  const meetingLocation = rawMeetingLocation || (isForeign ? 'Aviabilet məlumatına uyğun' : 'Təyin edilməyib');
+
+  const normalizedRegions: string[] | undefined = Array.isArray((tour as any)?.regions)
+    ? (tour as any).regions
+        .map((r: any) => (typeof r === 'string' ? r : r?.name || r?.code || r?.label || ''))
+        .filter(Boolean)
+    : tour?.region
+    ? [String(tour.region)]
+    : undefined;
+
+  const tourForRoute = tour
+    ? {
+        ...tour,
+        regions: normalizedRegions,
+      }
+    : undefined;
+
+  const tourRouteText = formatTourRouteText(tourForRoute);
+  const meetingLat = (tour as any)?.meetingLat ?? (tour as any)?.meetingPointLat;
+  const meetingLng = (tour as any)?.meetingLng ?? (tour as any)?.meetingPointLng;
+  const mapPoints = buildTourMapPoints({
+    meetingPoint: rawMeetingLocation || tour?.meetingPoint,
+    meetingLat,
+    meetingLng,
+    regions: normalizedRegions,
+    routeStops: (tour as any)?.routeStops,
+  });
+  const mapUrl = buildGoogleMapsDirectionsUrl(
+    mapPoints,
+    rawMeetingLocation || (meetingLocation !== 'Təyin edilməyib' ? meetingLocation : null)
+  );
+
+  const departureTimeLabel = isForeign
+    ? flightDetails?.outbound
+      ? `${formatFlightDateLabel(flightDetails.outbound.departureDate)} · ${flightDetails.outbound.departureTime} (Uçuşdan 3 saat əvvəl qeydiyyat)`
+      : rawMeetingLocation
+      ? 'Uçuşdan 3 saat əvvəl'
+      : 'Aviabilet məlumatına uyğun'
+    : tour?.startDate
+      ? new Date(tour.startDate).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })
+      : 'Təyin edilməyib';
 
   const handleAddToGoogleCalendar = () => {
     if (!tour?.startDate) return;
@@ -72,13 +178,16 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
     const endDateObj = tour.endDate ? new Date(tour.endDate) : new Date(new Date(tour.startDate).getTime() + 86400000);
     const endIso = endDateObj.toISOString().replace(/-|:|\.\d\d\d/g, "");
     const title = encodeURIComponent(`TOURSALES: ${tour.title}`);
+    const foreignCalendarLine = flightDetails?.outbound
+      ? `Gediş Uçuşu: ${formatVoucherFlightLine(flightDetails.outbound)}`
+      : `Uçuş & Aeroport: ${meetingLocation}`;
     const details = encodeURIComponent(
       isForeign
-        ? `Bilet Nömrəsi: ${booking.bookingNumber || booking.id}\nUçuş & Aeroport: ${meetingLocation}\nSərnişin Sayı: ${booking.passengers?.length || booking.seats || 1}`
+        ? `Bilet Nömrəsi: ${booking.bookingNumber || booking.id}\n${foreignCalendarLine}\nSərnişin Sayı: ${booking.passengers?.length || booking.seats || 1}`
         : `Bilet Nömrəsi: ${booking.bookingNumber || booking.id}\nToplanış Yeri: ${meetingLocation}\nOturacaqlar: ${busSeats.join(', ')}`
     );
-    const loc = encodeURIComponent(meetingLocation);
-    const gCalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${startIso}/${endIso}&details=${details}&location=${loc}`;
+    const loc = rawMeetingLocation ? encodeURIComponent(meetingLocation) : '';
+    const gCalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${startIso}/${endIso}&details=${details}${loc ? `&location=${loc}` : ''}`;
     window.open(gCalUrl, '_blank');
   };
 
@@ -105,6 +214,12 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
 
       <div className="web-voucher-tour-info">
         <h2 className="web-voucher-tour-title">{tour?.title || 'Tur Məlumatı'}</h2>
+        {tourRouteText && (
+          <div className="web-voucher-route-row">
+            <MapPin size={14} />
+            <span>Marşrut: <strong>{tourRouteText}</strong></span>
+          </div>
+        )}
         {company && (
           <div className="web-voucher-agency">
             <Building2 size={16} />
@@ -116,6 +231,26 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
                 <Phone size={13} /> {company.phoneNumber}
               </span>
             )}
+            <button
+              type="button"
+              className="web-voucher-quick-action-link"
+              style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('open-chat', {
+                    detail: {
+                      companyId: company.id || (booking as any).companyId,
+                      contextType: 'BOOKING',
+                      contextBookingId: booking.id,
+                      contextTourId: booking.tourId,
+                    },
+                  })
+                )
+              }
+            >
+              <MessageCircle size={13} />
+              <span>Agentliyə yaz</span>
+            </button>
           </div>
         )}
       </div>
@@ -147,39 +282,81 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
             <span>{isForeign ? 'Uçuş / Qeydiyyat Saatı:' : 'Toplanış Saatı:'}</span>
           </div>
           <div className="web-voucher-item-value">
-            {isForeign ? 'Uçuşdan 3 saat əvvəl (Terminal 1)' : '06:30 (Çıxış: 07:00)'}
+            {departureTimeLabel}
           </div>
         </div>
 
-        <div className="web-voucher-item">
-          <div className="web-voucher-item-label">
-            {isForeign ? <PlaneTakeoff size={16} /> : <MapPin size={16} />}
-            <span>{isForeign ? 'Aeroport & Terminal:' : 'Toplanış Yeri:'}</span>
+        {(!isForeign || rawMeetingLocation) ? (
+          <div className="web-voucher-item">
+            <div className="web-voucher-item-label">
+              {isForeign ? <PlaneTakeoff size={16} /> : <MapPin size={16} />}
+              <span>{isForeign ? 'Aeroport & Terminal:' : 'Toplanış Yeri:'}</span>
+            </div>
+            <div className="web-voucher-item-value web-voucher-map-val">
+              <span>{meetingLocation}</span>
+              {(rawMeetingLocation || mapPoints.length > 0) && (
+                <a
+                  href={mapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="web-voucher-quick-action-link"
+                  title="Google Xəritədə bax və naviqasiya et"
+                >
+                  <ExternalLink size={12} /> Xəritədə aç
+                </a>
+              )}
+            </div>
           </div>
-          <div className="web-voucher-item-value web-voucher-map-val">
-            <span>{meetingLocation}</span>
-            <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(meetingLocation)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="web-voucher-quick-action-link"
-              title="Google Xəritədə bax və naviqasiya et"
-            >
-              <ExternalLink size={12} /> Xəritədə aç
-            </a>
+        ) : (
+          <div className="web-voucher-item">
+            <div className="web-voucher-item-label">
+              <PlaneTakeoff size={16} />
+              <span>Uçuş Qeydiyyatı:</span>
+            </div>
+            <div className="web-voucher-item-value">
+              <span>
+                {flightDetails?.outbound
+                  ? `${flightDetails.outbound.airline} · ${flightDetails.outbound.departureTime}`
+                  : 'Aviabilet məlumatına uyğun'}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="web-voucher-item">
+        <div className={`web-voucher-item ${isForeign && flightDetails?.outbound ? 'web-voucher-item-full' : ''}`}>
           <div className="web-voucher-item-label">
             {isForeign ? <Plane size={16} /> : <Bus size={16} />}
-            <span>{isForeign ? 'Aviabilet & Baqaj:' : 'Nəqliyyat & Oturacaq:'}</span>
+            <span>{isForeign ? 'Uçuş Cədvəli & Aviabilet:' : 'Nəqliyyat & Oturacaq:'}</span>
           </div>
           <div className="web-voucher-item-value web-voucher-seats">
             {isForeign ? (
-              <span className="web-seat-badge" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
-                Birbaşa Uçuş (23 kq baqaj + 8 kq əl yükü)
-              </span>
+              flightDetails?.outbound ? (
+                <div className="web-voucher-flight-list">
+                  <div className="web-voucher-flight-row">
+                    <span className="web-voucher-flight-tag">Gediş:</span>
+                    <span>{formatVoucherFlightLine(flightDetails.outbound)}</span>
+                  </div>
+                  {flightDetails.return && (
+                    <div className="web-voucher-flight-row">
+                      <span className="web-voucher-flight-tag">Dönüş:</span>
+                      <span>{formatVoucherFlightLine(flightDetails.return)}</span>
+                    </div>
+                  )}
+                  {Array.isArray(flightDetails.additionalFlights) &&
+                    flightDetails.additionalFlights.map((seg, idx) => (
+                      <div key={seg.id || idx} className="web-voucher-flight-row">
+                        <span className="web-voucher-flight-tag">
+                          {getFlightDirectionLabel(seg.direction)}:
+                        </span>
+                        <span>{formatVoucherFlightLine(seg)}</span>
+                      </div>
+                    ))}
+                </div>
+              ) : (
+                <span className="web-seat-badge" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+                  Aviabilet Daxil (23 kq baqaj + 8 kq əl yükü)
+                </span>
+              )
             ) : busSeats.length > 0 ? (
               busSeats.map((seatNum: any, idx: number) => (
                 <span key={idx} className="web-seat-badge">
@@ -200,7 +377,11 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
                 <span>Otel & Yerləşmə:</span>
               </div>
               <div className="web-voucher-item-value">
-                <span>{tour?.hotelName || tour?.region || 'Şəhər Oteli'} ({tour?.hotelCategory || '4*'})</span>
+                <span>
+                  {booking.packageName
+                    ? booking.packageName
+                    : `${tour?.hotelName || tourRouteText || tour?.region || 'Şəhər Oteli'} (${tour?.hotelCategory || '4*'})`}
+                </span>
               </div>
             </div>
 
@@ -216,6 +397,71 @@ export const VoucherDetailsCard: React.FC<VoucherDetailsCardProps> = ({ booking 
           </>
         )}
       </div>
+
+      {/* Seçilmiş Tur Paketi / Otel və Daxil Olan Xidmətlər */}
+      {hasPackageInfo && (
+        <div className="web-voucher-package-box">
+          <div className="web-voucher-package-header">
+            <div className="web-voucher-package-title">
+              <Layers size={16} />
+              <span>{isForeign ? 'Seçilmiş Otel & Yerləşmə' : 'Seçilmiş Tur Paketi'}</span>
+            </div>
+            {booking.packageName && (
+              <Badge variant="info" size="sm" pill>
+                {booking.packageName}
+              </Badge>
+            )}
+          </div>
+          {packageInclusions.length > 0 && (
+            <ul className="web-voucher-package-inclusions">
+              {packageInclusions.map((inc, idx) => (
+                <li key={idx}>
+                  <CheckCircle2 size={14} className="web-voucher-package-check" />
+                  <span>{inc}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Şəhərlərarası Transferlər */}
+      {intercityTransfers.length > 0 && (
+        <div className="web-voucher-transfers-box">
+          <div className="web-voucher-package-header">
+            <div className="web-voucher-package-title">
+              <Navigation size={16} />
+              <span>Şəhərlərarası Transferlər ({intercityTransfers.length})</span>
+            </div>
+          </div>
+          <div className="web-voucher-transfers-list">
+            {intercityTransfers.map((transfer, idx) => (
+              <div key={transfer.id || idx} className="web-voucher-transfer-row">
+                <div className="web-voucher-transfer-route">
+                  <strong>{transfer.fromLocation || '—'}</strong>
+                  <ArrowRight size={13} />
+                  <strong>{transfer.toLocation || '—'}</strong>
+                </div>
+                <div className="web-voucher-transfer-meta">
+                  {transfer.transportType && (
+                    <span className="web-voucher-transfer-badge">{transfer.transportType}</span>
+                  )}
+                  {(transfer.transferDate || transfer.transferTime) && (
+                    <span className="web-voucher-transfer-time">
+                      {transfer.transferDate ? formatFlightDateLabel(transfer.transferDate) : ''}
+                      {transfer.transferDate && transfer.transferTime ? ' · ' : ''}
+                      {transfer.transferTime || ''}
+                    </span>
+                  )}
+                </div>
+                {transfer.notes?.trim() && (
+                  <p className="web-voucher-transfer-notes">{transfer.notes.trim()}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Sərnişinlər Cədvəli */}
       <div className="web-voucher-passengers-section">

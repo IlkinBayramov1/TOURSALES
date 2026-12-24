@@ -20,6 +20,13 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { companiesApi } from '../../companiesApi';
+import {
+  formatAdminTourDestination,
+  formatTourPriceRange,
+  getTourPriceRange,
+  getTourSearchText,
+  normalizeTour,
+} from '../../../moderation/moderationApi';
 import { CompanyVerificationModal } from '../../components/CompanyVerificationModal/CompanyVerificationModal';
 import { Company } from '@toursales/types';
 import { formatAzDate, formatAzDateTime, formatCurrency, getApiErrorMessage } from '../../../../shared/utils/errorUtils';
@@ -62,6 +69,7 @@ export const CompanyDetailPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isVerifyOpen, setIsVerifyOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CompanyTabKey>('tours');
+  const [tourSearch, setTourSearch] = useState('');
 
   const loadCompany = useCallback(async () => {
     if (!id) return;
@@ -78,6 +86,7 @@ export const CompanyDetailPage: React.FC = () => {
   }, [id]);
 
   useEffect(() => {
+    setTourSearch('');
     loadCompany();
   }, [loadCompany]);
 
@@ -133,7 +142,11 @@ export const CompanyDetailPage: React.FC = () => {
     (activePlan as EnrichedCompanyPlan | undefined)?.foreignCommission ?? company.commissionRate ?? 0
   );
 
-  const tours = company.tours ?? [];
+  const tours = (company.tours ?? []).map((t) => normalizeTour(t));
+  const normalizedTourSearch = tourSearch.trim().toLowerCase();
+  const filteredTours = normalizedTourSearch
+    ? tours.filter((t) => getTourSearchText(t).toLowerCase().includes(normalizedTourSearch))
+    : tours;
   const bookings = company.bookings ?? [];
   const customBids = company.customBids ?? [];
   const users = company.users ?? [];
@@ -193,8 +206,8 @@ export const CompanyDetailPage: React.FC = () => {
             <Clock size={20} strokeWidth={1.75} />
           </div>
           <div className="company-kpi-content">
-            <span className="company-kpi-label">Escrow Balans</span>
-            <strong className="company-kpi-value">{formatCurrency(company.pendingBalance)}</strong>
+            <span className="company-kpi-label">Dondurulmuş Balans</span>
+            <strong className="company-kpi-value">{formatCurrency(company.frozenBalance ?? company.pendingBalance ?? 0)}</strong>
           </div>
         </div>
 
@@ -349,35 +362,95 @@ export const CompanyDetailPage: React.FC = () => {
             tours.length === 0 ? (
               <div className="detail-empty-state">Bu agentliyin hələ turu yoxdur.</div>
             ) : (
-              <div className="detail-table-wrap">
-                <table className="detail-table">
-                  <thead>
-                    <tr>
-                      <th>Tur Adı</th>
-                      <th>İstiqamət</th>
-                      <th>Qiymət</th>
-                      <th>Tarix</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tours.map((t) => (
-                      <tr key={t.id}>
-                        <td>
-                          <div className="table-primary-text">{t.title || t.name || 'Adsız Tur'}</div>
-                          <div className="table-secondary-text">{t.id}</div>
-                        </td>
-                        <td>{t.destination || t.city || t.category || '-'}</td>
-                        <td className="table-primary-text">{formatCurrency(t.price)}</td>
-                        <td>{formatAzDate(t.startDate || t.createdAt)}</td>
-                        <td>
-                          <Badge variant={statusBadgeVariant(t.status)}>{t.status || 'Aktiv'}</Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap',
+                    marginBottom: '1rem',
+                  }}
+                >
+                  <input
+                    type="search"
+                    value={tourSearch}
+                    onChange={(e) => setTourSearch(e.target.value)}
+                    placeholder="Tur adı, rayon, marşrut və ya kod ilə axtarın..."
+                    aria-label="Şirkət turlarında axtar"
+                    style={{
+                      maxWidth: '380px',
+                      width: '100%',
+                      padding: '0.55rem 0.9rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-default)',
+                      backgroundColor: 'var(--bg-app)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.875rem',
+                    }}
+                  />
+                  {normalizedTourSearch && (
+                    <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                      {filteredTours.length} / {tours.length} tur
+                    </span>
+                  )}
+                </div>
+
+                {filteredTours.length === 0 ? (
+                  <div className="detail-empty-state">Axtarışa uyğun tur tapılmadı.</div>
+                ) : (
+                  <div className="detail-table-wrap">
+                    <table className="detail-table">
+                      <thead>
+                        <tr>
+                          <th>Tur Adı</th>
+                          <th>İstiqamət</th>
+                          <th>Qiymət</th>
+                          <th>Tarix</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTours.map((t) => {
+                          const priceInfo = getTourPriceRange(t);
+                          const destinationText = formatAdminTourDestination(t, 3);
+                          const fullRouteTitle = formatAdminTourDestination(t);
+                          return (
+                            <tr key={t.id}>
+                              <td>
+                                <div className="table-primary-text">
+                                  <Link to={`/moderation/tours/${t.id}`} className="detail-inline-link">
+                                    {t.title || (t as any).name || 'Adsız Tur'}
+                                  </Link>
+                                </div>
+                                <div className="table-secondary-text">{t.id}</div>
+                              </td>
+                              <td title={fullRouteTitle}>{destinationText}</td>
+                              <td className="table-primary-text">
+                                {priceInfo.isPackages ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
+                                    <span>{formatTourPriceRange(priceInfo.min, priceInfo.max, t.currency || 'AZN')}</span>
+                                    <Badge variant="info" size="sm">
+                                      {priceInfo.packageCount} paket
+                                    </Badge>
+                                  </div>
+                                ) : (
+                                  formatCurrency(t.price)
+                                )}
+                              </td>
+                              <td>{formatAzDate(t.startDate || t.createdAt)}</td>
+                              <td>
+                                <Badge variant={statusBadgeVariant(t.status)}>{t.status || 'Aktiv'}</Badge>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )
           )}
 

@@ -30,6 +30,7 @@ export const vendorAdsApi = {
     imageUrl?: string;
     linkUrl?: string;
     paymentMethod?: 'BALANCE' | 'CARD' | 'INVOICE';
+    cardLast4?: string;
   }): Promise<Ad> => {
     const res = await vendorAxiosClient.post(VENDOR_ENDPOINTS.ADS.PURCHASE, data);
     return res.data?.data || res.data;

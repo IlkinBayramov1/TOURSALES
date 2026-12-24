@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
-import { Card, Button } from '@toursales/ui';
-import { ShieldCheck, ArrowRight, User } from 'lucide-react';
+import { Card, Button, Badge } from '@toursales/ui';
+import { ShieldCheck, ArrowRight, User, Layers, CheckCircle2 } from 'lucide-react';
 import { DynamicPriceBreakdown } from '@/modules/booking/components/DynamicPriceBreakdown/DynamicPriceBreakdown';
 import { PromoInput } from '@/modules/booking/components/PromoInput/PromoInput';
 import './OrderSummaryPanel.css';
@@ -19,6 +19,8 @@ interface OrderSummaryPanelProps {
   promoError?: string | null;
   onApplyPromo?: (code: string) => void;
   onRemovePromo?: () => void;
+  packageName?: string | null;
+  packageInclusions?: string[];
 }
 
 export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
@@ -34,14 +36,44 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
   promoError,
   onApplyPromo,
   onRemovePromo,
+  packageName,
+  packageInclusions,
 }) => {
   const isDeposit = paymentScheme === 'DEPOSIT' && depositAmount !== undefined;
-
   const isForeign = tour.type === 'FOREIGN';
+
+  const resolvedPackageName = packageName || priceBreakdown?.packageName || null;
+  const resolvedPackageInclusions =
+    packageInclusions && packageInclusions.length > 0
+      ? packageInclusions
+      : Array.isArray(priceBreakdown?.packageInclusions)
+      ? priceBreakdown!.packageInclusions
+      : [];
 
   return (
     <Card variant="glass" className="web-order-summary-panel">
       <h3 className="web-order-summary-title">Sifariş Xülasəsi</h3>
+
+      {resolvedPackageName && (
+        <div className="web-order-package-summary">
+          <div className="web-order-package-header">
+            <span className="web-order-section-label">Seçilmiş Paket</span>
+            <Badge variant="info" size="sm" pill>
+              <Layers size={11} /> {resolvedPackageName}
+            </Badge>
+          </div>
+          {resolvedPackageInclusions.length > 0 && (
+            <ul className="web-order-package-inclusions">
+              {resolvedPackageInclusions.map((inc, idx) => (
+                <li key={idx}>
+                  <CheckCircle2 size={13} className="web-order-package-check" />
+                  <span>{inc}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="web-order-passenger-summary">
         <span className="web-order-section-label">Qeydiyyatdan keçən sərnişinlər:</span>
@@ -84,6 +116,7 @@ export const OrderSummaryPanel: React.FC<OrderSummaryPanelProps> = ({
       <DynamicPriceBreakdown
         breakdown={priceBreakdown}
         seatsCount={passengers.length}
+        packageName={resolvedPackageName}
       />
 
       {isDeposit && (

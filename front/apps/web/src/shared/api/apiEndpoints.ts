@@ -122,6 +122,8 @@ export const API_ENDPOINTS = {
     MY_TICKETS: '/api/v1/tickets/my',
     DETAIL: (id: string) => `/api/v1/tickets/${id}`,
     REPLY: (id: string) => `/api/v1/tickets/${id}/reply`,
+    READ: (id: string) => `/api/v1/tickets/${id}/read`,
+    RATE: (id: string) => `/api/v1/tickets/${id}/rate`,
     STATUS: (id: string) => `/api/v1/tickets/${id}/status`,
     ESCALATE: (id: string) => `/api/v1/tickets/${id}/escalate`,
   },

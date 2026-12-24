@@ -71,6 +71,116 @@
   margin: 0;
 }
 
+.web-filter-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.web-filter-inline-clear {
+  background: transparent;
+  border: none;
+  color: #635bff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.web-filter-inline-clear:hover {
+  background: #eef2ff;
+}
+
+.web-filter-selected-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.web-filter-selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #4338ca;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.web-filter-selected-chip:hover {
+  background: #e0e7ff;
+}
+
+.web-filter-search-clear {
+  position: absolute;
+  right: 10px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.web-filter-search-clear:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.web-filter-region-scroll {
+  max-height: 230px;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.web-filter-region-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.web-filter-region-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.web-filter-region-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.web-filter-region-group-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.web-filter-region-checkbox-list {
+  gap: 9px;
+}
+
+.web-filter-region-empty {
+  font-size: 12.5px;
+  color: #64748b;
+  padding: 8px 2px;
+}
+
 /* Search input */
 .web-filter-search-wrap {
   position: relative;
@@ -87,7 +197,7 @@
 
 .web-filter-text-input {
   width: 100%;
-  padding: 10px 12px 10px 36px;
+  padding: 10px 32px 10px 36px;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   font-size: 13px;

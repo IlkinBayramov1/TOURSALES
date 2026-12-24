@@ -50,10 +50,13 @@ export const TeamActivityLogTable: React.FC = () => {
     switch (action?.toUpperCase()) {
       case 'CREATE':
       case 'INVITE':
+      case 'INVITE_LINK':
+      case 'INVITE_ACCEPT':
         return 'success';
       case 'UPDATE':
       case 'CHANGE_PLAN':
       case 'STATUS_CHANGE':
+      case 'INVITE_RESEND':
         return 'warning';
       case 'RESET_PASSWORD':
         return 'gold';
@@ -61,6 +64,7 @@ export const TeamActivityLogTable: React.FC = () => {
         return 'info';
       case 'REMOVE':
       case 'DELETE':
+      case 'INVITE_REVOKE':
         return 'error';
       default:
         return 'neutral';
@@ -70,7 +74,11 @@ export const TeamActivityLogTable: React.FC = () => {
   const getActionLabel = (action: string) => {
     switch (action?.toUpperCase()) {
       case 'CREATE': return 'Yaradıldı';
-      case 'INVITE': return 'Dəvət Edildi';
+      case 'INVITE': return 'Əlavə Edildi';
+      case 'INVITE_LINK': return 'Dəvət Linki Yaradıldı';
+      case 'INVITE_RESEND': return 'Dəvət Linki Yeniləndi';
+      case 'INVITE_REVOKE': return 'Dəvət Ləğv Edildi';
+      case 'INVITE_ACCEPT': return 'Dəvət Qəbul Edildi';
       case 'UPDATE': return 'Redaktə';
       case 'RESET_PASSWORD': return 'Şifrə Sıfırlandı';
       case 'STATUS_CHANGE': return 'Status Dəyişdirildi';

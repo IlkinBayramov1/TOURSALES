@@ -13,8 +13,15 @@ import './VendorLayout.css';
 export const VendorLayout: React.FC = () => {
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const { user, token } = useVendorAuth();
+  const { user, token, activeAgencyRole } = useVendorAuth();
   const toast = useVendorToast();
+  const canUseBoarding = ['OWNER', 'MANAGER', 'GUIDE'].includes(activeAgencyRole);
+
+  useEffect(() => {
+    if (!canUseBoarding && isScannerOpen) {
+      setIsScannerOpen(false);
+    }
+  }, [canUseBoarding, isScannerOpen]);
 
   useEffect(() => {
     if (token && user?.id) {
@@ -33,7 +40,7 @@ export const VendorLayout: React.FC = () => {
         <div className="vendor-layout-main">
           <SimulationBanner />
           <VendorHeader
-            onOpenScanner={() => setIsScannerOpen(true)}
+            onOpenScanner={canUseBoarding ? () => setIsScannerOpen(true) : undefined}
             onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
           />
 

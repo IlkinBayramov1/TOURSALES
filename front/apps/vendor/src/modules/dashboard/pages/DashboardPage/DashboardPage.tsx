@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   DollarSign, 
   Ticket, 
@@ -23,18 +23,38 @@ import {
   AlertTriangle,
   AlertCircle,
   X,
-  Lock
+  Lock,
+  LayoutDashboard,
+  BarChart3,
+  Zap
 } from 'lucide-react';
 import { Spinner } from '@toursales/ui';
+import {
+  HeatmapResponse,
+  RouteProfitabilityResponse,
+  CustomerRetentionResponse,
+  RevenueTrendResponse,
+  YieldPriceEvaluation,
+  YieldLogsResponse,
+} from '@toursales/types';
 import { RevenueChart } from '../../components/RevenueChart/RevenueChart';
 import { SalesDistributionChart } from '../../components/SalesDistributionChart/SalesDistributionChart';
 import { RecentBookingsTable } from '../../components/RecentBookingsTable/RecentBookingsTable';
 import { QuickManifestModal } from '../../components/QuickManifestModal/QuickManifestModal';
 import { QuickCheckInModal } from '../../components/QuickCheckInModal/QuickCheckInModal';
+import {
+  DashboardDeepAnalyticsSection,
+  AnalyticsPeriodType,
+} from '../../components/DashboardAnalytics/DashboardDeepAnalyticsSection';
+import { DashboardSmartYieldSection } from '../../components/DashboardAnalytics/DashboardSmartYieldSection';
 import { vendorDashboardApi, VendorStats } from '../../api/vendorDashboardApi';
+import { vendorAnalyticsApi } from '../../../analytics/api/vendorAnalyticsApi';
+import { vendorFinanceApi } from '../../../finance/vendorFinanceApi';
 import { useVendorAuth } from '../../../../shared/context/VendorAuthContext';
 import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './DashboardPage.css';
+
+type DashboardTab = 'overview' | 'analytics' | 'yield';
 
 const PERIOD_MAP: Record<string, string> = {
   'Bu Gün': 'today',
@@ -45,11 +65,33 @@ const PERIOD_MAP: Record<string, string> = {
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { activeAgencyRole } = useVendorAuth();
   const toast = useVendorToast();
   const canCreateTour = activeAgencyRole === 'OWNER' || activeAgencyRole === 'MANAGER';
   const canViewFinance = activeAgencyRole === 'OWNER' || activeAgencyRole === 'ACCOUNTANT';
+  const canUseBoarding = ['OWNER', 'MANAGER', 'GUIDE'].includes(activeAgencyRole);
 
+  const rawTab = searchParams.get('tab');
+  const activeTab: DashboardTab =
+    rawTab === 'analytics' || rawTab === 'yield' || rawTab === 'overview'
+      ? rawTab
+      : 'overview';
+
+  const handleTabChange = useCallback(
+    (tab: DashboardTab) => {
+      const next = new URLSearchParams(searchParams);
+      if (tab === 'overview') {
+        next.delete('tab');
+      } else {
+        next.set('tab', tab);
+      }
+      setSearchParams(next);
+    },
+    [searchParams, setSearchParams]
+  );
+
+  // Overview state
   const [stats, setStats] = useState<VendorStats | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -62,6 +104,22 @@ export const DashboardPage: React.FC = () => {
   const [lastUpdated, setLastUpdated] = useState<string>(() => 
     new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
+
+  // Deep Analytics & Smart Yield shared state (lazy-loaded)
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<AnalyticsPeriodType>('ALL');
+  const [heatmapData, setHeatmapData] = useState<HeatmapResponse | null>(null);
+  const [profitabilityData, setProfitabilityData] = useState<RouteProfitabilityResponse | null>(null);
+  const [retentionData, setRetentionData] = useState<CustomerRetentionResponse | null>(null);
+  const [revenueTrendData, setRevenueTrendData] = useState<RevenueTrendResponse | null>(null);
+  const [yieldOverview, setYieldOverview] = useState<YieldPriceEvaluation[]>([]);
+  const [yieldLogsData, setYieldLogsData] = useState<YieldLogsResponse | null>(null);
+  const [canUseYieldAnalytics, setCanUseYieldAnalytics] = useState<boolean>(true);
+  const [analyticsLoading, setAnalyticsLoading] = useState<boolean>(false);
+  const [analyticsRefreshing, setAnalyticsRefreshing] = useState<boolean>(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const loadedAnalyticsPeriodRef = useRef<AnalyticsPeriodType | null>(null);
+  const subscriptionLoadedRef = useRef<boolean>(false);
+  const analyticsReqIdRef = useRef<number>(0);
 
   const fetchStats = useCallback(async (period: string, isSilent = false) => {
     try {
@@ -82,25 +140,119 @@ export const DashboardPage: React.FC = () => {
     }
   }, []);
 
+  const fetchAllAnalytics = useCallback(
+    async (selectedPeriod: AnalyticsPeriodType, options?: { silent?: boolean }) => {
+      const isSilent = options?.silent ?? false;
+      const reqId = ++analyticsReqIdRef.current;
+
+      try {
+        if (isSilent) {
+          setAnalyticsRefreshing(true);
+        } else {
+          setAnalyticsLoading(true);
+        }
+        setAnalyticsError(null);
+
+        const [heatmapRes, profRes, retRes, trendRes, yieldRes, logsRes] =
+          await Promise.allSettled([
+            vendorAnalyticsApi.getSalesHeatmap(selectedPeriod),
+            vendorAnalyticsApi.getRouteProfitability(selectedPeriod),
+            vendorAnalyticsApi.getCustomerRetention(selectedPeriod),
+            vendorAnalyticsApi.getRevenueTrend(selectedPeriod),
+            vendorAnalyticsApi.getYieldOverview(),
+            vendorAnalyticsApi.getYieldLogs(50),
+          ]);
+
+        if (reqId !== analyticsReqIdRef.current) return;
+
+        if (heatmapRes.status === 'fulfilled') setHeatmapData(heatmapRes.value);
+        if (profRes.status === 'fulfilled') setProfitabilityData(profRes.value);
+        if (retRes.status === 'fulfilled') setRetentionData(retRes.value);
+        if (trendRes.status === 'fulfilled') setRevenueTrendData(trendRes.value);
+        if (yieldRes.status === 'fulfilled') setYieldOverview(yieldRes.value);
+        if (logsRes.status === 'fulfilled') setYieldLogsData(logsRes.value);
+
+        const allRejected = [heatmapRes, profRes, retRes, trendRes, yieldRes, logsRes].every(
+          (r) => r.status === 'rejected'
+        );
+        if (allRejected) {
+          setAnalyticsError('Analitika məlumatları yüklənərkən xəta baş verdi.');
+        } else {
+          loadedAnalyticsPeriodRef.current = selectedPeriod;
+        }
+      } catch (err) {
+        if (reqId !== analyticsReqIdRef.current) return;
+        console.error('Failed to load analytics:', err);
+        setAnalyticsError('Analitika məlumatları yüklənərkən xəta baş verdi.');
+      } finally {
+        if (reqId === analyticsReqIdRef.current) {
+          setAnalyticsLoading(false);
+          setAnalyticsRefreshing(false);
+        }
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     const period = PERIOD_MAP[dateRange] || 'month';
     fetchStats(period);
   }, [dateRange, fetchStats]);
 
+  useEffect(() => {
+    if (!canUseBoarding) {
+      setIsManifestOpen(false);
+      setIsCheckInOpen(false);
+    }
+  }, [canUseBoarding]);
+
+  // Lazy-load analytics & subscription entitlements when 'analytics' or 'yield' tab opens
+  useEffect(() => {
+    if (activeTab !== 'analytics' && activeTab !== 'yield') return;
+
+    if (!subscriptionLoadedRef.current) {
+      subscriptionLoadedRef.current = true;
+      vendorFinanceApi
+        .getCurrentSubscription()
+        .then((sub) => {
+          if (sub?.entitlements) {
+            setCanUseYieldAnalytics(sub.entitlements.canUseYieldAnalytics);
+          }
+        })
+        .catch(() => {
+          subscriptionLoadedRef.current = false;
+        });
+    }
+
+    if (loadedAnalyticsPeriodRef.current !== analyticsPeriod) {
+      fetchAllAnalytics(analyticsPeriod);
+    }
+  }, [activeTab, analyticsPeriod, fetchAllAnalytics]);
+
   // 60 saniyəlik arxa fon avtomatik yenilənməsi (Live Auto-refresh)
   useEffect(() => {
+    if (activeTab !== 'overview') return;
     const period = PERIOD_MAP[dateRange] || 'month';
     const interval = setInterval(() => {
       fetchStats(period, true);
     }, 60000);
 
     return () => clearInterval(interval);
-  }, [dateRange, fetchStats]);
+  }, [activeTab, dateRange, fetchStats]);
 
   const handleRefresh = () => {
     const period = PERIOD_MAP[dateRange] || 'month';
     fetchStats(period, true);
   };
+
+  const handleRefreshAnalytics = useCallback(() => {
+    const hasLoadedCurrent = loadedAnalyticsPeriodRef.current === analyticsPeriod;
+    fetchAllAnalytics(analyticsPeriod, { silent: hasLoadedCurrent });
+  }, [analyticsPeriod, fetchAllAnalytics]);
+
+  const handleAnalyticsPeriodChange = useCallback((newPeriod: AnalyticsPeriodType) => {
+    setAnalyticsPeriod(newPeriod);
+  }, []);
 
   const handleExport = async () => {
     try {
@@ -148,48 +300,86 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="vendor-topbar-actions">
-          {/* Refresh Button */}
-          <button 
-            type="button" 
-            className={`vendor-btn-refresh ${refreshing ? 'is-spinning' : ''}`}
-            onClick={handleRefresh}
-            title="Məlumatları yenilə"
-            disabled={refreshing || loading}
-          >
-            <RefreshCw size={15} />
-          </button>
-
-          {/* Date Selector */}
-          <div className="vendor-date-selector">
-            <Calendar size={16} className="vendor-date-icon" />
-            <select
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="vendor-date-select"
-              disabled={loading}
+        {activeTab === 'overview' && (
+          <div className="vendor-topbar-actions">
+            {/* Refresh Button */}
+            <button 
+              type="button" 
+              className={`vendor-btn-refresh ${refreshing ? 'is-spinning' : ''}`}
+              onClick={handleRefresh}
+              title="Məlumatları yenilə"
+              disabled={refreshing || loading}
             >
-              <option>Bu Gün</option>
-              <option>Bu Həftə</option>
-              <option>Bu Ay</option>
-              <option>Bu İl</option>
-            </select>
-          </div>
+              <RefreshCw size={15} />
+            </button>
 
-          {/* Export Button */}
-          <button 
-            type="button" 
-            className="vendor-btn-export"
-            onClick={handleExport}
-            disabled={isExporting || loading}
-          >
-            <Download size={15} />
-            <span>{isExporting ? 'İxrac olunur...' : 'İxrac Et (Excel)'}</span>
-          </button>
-        </div>
+            {/* Date Selector */}
+            <div className="vendor-date-selector">
+              <Calendar size={16} className="vendor-date-icon" />
+              <select
+                value={dateRange}
+                onChange={(e) => setDateRange(e.target.value)}
+                className="vendor-date-select"
+                disabled={loading}
+              >
+                <option>Bu Gün</option>
+                <option>Bu Həftə</option>
+                <option>Bu Ay</option>
+                <option>Bu İl</option>
+              </select>
+            </div>
+
+            {/* Export Button */}
+            <button 
+              type="button" 
+              className="vendor-btn-export"
+              onClick={handleExport}
+              disabled={isExporting || loading}
+            >
+              <Download size={15} />
+              <span>{isExporting ? 'İxrac olunur...' : 'İxrac Et (Excel)'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Operational Alerts Banner (Live Platform Ticker) */}
+      {/* Executive Navigation Tabs */}
+      <div className="vendor-dashboard-tabs" role="tablist" aria-label="İdarə paneli bölmələri">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
+          className={`vendor-dashboard-tab ${activeTab === 'overview' ? 'active' : ''}`}
+          onClick={() => handleTabChange('overview')}
+        >
+          <LayoutDashboard size={16} strokeWidth={1.85} />
+          <span>Ümumi İcmal</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'analytics'}
+          className={`vendor-dashboard-tab ${activeTab === 'analytics' ? 'active' : ''}`}
+          onClick={() => handleTabChange('analytics')}
+        >
+          <BarChart3 size={16} strokeWidth={1.85} />
+          <span>Dərin Analitika</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'yield'}
+          className={`vendor-dashboard-tab ${activeTab === 'yield' ? 'active' : ''}`}
+          onClick={() => handleTabChange('yield')}
+        >
+          <Zap size={16} strokeWidth={1.85} />
+          <span>Dinamik Qiymət (Smart Yield)</span>
+        </button>
+      </div>
+
+      {activeTab === 'overview' && (
+        <>
+          {/* Operational Alerts Banner (Live Platform Ticker) */}
       {!loading && activeAlerts.length > 0 && (
         <div className="vendor-alerts-banner-container">
           {activeAlerts.map((alert) => {
@@ -223,7 +413,7 @@ export const DashboardPage: React.FC = () => {
                       type="button"
                       className="vendor-alert-action-btn"
                       onClick={() => {
-                        if (alert.id === 'upcoming-tours') {
+                        if (alert.id === 'upcoming-tours' && canUseBoarding) {
                           setIsManifestOpen(true);
                         } else {
                           navigate(alert.actionLink!);
@@ -294,19 +484,21 @@ export const DashboardPage: React.FC = () => {
           </button>
         )}
 
-        <button 
-          type="button" 
-          className="vendor-quick-action-card" 
-          onClick={() => setIsCheckInOpen(true)}
-        >
-          <div className="quick-action-icon qa-blue">
-            <QrCode size={16} strokeWidth={1.75} />
-          </div>
-          <div className="quick-action-text">
-            <strong>Bilet Yoxlanışı (Minik)</strong>
-            <span>QR kod ilə sərnişin qeydiyyatı</span>
-          </div>
-        </button>
+        {canUseBoarding && (
+          <button 
+            type="button" 
+            className="vendor-quick-action-card" 
+            onClick={() => setIsCheckInOpen(true)}
+          >
+            <div className="quick-action-icon qa-blue">
+              <QrCode size={16} strokeWidth={1.75} />
+            </div>
+            <div className="quick-action-text">
+              <strong>Bilet Yoxlanışı (Minik)</strong>
+              <span>QR kod ilə sərnişin qeydiyyatı</span>
+            </div>
+          </button>
+        )}
 
         {canViewFinance && (
           <button 
@@ -324,19 +516,21 @@ export const DashboardPage: React.FC = () => {
           </button>
         )}
 
-        <button 
-          type="button" 
-          className="vendor-quick-action-card" 
-          onClick={() => setIsManifestOpen(true)}
-        >
-          <div className="quick-action-icon qa-orange">
-            <Users size={16} strokeWidth={1.75} />
-          </div>
-          <div className="quick-action-text">
-            <strong>Sərnişin Manifesti</strong>
-            <span>{stats?.totalSeatsSold ?? 0} satılmış yer</span>
-          </div>
-        </button>
+        {canUseBoarding && (
+          <button 
+            type="button" 
+            className="vendor-quick-action-card" 
+            onClick={() => setIsManifestOpen(true)}
+          >
+            <div className="quick-action-icon qa-orange">
+              <Users size={16} strokeWidth={1.75} />
+            </div>
+            <div className="quick-action-text">
+              <strong>Sərnişin Manifesti</strong>
+              <span>{stats?.totalSeatsSold ?? 0} satılmış yer</span>
+            </div>
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -601,27 +795,63 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+        </>
+      )}
 
-      {/* Quick Manifest Modal */}
-      <QuickManifestModal
-        isOpen={isManifestOpen}
-        onClose={() => setIsManifestOpen(false)}
-        isFinancialMasked={stats?.isFinancialMasked}
-        onCheckInChanged={() => {
-          const period = PERIOD_MAP[dateRange] || 'month';
-          fetchStats(period, true);
-        }}
-      />
+      {activeTab === 'analytics' && (
+        <DashboardDeepAnalyticsSection
+          period={analyticsPeriod}
+          onPeriodChange={handleAnalyticsPeriodChange}
+          onRefresh={handleRefreshAnalytics}
+          loading={analyticsLoading}
+          refreshing={analyticsRefreshing}
+          error={analyticsError}
+          heatmapData={heatmapData}
+          profitabilityData={profitabilityData}
+          retentionData={retentionData}
+          revenueTrendData={revenueTrendData}
+          yieldOverview={yieldOverview}
+          yieldLogsData={yieldLogsData}
+        />
+      )}
 
-      {/* Quick Check-in Modal */}
-      <QuickCheckInModal
-        isOpen={isCheckInOpen}
-        onClose={() => setIsCheckInOpen(false)}
-        onSuccess={() => {
-          const period = PERIOD_MAP[dateRange] || 'month';
-          fetchStats(period, true);
-        }}
-      />
+      {activeTab === 'yield' && (
+        <DashboardSmartYieldSection
+          loading={analyticsLoading}
+          refreshing={analyticsRefreshing}
+          error={analyticsError}
+          profitabilityData={profitabilityData}
+          yieldOverview={yieldOverview}
+          yieldLogsData={yieldLogsData}
+          canUseYieldAnalytics={canUseYieldAnalytics}
+          onRefresh={handleRefreshAnalytics}
+        />
+      )}
+
+      {canUseBoarding && (
+        <>
+          {/* Quick Manifest Modal */}
+          <QuickManifestModal
+            isOpen={isManifestOpen}
+            onClose={() => setIsManifestOpen(false)}
+            isFinancialMasked={stats?.isFinancialMasked}
+            onCheckInChanged={() => {
+              const period = PERIOD_MAP[dateRange] || 'month';
+              fetchStats(period, true);
+            }}
+          />
+
+          {/* Quick Check-in Modal */}
+          <QuickCheckInModal
+            isOpen={isCheckInOpen}
+            onClose={() => setIsCheckInOpen(false)}
+            onSuccess={() => {
+              const period = PERIOD_MAP[dateRange] || 'month';
+              fetchStats(period, true);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };

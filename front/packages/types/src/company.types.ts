@@ -45,6 +45,8 @@ export interface Company {
   rating?: number;
   availableBalance?: number | string;
   pendingBalance?: number | string;
+  frozenBalance?: number | string;
+  frozenReason?: string | null;
   notificationSettings?: CompanyNotificationSettings | string;
   subscriptionPlanId?: string | null;
   subscriptionPlan?: SubscriptionPlan;

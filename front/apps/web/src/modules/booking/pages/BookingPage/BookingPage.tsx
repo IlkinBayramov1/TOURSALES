@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useTourDetail } from '@/modules/tour/hooks/useTourDetail';
+import {
+  getHotelOptionPrice,
+  getPackageEffectivePrice,
+  getPackageInclusions,
+  getSortedPackages,
+  hotelOptionToPackage,
+} from '@/modules/tour/utils/packageHelpers';
 import { useBookingFlow } from '@/modules/booking/hooks/useBookingFlow';
 import { useSeatSelection } from '@/modules/booking/hooks/useSeatSelection';
 import { BookingStepIndicator } from './components/BookingStepIndicator/BookingStepIndicator';
@@ -9,8 +16,9 @@ import { PassengerDetailsStep } from './components/PassengerDetailsStep/Passenge
 import { BookingSummaryCard } from '@/modules/booking/components/BookingSummaryCard/BookingSummaryCard';
 import { PromoInput } from '@/modules/booking/components/PromoInput/PromoInput';
 import { Button, Spinner } from '@toursales/ui';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Hotel, Star, Utensils } from 'lucide-react';
 import { useToast } from '@/shared/context/ToastContext';
+import { useCurrency } from '@/shared/context/CurrencyContext';
 import './BookingPage.css';
 
 export const BookingPage: React.FC = () => {
@@ -19,11 +27,15 @@ export const BookingPage: React.FC = () => {
   const navigate = useNavigate();
   const { tour, loading: tourLoading } = useTourDetail(tourId);
   const { addToast } = useToast();
+  const { formatPrice } = useCurrency();
 
   const isForeign = tour?.type === 'FOREIGN';
   const urlPax = parseInt(searchParams.get('pax') || '1', 10);
   const initialPaxCount = !isNaN(urlPax) && urlPax > 0 ? urlPax : 1;
   const initialPromoCode = (searchParams.get('promo') || '').trim().toUpperCase();
+  const initialPackageId = (searchParams.get('packageId') || '').trim();
+
+  const sortedPackages = useMemo(() => getSortedPackages(tour), [tour]);
 
   // For foreign tours, avoid bus seat locking sockets
   const seatTourId = isForeign ? '' : (tourId || '');
@@ -48,8 +60,24 @@ export const BookingPage: React.FC = () => {
     setPromoCode,
     promoError,
     clearPromo,
+    selectedPackageId,
+    setSelectedPackageId,
+    selectedPackage,
+    selectedHotel,
+    hotelOptions,
     priceBreakdown,
-  } = useBookingFlow(tour, isForeign ? undefined : selectedSeats, initialPaxCount, initialPromoCode);
+  } = useBookingFlow(
+    tour,
+    isForeign ? undefined : selectedSeats,
+    initialPaxCount,
+    initialPromoCode,
+    initialPackageId
+  );
+
+  const effectiveSelectedPackage = useMemo(
+    () => selectedPackage ?? (selectedHotel ? hotelOptionToPackage(selectedHotel) : null),
+    [selectedPackage, selectedHotel]
+  );
 
   if (tourLoading || !tour) {
     return (
@@ -154,6 +182,14 @@ export const BookingPage: React.FC = () => {
         passengers: normalizedPassengers,
         promoCode,
         priceBreakdown,
+        ...(effectiveSelectedPackage
+          ? {
+              packageId: effectiveSelectedPackage.id,
+              packageName: effectiveSelectedPackage.name,
+              packageUnitPrice: getPackageEffectivePrice(effectiveSelectedPackage),
+              packageInclusions: getPackageInclusions(effectiveSelectedPackage),
+            }
+          : {}),
       })
     );
 
@@ -170,8 +206,77 @@ export const BookingPage: React.FC = () => {
           {/* Main Content Step */}
           <main className="web-booking-main">
             {isForeign ? (
-              /* Foreign Tour: Direct Passenger Details Flow (No Bus Seat Map) */
+              /* Foreign Tour: Hotel Option Selector (if applicable) + Direct Passenger Details Flow */
               <>
+                {hotelOptions.length > 0 && (
+                  <div className="web-booking-hotel-selector">
+                    <div className="web-booking-hotel-selector-head">
+                      <div>
+                        <h3 className="web-booking-hotel-selector-title">
+                          <Hotel size={18} />
+                          <span>Hotel Seçimi</span>
+                        </h3>
+                        <p className="web-booking-hotel-selector-sub">
+                          Seçdiyiniz hotelə uyğun adambaşı paket qiyməti dərhal yenilənir.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="web-booking-hotel-grid">
+                      {hotelOptions.map((hotel) => {
+                        const isSelected = hotel.id === selectedHotel?.id;
+                        const hotelPrice = getHotelOptionPrice(hotel);
+                        return (
+                          <button
+                            key={hotel.id}
+                            type="button"
+                            onClick={() => setSelectedPackageId(hotel.id)}
+                            className={`web-booking-hotel-card ${isSelected ? 'selected' : ''}`}
+                            aria-pressed={isSelected}
+                          >
+                            <div className="web-booking-hotel-card-top">
+                              <div className="web-booking-hotel-name-wrap">
+                                <span className="web-booking-hotel-name">{hotel.hotelName}</span>
+                                <div className="web-booking-hotel-badges">
+                                  {hotel.hotelCategory && (
+                                    <span className="web-booking-hotel-star-badge">
+                                      <Star size={11} fill="currentColor" />
+                                      <span>{hotel.hotelCategory}</span>
+                                    </span>
+                                  )}
+                                  {isSelected && (
+                                    <span className="web-booking-hotel-selected-badge">
+                                      <Check size={11} strokeWidth={2.5} /> Seçilib
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="web-booking-hotel-price-wrap">
+                                <strong className="web-booking-hotel-price">{formatPrice(hotelPrice)}</strong>
+                                <span className="web-booking-hotel-unit">/ nəfər</span>
+                              </div>
+                            </div>
+
+                            {(hotel.mealPlan || hotel.notes) && (
+                              <div className="web-booking-hotel-meta">
+                                {hotel.mealPlan && (
+                                  <span className="web-booking-hotel-meal">
+                                    <Utensils size={12} />
+                                    <span>{hotel.mealPlan}</span>
+                                  </span>
+                                )}
+                                {hotel.notes && (
+                                  <span className="web-booking-hotel-notes">{hotel.notes}</span>
+                                )}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <PassengerDetailsStep
                   passengers={passengers}
                   onUpdatePassenger={updatePassenger}
@@ -224,6 +329,9 @@ export const BookingPage: React.FC = () => {
                       promoError={promoError}
                       onExtendLock={extendLock}
                       isSocketConnected={isSocketConnected}
+                      packages={sortedPackages.length > 0 ? sortedPackages : undefined}
+                      selectedPackageId={selectedPackageId}
+                      onSelectPackage={setSelectedPackageId}
                     />
 
                     <div className="web-booking-step-actions">
@@ -294,6 +402,7 @@ export const BookingPage: React.FC = () => {
               selectedSeats={selectedSeats}
               priceBreakdown={priceBreakdown}
               passengersCount={passengers.length}
+              selectedPackage={effectiveSelectedPackage}
             />
           </aside>
         </div>

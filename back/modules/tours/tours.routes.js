@@ -10,10 +10,11 @@ import { ROLES } from '../../config/constants.js';
 const router = express.Router();
 
 // Vendor-a aid xüsusi marşrutlar (Mütləq /:id-dən ƏVVƏL gəlməlidir)
-router.get('/my-tours', authMiddleware(), roleMiddleware(ROLES.VENDOR), toursController.getMyTours);
-router.get('/vendor/my-tours', authMiddleware(), roleMiddleware(ROLES.VENDOR), toursController.getMyTours);
+router.get('/my-tours', authMiddleware(), roleMiddleware(ROLES.VENDOR), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE'), toursController.getMyTours);
+router.get('/vendor/my-tours', authMiddleware(), roleMiddleware(ROLES.VENDOR), requireAgencyRole('OWNER', 'MANAGER', 'ACCOUNTANT', 'GUIDE'), toursController.getMyTours);
 router.get('/my-performance', authMiddleware(), roleMiddleware(ROLES.VENDOR), toursController.getMyPerformanceStats);
 router.post('/bulk-status', authMiddleware(), roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), toursController.bulkToggleStatus);
+router.post('/batch', authMiddleware(), roleMiddleware(ROLES.VENDOR), requireAgencyRole('OWNER', 'MANAGER'), validateTour, toursController.createBatch);
 
 // İxrac marşrutu (Yalnız Vendor OWNER/MANAGER və SuperAdmin)
 router.get('/export/excel', authMiddleware(), roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), toursController.exportTours);
@@ -42,6 +43,7 @@ router.get('/:id/waiting-list', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), 
 // Vendor tur yaratma və əməliyyatlar
 router.post('/', roleMiddleware(ROLES.VENDOR), requireAgencyRole('OWNER', 'MANAGER'), validateTour, toursController.create);
 router.post('/:id/clone', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), toursController.clone);
+router.post('/:id/clone-batch', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), toursController.cloneBatch);
 router.post('/:id/seats/toggle-lock', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'MANAGER'), toursController.toggleSeatLock);
 
 // Həm Admin, həm Vendor üçün ortaq marşrutlar

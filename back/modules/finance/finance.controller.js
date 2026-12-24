@@ -221,6 +221,31 @@ class FinanceController {
     const result = await financeService.updateBankDetails(companyId, req.body);
     return res.json({ status: 'success', msg: 'Bank rekvizitləri uğurla yeniləndi', data: result });
   });
+
+  getPlatformBankDetails = asyncHandler(async (_req, res) => {
+    const result = financeService.getPlatformBankDetails();
+    return res.json({
+      status: 'success',
+      msg: 'Platforma bank rekvizitləri gətirildi',
+      data: result
+    });
+  });
+
+  topUpWallet = asyncHandler(async (req, res) => {
+    const companyId =
+      req.user.role === ROLES.SUPERADMIN
+        ? req.body?.companyId || req.query.companyId || req.user.companyId || null
+        : req.user.companyId;
+    if (!companyId) {
+      throw ApiError.badRequest('Şirkət ID təyin edilməyib.');
+    }
+    const result = await financeService.topUpWallet(companyId, req.body);
+    return res.status(result.balanceCredited ? 200 : 201).json({
+      status: 'success',
+      msg: result.message,
+      data: result
+    });
+  });
 }
 
 export const financeController = new FinanceController();

@@ -10,9 +10,13 @@ const router = express.Router();
 // Bütün maliyyə marşrutları üçün autentifikasiya məcburidir
 router.use(authMiddleware());
 
-// Balans məlumatları və çıxarış tələbləri (Vendor & SuperAdmin)
+// Platforma bank rekvizitləri (Qaimə/köçürmə üçün bütün autentifikasiyalı istifadəçilər)
+router.get('/platform-bank-details', financeController.getPlatformBankDetails);
+
+// Balans məlumatları, artım və çıxarış tələbləri (Vendor & SuperAdmin)
 router.get('/balance', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getBalances);
 router.post('/payout', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
+router.post('/wallet/topup', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.topUpWallet);
 
 // Vendor Paneli üçün spesifik marşrutlar
 router.get('/vendor/overview', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorOverview);
@@ -20,6 +24,7 @@ router.get('/vendor/transactions', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN
 router.get('/vendor/payouts', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorPayouts);
 router.post('/vendor/payout-request', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.requestPayout);
 router.post('/vendor/payouts/:payoutId/cancel', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.cancelPayout);
+router.post('/vendor/wallet/topup', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.topUpWallet);
 router.get('/vendor/escrow-details', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.getVendorEscrowDetails);
 router.put('/vendor/bank-details', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), requireAgencyRole('OWNER', 'ACCOUNTANT'), financeController.updateBankDetails);
 router.get('/vendor/export', roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN), financeController.exportTransactions);

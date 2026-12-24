@@ -30,7 +30,7 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({ allowedRoles, children }) 
   };
 
   const getFallbackRoute = () => {
-    if (activeAgencyRole === 'GUIDE') return '/guide';
+    if (activeAgencyRole === 'GUIDE') return '/boarding';
     return '/';
   };
 

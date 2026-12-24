@@ -73,6 +73,36 @@ export interface PassengerInfo {
   emergencyPhone?: string; // Təcili əlaqə nömrəsi
   notes?: string; // Xüsusi tələblər və ya qeydlər
   isCheckedIn?: boolean;
+  checkedInAt?: string | null;
+  checkedInBy?: string | null;
+}
+
+export interface BookingDocumentItem {
+  fileId: string;
+  fileName: string;
+  downloadUrl: string;
+}
+
+export interface BookingTransactionItem {
+  id: string;
+  type: string;
+  amount: number;
+  commission?: number;
+  netAmount?: number;
+  status: string;
+  description?: string | null;
+  createdAt: string;
+}
+
+export interface BookingCancelPreview {
+  canCancel: boolean;
+  reason?: string | null;
+  diffHours?: number;
+  refundPercent: number;
+  refundAmount: number;
+  retainedAmount: number;
+  paidAmount: number;
+  policyRule?: string;
 }
 
 export interface Booking {
@@ -83,19 +113,34 @@ export interface Booking {
   tourId: string;
   tour?: any;
   tourTitle?: string;
+  tourType?: string;
   tourStartDate?: string;
   tourEndDate?: string;
+  meetingPointAddress?: string | null;
+  busPlateNumber?: string | null;
+  busCapacity?: number | null;
+  transportType?: string | null;
+  driverName?: string | null;
+  driverPhone?: string | null;
+  guideId?: string | null;
+  guideName?: string | null;
+  guidePhone?: string | null;
   companyId: string;
   companyName?: string;
   totalAmount: number;
   totalPrice?: number;
   paidAmount?: number;
   remainingAmount?: number;
+  hasRemainingDebt?: boolean;
+  isNotTodayTour?: boolean;
+  boardingWarnings?: string[];
+  isFinancialMasked?: boolean;
   paymentType?: PaymentType;
   depositDueDate?: string | null;
   depositPaidAt?: string | null;
   balancePaidAt?: string | null;
   balanceToken?: string | null;
+  balancePaymentUrl?: string | null;
   installmentMonths?: number;
   installmentCardType?: string | null;
   seats?: number;
@@ -103,20 +148,54 @@ export interface Booking {
   status: BookingStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  bookingChannel?: string;
   passengers: PassengerInfo[];
   passengerName?: string;
   passengerSurname?: string;
+  passengerPassport?: string | null;
   contactNumber?: string;
   contactEmail?: string;
   busSeatNumber?: string;
   qrToken?: string;
+  documents?: string | BookingDocumentItem[] | null;
+  documentItems?: BookingDocumentItem[];
+  transactions?: BookingTransactionItem[];
+  chatConversationId?: string | null;
+  cancelPreview?: BookingCancelPreview | null;
   isCheckedIn?: boolean;
   checkedInAt?: string | null;
   checkedInBy?: string | null;
   promoCode?: string | null;
   discountAmount?: number;
+  packageId?: string | null;
+  packageName?: string | null;
+  packageUnitPrice?: number | null;
+  packageInclusions?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BoardingActionResult {
+  success: boolean;
+  bookingId: string;
+  tourId?: string;
+  tourTitle?: string;
+  seatNumber?: number | null;
+  seatNumbers?: number[];
+  isCheckedIn: boolean;
+  alreadyCheckedIn?: boolean;
+  alreadyPending?: boolean;
+  idempotent?: boolean;
+  checkedInAt?: string | null;
+  checkedInBy?: string | null;
+  message?: string;
+  remainingAmount?: number;
+  hasRemainingDebt?: boolean;
+  isNotTodayTour?: boolean;
+  tourStartDate?: string | null;
+  warnings?: string[];
+  passengers?: PassengerInfo[];
+  isFinancialMasked?: boolean;
 }
 
 export interface SeatLockPayload {
@@ -140,12 +219,17 @@ export interface PriceCalculationResult {
   promoDiscount: number;
   totalPrice: number;
   currency: string;
+  packageId?: string | null;
+  packageName?: string | null;
+  packagePrice?: number;
+  packageInclusions?: string[];
 }
 
 export interface CreateBookingPayload {
   tourId: string;
   seatNumbers: number[];
   passengers: PassengerInfo[];
+  packageId?: string;
   promoCode?: string;
   paymentMethod: PaymentMethod;
   paymentType?: PaymentType;

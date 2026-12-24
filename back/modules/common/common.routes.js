@@ -5,7 +5,7 @@ import { publicUpload, chatUpload } from '../../utils/file-uploader.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
 import { roleMiddleware } from '../../middlewares/role.middleware.js';
 import { uploadRateLimiter } from '../../middlewares/rate-limiter.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, ADMIN_STAFF_ROLES } from '../../config/constants.js';
 
 const router = express.Router();
 
@@ -24,12 +24,14 @@ const handleUploadFile = (req, res, next) => {
 
 router.get('/currencies', commonController.getCurrencies);
 router.get('/currencies/convert', commonController.convertCurrency);
+router.get('/az-regions', commonController.getAzRegions);
+router.get('/vehicles', commonController.getVehicles);
 router.post('/geofence/check-arrival', commonController.checkGeofence);
 router.post('/i18n/translate', commonController.translate);
 router.post(
   '/upload',
   authMiddleware(),
-  roleMiddleware(ROLES.VENDOR, ROLES.SUPERADMIN, ROLES.USER),
+  roleMiddleware(ROLES.VENDOR, ...ADMIN_STAFF_ROLES, ROLES.USER),
   uploadRateLimiter,
   handleUploadFile,
   commonController.uploadImage

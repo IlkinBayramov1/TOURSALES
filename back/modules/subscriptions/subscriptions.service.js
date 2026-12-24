@@ -1,8 +1,11 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../../config/db.js';
 import { generateExcel } from '../../utils/excel-generator.js';
 import { generateUniqueId } from '../../utils/id-generator.js';
 import { ApiError } from '../../core/api.error.js';
 import { ROLES } from '../../config/constants.js';
+import { ledgerService } from '../finance/ledger.service.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 import {
   resolveCompanyPlan,
   getPlanQuotas,
@@ -11,6 +14,79 @@ import {
   calculatePlanFinancials,
   generateFeaturesFromPlanRules
 } from './plan.helper.js';
+
+const generateDistinctLedgerId = async (prefix, modelName, usedIds = new Set()) => {
+  let id = await generateUniqueId(prefix, modelName);
+  while (usedIds.has(id)) {
+    id = await generateUniqueId(prefix, modelName);
+  }
+  usedIds.add(id);
+  return id;
+};
+
+const formatActorLabel = (actor) => {
+  if (!actor) return 'SuperAdmin';
+  const identity = actor.name || actor.email || actor.id || 'Admin';
+  const role = actor.role || 'SuperAdmin';
+  return `${identity} (${role})`;
+};
+
+const buildInvoiceNumber = (payment) => {
+  if (payment?.invoiceNumber) return payment.invoiceNumber;
+  const rawId = String(payment?.id || '').replace(/^SPY-/, '');
+  return `INV-${rawId}`;
+};
+
+const notifyCompanyBillingEvent = async (companyId, { type, title, message }) => {
+  try {
+    if (!companyId) return;
+    notificationsService.emitToRooms([`company:${companyId}`], 'notification', {
+      type: type || 'BILLING',
+      title,
+      message,
+      createdAt: new Date()
+    });
+
+    const recipients = await prisma.user.findMany({
+      where: {
+        companyId,
+        deletedAt: null,
+        role: ROLES.VENDOR,
+        agencyRole: { in: ['OWNER', 'ACCOUNTANT'] }
+      },
+      select: { id: true, email: true }
+    });
+
+    if (recipients.length > 0) {
+      await Promise.all(
+        recipients.map((u) =>
+          notificationsService.send({
+            userId: u.id,
+            email: u.email,
+            type: type || 'BILLING',
+            title,
+            message
+          })
+        )
+      );
+    } else {
+      const company = await prisma.company.findUnique({
+        where: { id: companyId },
+        select: { email: true }
+      });
+      if (company?.email) {
+        await notificationsService.send({
+          email: company.email,
+          type: type || 'BILLING',
+          title,
+          message
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('[Subscriptions Notification Error]:', err?.message || err);
+  }
+};
 
 const parsePlanFeatures = (features) => {
   if (Array.isArray(features)) return features;
@@ -36,6 +112,7 @@ const formatPlan = (plan) => {
   return {
     id: plan.id,
     name,
+    description: plan.description ?? '',
     monthlyPrice: Number(plan.monthlyPrice || 0),
     currency: 'AZN',
     domesticCommission: domestic,
@@ -53,11 +130,17 @@ const formatPlan = (plan) => {
     canUseYieldAnalytics: entitlements.canUseYieldAnalytics,
     canExportManifest: entitlements.canExportManifest,
     canExportEQaime: entitlements.canExportEQaime,
+    allowInstantPayout: entitlements.allowInstantPayout,
+    isActive: typeof plan.isActive === 'boolean' ? plan.isActive : true,
+    sortOrder: Number.isFinite(Number(plan.sortOrder)) ? Number(plan.sortOrder) : 0,
     isPopular:
       typeof plan.isPopular === 'boolean'
         ? plan.isPopular
         : name.includes('Pro') || name.includes('Peşəkar'),
     features: parsePlanFeatures(plan.features),
+    ...(plan._count?.companies !== undefined
+      ? { activeSubscribersCount: plan._count.companies }
+      : {}),
     entitlements,
     financials,
     createdAt: plan.createdAt,
@@ -96,25 +179,52 @@ const parseOptionalBool = (val, fallback = undefined) => {
 
 class SubscriptionsService {
   async ensureDefaultPlans() {
+    const existingPlans = await prisma.subscriptionPlan.findMany({
+      where: { id: { in: DEFAULT_SUBSCRIPTION_PLANS.map((p) => p.id) } },
+      select: { id: true, description: true, sortOrder: true }
+    });
+    const existingMap = new Map(existingPlans.map((p) => [p.id, p]));
+
     for (const p of DEFAULT_SUBSCRIPTION_PLANS) {
-      await prisma.subscriptionPlan.upsert({
-        where: { id: p.id },
-        update: {},
-        create: p
-      });
+      const existing = existingMap.get(p.id);
+      if (!existing) {
+        await prisma.subscriptionPlan.create({ data: p });
+      } else {
+        const patch = {};
+        if ((existing.description === null || existing.description === '') && p.description) {
+          patch.description = p.description;
+        }
+        if (existing.sortOrder === null || existing.sortOrder === undefined) {
+          patch.sortOrder = p.sortOrder;
+        }
+        if (Object.keys(patch).length > 0) {
+          await prisma.subscriptionPlan.update({
+            where: { id: p.id },
+            data: patch
+          });
+        }
+      }
     }
   }
 
-  async getAllPlans() {
-    let plans = await prisma.subscriptionPlan.findMany({
-      orderBy: { monthlyPrice: 'asc' }
-    });
-    if (plans.length === 0) {
+  async getAllPlans(options = {}) {
+    const { includeArchived = false } = options;
+    const totalCount = await prisma.subscriptionPlan.count();
+    if (totalCount === 0) {
       await this.ensureDefaultPlans();
-      plans = await prisma.subscriptionPlan.findMany({
-        orderBy: { monthlyPrice: 'asc' }
-      });
     }
+
+    const plans = await prisma.subscriptionPlan.findMany({
+      where: includeArchived ? {} : { isActive: true },
+      include: {
+        _count: {
+          select: {
+            companies: { where: { deletedAt: null } }
+          }
+        }
+      },
+      orderBy: [{ sortOrder: 'asc' }, { monthlyPrice: 'asc' }]
+    });
     return plans.map(formatPlan);
   }
 
@@ -148,7 +258,13 @@ class SubscriptionsService {
     const canUseYieldAnalytics = parseOptionalBool(data.canUseYieldAnalytics, false);
     const canExportManifest = parseOptionalBool(data.canExportManifest, false);
     const canExportEQaime = parseOptionalBool(data.canExportEQaime, false);
+    const allowInstantPayout = parseOptionalBool(data.allowInstantPayout, false);
     const isPopular = parseOptionalBool(data.isPopular, false);
+    const isActive = parseOptionalBool(data.isActive, true);
+    const sortOrderRaw = parseSafeFloat(data.sortOrder, 0);
+    const sortOrder = Number.isInteger(sortOrderRaw) ? sortOrderRaw : Math.round(sortOrderRaw);
+    const description =
+      data.description !== undefined ? String(data.description || '').trim() || null : null;
 
     const ruleSnapshot = {
       monthlyPrice,
@@ -166,7 +282,11 @@ class SubscriptionsService {
       canUseYieldAnalytics,
       canExportManifest,
       canExportEQaime,
-      isPopular
+      allowInstantPayout,
+      isPopular,
+      isActive,
+      sortOrder,
+      description
     };
 
     const rawFeatures = Array.isArray(data.features)
@@ -193,6 +313,9 @@ class SubscriptionsService {
     const updateData = {};
     if (data.name !== undefined && String(data.name).trim()) {
       updateData.name = String(data.name).trim();
+    }
+    if (data.description !== undefined) {
+      updateData.description = String(data.description || '').trim() || null;
     }
 
     const monthlyPrice = parseSafeFloat(data.monthlyPrice);
@@ -242,20 +365,89 @@ class SubscriptionsService {
     if (data.canUseYieldAnalytics !== undefined) updateData.canUseYieldAnalytics = Boolean(data.canUseYieldAnalytics);
     if (data.canExportManifest !== undefined) updateData.canExportManifest = Boolean(data.canExportManifest);
     if (data.canExportEQaime !== undefined) updateData.canExportEQaime = Boolean(data.canExportEQaime);
+    if (data.allowInstantPayout !== undefined) updateData.allowInstantPayout = Boolean(data.allowInstantPayout);
     if (data.isPopular !== undefined) updateData.isPopular = Boolean(data.isPopular);
+    if (data.isActive !== undefined) updateData.isActive = Boolean(data.isActive);
+    if (data.sortOrder !== undefined) {
+      const sortOrderVal = parseSafeFloat(data.sortOrder);
+      if (sortOrderVal !== undefined) {
+        updateData.sortOrder = Math.round(sortOrderVal);
+      }
+    }
 
-    if (data.features !== undefined) {
+    const numericRuleKeys = ['monthlyPrice', 'domesticCommission', 'foreignCommission'];
+    const scalarRuleKeys = [
+      'maxTours',
+      'maxMembers',
+      'maxPromos',
+      'maxApiKeys',
+      'adDiscountPercent',
+      'yearlyDiscountPercent',
+      'canUseTeamRBAC',
+      'canUsePromos',
+      'canUseTenderBoard',
+      'canUseYieldAnalytics',
+      'canExportManifest',
+      'canExportEQaime',
+      'allowInstantPayout'
+    ];
+    const rulesChanged =
+      numericRuleKeys.some(
+        (k) => updateData[k] !== undefined && Number(updateData[k]) !== Number(existing[k])
+      ) ||
+      scalarRuleKeys.some(
+        (k) => updateData[k] !== undefined && updateData[k] !== existing[k]
+      );
+
+    const mergedRuleSnapshot = { ...existing, ...updateData };
+    const existingFeatures = parsePlanFeatures(existing.features);
+
+    if (data.autoSyncFeatures === true) {
+      updateData.features = JSON.stringify(generateFeaturesFromPlanRules(mergedRuleSnapshot));
+    } else if (data.features !== undefined) {
       const cleaned = Array.isArray(data.features)
         ? data.features.map((f) => String(f).trim()).filter(Boolean)
         : [];
-      updateData.features = JSON.stringify(
-        cleaned.length > 0 ? cleaned : generateFeaturesFromPlanRules({ ...existing, ...updateData })
-      );
+      const featuresModifiedByCaller = JSON.stringify(cleaned) !== JSON.stringify(existingFeatures);
+
+      if (cleaned.length === 0 || (rulesChanged && data.autoSyncFeatures !== false && !featuresModifiedByCaller)) {
+        updateData.features = JSON.stringify(generateFeaturesFromPlanRules(mergedRuleSnapshot));
+      } else {
+        updateData.features = JSON.stringify(cleaned);
+      }
+    } else if (rulesChanged && data.autoSyncFeatures !== false) {
+      updateData.features = JSON.stringify(generateFeaturesFromPlanRules(mergedRuleSnapshot));
     }
 
     const updated = await prisma.subscriptionPlan.update({
       where: { id },
-      data: updateData
+      data: updateData,
+      include: {
+        _count: {
+          select: {
+            companies: { where: { deletedAt: null } }
+          }
+        }
+      }
+    });
+    return formatPlan(updated);
+  }
+
+  async togglePlanActive(id, isActive) {
+    const existing = await prisma.subscriptionPlan.findUnique({ where: { id } });
+    if (!existing) throw ApiError.notFound('Abunəlik planı tapılmadı.');
+
+    const targetActive = isActive !== undefined ? Boolean(isActive) : !existing.isActive;
+    const updated = await prisma.subscriptionPlan.update({
+      where: { id },
+      data: { isActive: targetActive },
+      include: {
+        _count: {
+          select: {
+            companies: { where: { deletedAt: null } }
+          }
+        }
+      }
     });
     return formatPlan(updated);
   }
@@ -287,32 +479,49 @@ class SubscriptionsService {
   async getSubscribers() {
     const companies = await prisma.company.findMany({
       where: {
-        planId: { not: null },
         deletedAt: null
       },
       include: {
         plan: true,
         payments: {
-          orderBy: { dueDate: 'desc' }
+          orderBy: { paymentDate: 'desc' }
         }
-      }
+      },
+      orderBy: { createdAt: 'desc' }
     });
 
     return companies.map((c) => {
       const lastPayment = c.payments[0] || null;
+      const pendingInvoicesCount = c.payments.filter(
+        (p) => p.status === 'Pending' || p.status === 'Overdue'
+      ).length;
       let delayStatus = 'Gecikmə yoxdur';
-      if (lastPayment && lastPayment.status !== 'Paid' && new Date() > new Date(lastPayment.dueDate)) {
+      if (
+        lastPayment &&
+        ['Pending', 'Overdue'].includes(lastPayment.status) &&
+        new Date() > new Date(lastPayment.dueDate)
+      ) {
         delayStatus = 'Borclu/Gecikib';
       }
 
       return {
         companyId: c.id,
         companyName: c.name,
-        planName: c.plan ? c.plan.name : 'Bilinmir',
+        email: c.email || null,
+        planId: c.planId || null,
+        planName: c.plan ? c.plan.name : 'Başlanğıc (Starter)',
         status: c.status,
+        availableBalance: Number(c.availableBalance || 0),
+        billingCycle: c.billingCycle || 'MONTHLY',
+        nextBillingDate: c.nextBillingDate || null,
+        pendingInvoicesCount,
         delayStatus,
-        nextPaymentDate: lastPayment ? lastPayment.dueDate : null,
-        payments: c.payments
+        nextPaymentDate: c.nextBillingDate || (lastPayment ? lastPayment.dueDate : null),
+        payments: c.payments.map((p) => ({
+          ...p,
+          amount: Number(p.amount || 0),
+          invoiceNumber: buildInvoiceNumber(p)
+        }))
       };
     });
   }
@@ -407,25 +616,34 @@ class SubscriptionsService {
       orderBy: { paymentDate: 'desc' }
     });
 
-    return payments.map((p) => ({
-      id: p.id,
-      invoiceNumber: `INV-${p.id.replace('SPY-', '')}`,
-      planId: p.planId,
-      planName: p.plan?.name || 'Abunəlik Planı',
-      amount: Number(p.amount),
-      currency: 'AZN',
-      paymentDate: p.paymentDate,
-      dueDate: p.dueDate,
-      status: p.status,
-      paymentMethod: p.paymentMethod || (p.status === 'Pending' ? 'BANK_TRANSFER' : 'BALANCE'),
-      billingCycle: p.billingCycle || 'MONTHLY',
-      period: p.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay'
-    }));
+    return payments.map((p) => {
+      const isWalletTopup = p.type === 'WALLET_TOPUP';
+      return {
+        id: p.id,
+        type: p.type || 'SUBSCRIPTION',
+        invoiceNumber: buildInvoiceNumber(p),
+        planId: p.planId,
+        planName: isWalletTopup ? 'Balans Artımı (Top-up)' : (p.plan?.name || 'Abunəlik Planı'),
+        amount: Number(p.amount),
+        currency: 'AZN',
+        paymentDate: p.paymentDate,
+        dueDate: p.dueDate,
+        status: p.status,
+        paymentMethod: p.paymentMethod || (p.status === 'Pending' ? 'BANK_TRANSFER' : 'BALANCE'),
+        billingCycle: p.billingCycle || 'MONTHLY',
+        period: isWalletTopup ? 'Birdəfəlik' : (p.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay'),
+        proofUrl: p.proofUrl || null,
+        paymentReference: p.paymentReference || null,
+        approvedBy: p.approvedBy || null,
+        approvedAt: p.approvedAt || null,
+        rejectedReason: p.rejectedReason || null
+      };
+    });
   }
 
   async getInvoiceDetails(companyId, paymentId) {
     const payment = await prisma.subscriptionPayment.findFirst({
-      where: { id: paymentId, companyId },
+      where: companyId ? { id: paymentId, companyId } : { id: paymentId },
       include: { plan: true, company: true }
     });
 
@@ -434,21 +652,28 @@ class SubscriptionsService {
     const company = payment.company;
     const plan = payment.plan;
     const amount = Number(payment.amount);
+    const isWalletTopup = payment.type === 'WALLET_TOPUP';
 
     return {
-      invoiceNumber: `INV-${payment.id.replace('SPY-', '')}`,
+      invoiceNumber: buildInvoiceNumber(payment),
       id: payment.id,
+      type: payment.type || 'SUBSCRIPTION',
       issueDate: payment.paymentDate,
       dueDate: payment.dueDate,
       status: payment.status,
       currency: 'AZN',
+      proofUrl: payment.proofUrl || null,
+      paymentReference: payment.paymentReference || null,
+      approvedBy: payment.approvedBy || null,
+      approvedAt: payment.approvedAt || null,
+      rejectedReason: payment.rejectedReason || null,
       seller: {
         name: process.env.PLATFORM_LEGAL_NAME || 'TOURSALES MMC',
-        voen: process.env.PLATFORM_VOEN || 'Təyin edilməyib',
+        voen: process.env.PLATFORM_VOEN || '1405987121',
         address: process.env.PLATFORM_ADDRESS || 'Bakı, Azərbaycan',
         email: process.env.PLATFORM_BILLING_EMAIL || 'billing@toursales.az',
         phone: process.env.SUPPORT_PHONE || 'Təyin edilməyib',
-        iban: process.env.PLATFORM_IBAN || 'Təyin edilməyib'
+        iban: process.env.PLATFORM_BANK_IBAN || process.env.PLATFORM_IBAN || 'Təyin edilməyib'
       },
       customer: {
         id: company.id,
@@ -461,8 +686,10 @@ class SubscriptionsService {
       },
       items: [
         {
-          description: `${plan?.name || 'Abunəlik Planı'} xidməti üzrə lisenziya haqqı`,
-          period: payment.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay',
+          description: isWalletTopup
+            ? 'Platforma Vendor Balansının Artırılması (Wallet Top-up)'
+            : `${plan?.name || 'Abunəlik Planı'} xidməti üzrə lisenziya haqqı`,
+          period: isWalletTopup ? 'Birdəfəlik' : (payment.billingCycle === 'YEARLY' ? '1 İl' : '1 Ay'),
           quantity: 1,
           unitPrice: amount,
           total: amount
@@ -508,6 +735,22 @@ class SubscriptionsService {
 
     const plan = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
     if (!plan) throw ApiError.notFound('Abunəlik planı tapılmadı.');
+    if (!isSuperAdmin && plan.isActive === false) {
+      throw ApiError.badRequest('Bu abunəlik planı hazırda arxivləşdirilib və seçilə bilməz.');
+    }
+
+    let cardLast4 = payload?.cardLast4 ? String(payload.cardLast4).replace(/\D/g, '') : null;
+    if (paymentMethod === 'CARD') {
+      if (payload?.cardNumber) {
+        const digits = String(payload.cardNumber).replace(/\D/g, '');
+        if (digits.length < 12 || digits.length > 19) {
+          throw ApiError.badRequest('Kart nömrəsi düzgün formatda deyil.');
+        }
+        cardLast4 = digits.slice(-4);
+      } else if (cardLast4 && cardLast4.length !== 4) {
+        throw ApiError.badRequest('Kartın son 4 rəqəmi düzgün formatda deyil.');
+      }
+    }
 
     // 1. Ağıllı Downgrade Guard (Aktiv turlar, komanda üzvləri, promokodlar və API açarları limiti yoxlanışı)
     const targetQuotas = getPlanQuotas(plan);
@@ -553,7 +796,8 @@ class SubscriptionsService {
 
     // 2. Qiymət hesablanması
     const monthlyPrice = Number(plan.monthlyPrice || 0);
-    const yearlyDiscountFactor = 1 - (targetEntitlements.yearlyDiscountPercent ?? 20) / 100;
+    const yearlyDiscountPercent = targetEntitlements.yearlyDiscountPercent ?? 20;
+    const yearlyDiscountFactor = 1 - yearlyDiscountPercent / 100;
     let chargeAmount = 0;
     if (monthlyPrice > 0) {
       chargeAmount = billingCycle === 'YEARLY' ? Math.round(monthlyPrice * 12 * yearlyDiscountFactor) : monthlyPrice;
@@ -567,7 +811,16 @@ class SubscriptionsService {
     }
 
     const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
+    const invoiceNumber = `INV-${paymentId.replace('SPY-', '')}`;
     const txId = await generateUniqueId('TX', 'transaction');
+    const cycleLabel = billingCycle === 'YEARLY' ? `İllik -${yearlyDiscountPercent}%` : 'Aylıq';
+    const paymentReference =
+      payload?.paymentReference
+        ? String(payload.paymentReference).trim()
+        : paymentMethod === 'CARD' && cardLast4
+          ? `CARD-****${cardLast4}`
+          : null;
+    const proofUrl = payload?.proofUrl ? String(payload.proofUrl).trim() : null;
 
     // 3. Atomik İcra ($transaction daxilində balans yoxlaması və plan aktivasiyası)
     const result = await prisma.$transaction(async (tx) => {
@@ -624,11 +877,11 @@ class SubscriptionsService {
             commission: 0,
             netAmount: -chargeAmount,
             status: 'Completed',
-            description: `${plan.name} abunəlik haqqı (Balansdan ödəniş, ${billingCycle === 'YEARLY' ? 'İllik -20%' : 'Aylıq'})`
+            description: `${plan.name} abunəlik haqqı (Balansdan ödəniş, ${cycleLabel}, ${invoiceNumber}, ${paymentId})`
           }
         });
-      } else if (isSuperAdmin) {
-        // Yalnız SuperAdmin ödənişli planı birbaşa aktivləşdirə bilər
+      } else if (paymentMethod === 'CARD') {
+        // Onlayn Bank Kartı ilə ödəniş: dərhal aktivləşir (xarici kart ödənişi olduğu üçün platforma balansından çıxılmır)
         updatedCompany = await tx.company.update({
           where: { id: companyId },
           data: { planId, billingCycle, nextBillingDate },
@@ -644,12 +897,31 @@ class SubscriptionsService {
             commission: 0,
             netAmount: 0,
             status: 'Completed',
-            description: `${plan.name} abunəlik haqqı (SuperAdmin aktivasiyası, ${paymentMethod})`
+            description: `${plan.name} abunəlik haqqı (Onlayn Kart${cardLast4 ? ` *${cardLast4}` : ''}, ${cycleLabel}, ${invoiceNumber}, ${paymentId})`
+          }
+        });
+      } else if (isSuperAdmin && paymentMethod !== 'BANK_TRANSFER') {
+        // SuperAdmin birbaşa aktivləşdirməsi
+        updatedCompany = await tx.company.update({
+          where: { id: companyId },
+          data: { planId, billingCycle, nextBillingDate },
+          include: { plan: true }
+        });
+
+        await tx.transaction.create({
+          data: {
+            id: txId,
+            companyId,
+            type: 'SUBSCRIPTION',
+            amount: chargeAmount,
+            commission: 0,
+            netAmount: 0,
+            status: 'Completed',
+            description: `${plan.name} abunəlik haqqı (SuperAdmin aktivasiyası, ${paymentMethod}, ${invoiceNumber}, ${paymentId})`
           }
         });
       } else {
-        // CARD və ya BANK_TRANSFER: ödəniş təsdiqi olmadan plan dərhal yüksəldilmir!
-        // Pending statuslu abunəlik fakturası yaradılır.
+        // BANK_TRANSFER: ödəniş təsdiqi olmadan plan dərhal yüksəldilmir; Pending faktura yaradılır.
         paymentStatus = 'Pending';
 
         await tx.transaction.create({
@@ -661,7 +933,7 @@ class SubscriptionsService {
             commission: 0,
             netAmount: 0,
             status: 'Pending',
-            description: `${plan.name} abunəlik fakturası (${paymentMethod === 'CARD' ? 'Onlayn Kart' : 'Bank Köçürməsi'}, ${billingCycle === 'YEARLY' ? 'İllik -20%' : 'Aylıq'}) - Ödəniş təsdiqi gözlənilir`
+            description: `${plan.name} abunəlik fakturası (Bank Köçürməsi, ${cycleLabel}, ${invoiceNumber}, ${paymentId}) - Ödəniş təsdiqi gözlənilir`
           }
         });
       }
@@ -670,10 +942,14 @@ class SubscriptionsService {
         data: {
           id: paymentId,
           companyId,
+          type: 'SUBSCRIPTION',
           planId,
           amount: chargeAmount,
           paymentMethod,
           billingCycle,
+          invoiceNumber,
+          proofUrl,
+          paymentReference,
           status: paymentStatus,
           paymentDate: new Date(),
           dueDate: nextBillingDate
@@ -683,6 +959,7 @@ class SubscriptionsService {
       return {
         updatedCompany,
         paymentId,
+        invoiceNumber,
         paymentStatus,
         chargeAmount
       };
@@ -690,17 +967,149 @@ class SubscriptionsService {
 
     const isPending = result.paymentStatus === 'Pending';
     const successMsg = isPending
-      ? `'${plan.name}' planı üçün #${result.paymentId} nömrəli ödəniş fakturası yaradıldı. Ödəniş təsdiq edildikdən sonra abunəlik planınız aktivləşdiriləcəkdir.`
+      ? `'${plan.name}' planı üçün #${result.invoiceNumber} nömrəli ödəniş fakturası yaradıldı. Ödəniş təsdiq edildikdən sonra abunəlik planınız aktivləşdiriləcəkdir.`
       : `Abunəlik planınız uğurla '${plan.name}' (${billingCycle === 'YEARLY' ? 'İllik' : 'Aylıq'}) olaraq aktivləşdirildi.`;
 
     return {
       success: true,
       message: successMsg,
       paymentId: result.paymentId,
+      invoiceNumber: result.invoiceNumber,
       status: result.paymentStatus,
       paymentMethod,
       planActivated: !isPending,
       company: result.updatedCompany
+    };
+  }
+
+  // --- VENDOR INVOICE PROOF & CANCEL ---
+  async uploadPaymentProof(companyId, paymentId, payload = {}, actorUser = null) {
+    const payment = await prisma.subscriptionPayment.findFirst({
+      where: companyId ? { id: paymentId, companyId } : { id: paymentId }
+    });
+    if (!payment) {
+      throw ApiError.notFound('Ödəniş fakturası tapılmadı.');
+    }
+
+    if (!['Pending', 'Overdue'].includes(payment.status)) {
+      throw ApiError.badRequest('Yalnız gözləmədə və ya gecikmiş fakturalar üçün ödəniş qəbzi yüklənə bilər.');
+    }
+
+    const proofUrl = payload?.proofUrl !== undefined ? String(payload.proofUrl || '').trim() : undefined;
+    const paymentReference =
+      payload?.paymentReference !== undefined ? String(payload.paymentReference || '').trim() : undefined;
+
+    if (!proofUrl && !paymentReference) {
+      throw ApiError.badRequest('Ödəniş qəbzi linki (proofUrl) və ya ödəniş istinad nömrəsi daxil edilməlidir.');
+    }
+
+    const updateData = {};
+    if (proofUrl !== undefined) updateData.proofUrl = proofUrl || null;
+    if (paymentReference !== undefined) updateData.paymentReference = paymentReference || null;
+
+    const updated = await prisma.subscriptionPayment.update({
+      where: { id: paymentId },
+      data: updateData
+    });
+
+    await prisma.auditLog
+      .create({
+        data: {
+          id: await generateUniqueId('AUD', 'auditLog'),
+          tenantId: payment.companyId,
+          entityName: 'SubscriptionPayment',
+          entityId: paymentId,
+          action: 'UPLOAD_PAYMENT_PROOF',
+          performedBy: formatActorLabel(actorUser),
+          newValues: JSON.stringify(updateData)
+        }
+      })
+      .catch((err) => console.warn('[AuditLog] UPLOAD_PAYMENT_PROOF xətası:', err?.message));
+
+    return {
+      success: true,
+      paymentId: updated.id,
+      invoiceNumber: buildInvoiceNumber(updated),
+      status: updated.status,
+      proofUrl: updated.proofUrl,
+      paymentReference: updated.paymentReference,
+      message: 'Ödəniş təsdiq sənədi uğurla yükləndi və admin yoxlanışına göndərildi.'
+    };
+  }
+
+  async cancelPendingPayment(companyId, paymentId, actorUser = null) {
+    const result = await prisma.$transaction(async (tx) => {
+      const payment = await tx.subscriptionPayment.findFirst({
+        where: companyId ? { id: paymentId, companyId } : { id: paymentId }
+      });
+      if (!payment) {
+        throw ApiError.notFound('Faktura tapılmadı.');
+      }
+
+      const transition = await tx.subscriptionPayment.updateMany({
+        where: {
+          id: paymentId,
+          status: { in: ['Pending', 'Overdue'] }
+        },
+        data: { status: 'Cancelled' }
+      });
+
+      if (transition.count === 0) {
+        throw ApiError.badRequest('Yalnız gözləmədə olan fakturalar ləğv edilə bilər.');
+      }
+
+      let relatedTx = await tx.transaction.findFirst({
+        where: {
+          companyId: payment.companyId,
+          status: 'Pending',
+          description: { contains: paymentId }
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (!relatedTx) {
+        relatedTx = await tx.transaction.findFirst({
+          where: {
+            companyId: payment.companyId,
+            type: payment.type === 'WALLET_TOPUP' ? 'WALLET_TOPUP' : 'SUBSCRIPTION',
+            amount: payment.amount,
+            status: 'Pending'
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+      }
+
+      if (relatedTx) {
+        await tx.transaction.update({
+          where: { id: relatedTx.id },
+          data: { status: 'Cancelled' }
+        });
+      }
+
+      return payment;
+    });
+
+    await prisma.auditLog
+      .create({
+        data: {
+          id: await generateUniqueId('AUD', 'auditLog'),
+          tenantId: result.companyId,
+          entityName: 'SubscriptionPayment',
+          entityId: paymentId,
+          action: 'CANCEL_PAYMENT',
+          performedBy: formatActorLabel(actorUser),
+          oldValues: JSON.stringify({ status: result.status }),
+          newValues: JSON.stringify({ status: 'Cancelled' })
+        }
+      })
+      .catch((err) => console.warn('[AuditLog] CANCEL_PAYMENT xətası:', err?.message));
+
+    return {
+      success: true,
+      paymentId,
+      invoiceNumber: buildInvoiceNumber(result),
+      status: 'Cancelled',
+      message: 'Faktura ləğv edildi.'
     };
   }
 
@@ -734,8 +1143,11 @@ class SubscriptionsService {
 
         const billingCycle = (company.billingCycle || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
         const monthlyPrice = Number(plan.monthlyPrice || 0);
+        const planEntitlements = getPlanEntitlements(plan);
+        const yearlyDiscountPercent = planEntitlements.yearlyDiscountPercent ?? 20;
+        const yearlyFactor = 1 - yearlyDiscountPercent / 100;
         const chargeAmount = billingCycle === 'YEARLY'
-          ? Math.round(monthlyPrice * 12 * 0.8)
+          ? Math.round(monthlyPrice * 12 * yearlyFactor)
           : monthlyPrice;
         const nextDate = new Date(Math.max(now.getTime(), new Date(company.nextBillingDate || now).getTime()));
         nextDate.setDate(nextDate.getDate() + (billingCycle === 'YEARLY' ? 365 : 30));
@@ -751,6 +1163,7 @@ class SubscriptionsService {
 
         const txId = await generateUniqueId('TX', 'transaction');
         const paymentId = await generateUniqueId('SPY', 'subscriptionPayment');
+        const invoiceNumber = `INV-${paymentId.replace('SPY-', '')}`;
 
         const outcome = await prisma.$transaction(async (tx) => {
           // Atomik balans yoxlaması və çıxılması
@@ -777,7 +1190,7 @@ class SubscriptionsService {
                 commission: 0,
                 netAmount: -chargeAmount,
                 status: 'Completed',
-                description: `${plan.name} abunəlik haqqı (Avtomatik ${billingCycle === 'YEARLY' ? 'illik' : 'aylıq'} yenilənmə)`
+                description: `${plan.name} abunəlik haqqı (Avtomatik ${billingCycle === 'YEARLY' ? 'illik' : 'aylıq'} yenilənmə, ${invoiceNumber}, ${paymentId})`
               }
             });
 
@@ -785,10 +1198,12 @@ class SubscriptionsService {
               data: {
                 id: paymentId,
                 companyId: company.id,
+                type: 'SUBSCRIPTION',
                 planId: plan.id,
                 amount: chargeAmount,
                 paymentMethod: 'BALANCE',
                 billingCycle,
+                invoiceNumber,
                 status: 'Paid',
                 paymentDate: new Date(),
                 dueDate: nextDate
@@ -809,10 +1224,12 @@ class SubscriptionsService {
             data: {
               id: paymentId,
               companyId: company.id,
+              type: 'SUBSCRIPTION',
               planId: plan.id,
               amount: chargeAmount,
               paymentMethod: 'BALANCE',
               billingCycle,
+              invoiceNumber,
               status: 'Overdue',
               paymentDate: new Date(),
               dueDate: company.nextBillingDate || now
@@ -835,6 +1252,96 @@ class SubscriptionsService {
     return results;
   }
 
+  // --- SUPERADMIN INVOICE QUEUE, CONFIRM, REJECT & DIRECT PLAN ASSIGNMENT ---
+  async getAdminInvoices(filters = {}) {
+    const { status, type, companyId, search } = filters;
+    const where = {};
+
+    if (status && String(status).toUpperCase() !== 'ALL') {
+      const normalizedStatus = String(status).trim();
+      const map = {
+        PENDING: 'Pending',
+        PAID: 'Paid',
+        REJECTED: 'Rejected',
+        OVERDUE: 'Overdue',
+        CANCELLED: 'Cancelled'
+      };
+      where.status = map[normalizedStatus.toUpperCase()] || normalizedStatus;
+    }
+
+    if (type && String(type).toUpperCase() !== 'ALL') {
+      where.type = String(type).trim().toUpperCase();
+    }
+
+    if (companyId) {
+      where.companyId = String(companyId).trim();
+    }
+
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
+      where.OR = [
+        { id: { contains: q } },
+        { invoiceNumber: { contains: q } },
+        { paymentReference: { contains: q } },
+        { company: { name: { contains: q } } },
+        { plan: { name: { contains: q } } }
+      ];
+    }
+
+    const [payments, groupedCounts] = await Promise.all([
+      prisma.subscriptionPayment.findMany({
+        where,
+        include: {
+          company: { select: { id: true, name: true, email: true, voen: true } },
+          plan: { select: { id: true, name: true } }
+        },
+        orderBy: { paymentDate: 'desc' }
+      }),
+      prisma.subscriptionPayment.groupBy({
+        by: ['status'],
+        _count: { id: true }
+      })
+    ]);
+
+    const counts = { pending: 0, paid: 0, rejected: 0, total: 0 };
+    for (const row of groupedCounts) {
+      const c = row._count.id || 0;
+      counts.total += c;
+      if (row.status === 'Pending' || row.status === 'Overdue') counts.pending += c;
+      else if (row.status === 'Paid') counts.paid += c;
+      else if (row.status === 'Rejected') counts.rejected += c;
+    }
+
+    const invoices = payments.map((p) => {
+      const isWalletTopup = p.type === 'WALLET_TOPUP';
+      return {
+        id: p.id,
+        invoiceNumber: buildInvoiceNumber(p),
+        type: p.type || 'SUBSCRIPTION',
+        companyId: p.companyId,
+        companyName: p.company?.name || 'Bilinməyən Şirkət',
+        companyEmail: p.company?.email || null,
+        companyVoen: p.company?.voen || null,
+        planId: p.planId || null,
+        planName: isWalletTopup ? 'Balans Artımı (Top-up)' : (p.plan?.name || 'Abunəlik Planı'),
+        amount: Number(p.amount || 0),
+        currency: 'AZN',
+        paymentMethod: p.paymentMethod || 'BANK_TRANSFER',
+        billingCycle: p.billingCycle || 'MONTHLY',
+        status: p.status,
+        proofUrl: p.proofUrl || null,
+        paymentReference: p.paymentReference || null,
+        approvedBy: p.approvedBy || null,
+        approvedAt: p.approvedAt || null,
+        rejectedReason: p.rejectedReason || null,
+        paymentDate: p.paymentDate,
+        dueDate: p.dueDate
+      };
+    });
+
+    return { invoices, counts };
+  }
+
   async confirmPendingPayment(paymentId, adminUser) {
     const payment = await prisma.subscriptionPayment.findUnique({
       where: { id: paymentId },
@@ -849,86 +1356,431 @@ class SubscriptionsService {
       throw ApiError.badRequest('Yalnız gözləmədə və ya gecikmiş statuslu ödənişlər təsdiqlənə bilər.');
     }
 
+    const now = new Date();
+    const adminLabel = formatActorLabel(adminUser);
+    const isWalletTopup = payment.type === 'WALLET_TOPUP';
+    const amountNum = Number(payment.amount || 0);
+    const invoiceNumber = buildInvoiceNumber(payment);
+
     const billingCycle = (payment.billingCycle || 'MONTHLY').toUpperCase() === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
     const nextBillingDate = new Date();
     nextBillingDate.setDate(nextBillingDate.getDate() + (billingCycle === 'YEARLY' ? 365 : 30));
 
     const result = await prisma.$transaction(async (tx) => {
-      const updatedPayment = await tx.subscriptionPayment.update({
-        where: { id: paymentId },
+      const transition = await tx.subscriptionPayment.updateMany({
+        where: {
+          id: paymentId,
+          status: { in: ['Pending', 'Overdue'] }
+        },
         data: {
           status: 'Paid',
-          paymentDate: new Date(),
-          dueDate: nextBillingDate
+          approvedBy: adminLabel,
+          approvedAt: now,
+          paymentDate: now,
+          ...(isWalletTopup ? {} : { dueDate: nextBillingDate })
         }
       });
 
-      const updatedCompany = await tx.company.update({
-        where: { id: payment.companyId },
-        data: {
-          planId: payment.planId,
-          billingCycle,
-          nextBillingDate
-        },
+      if (transition.count === 0) {
+        throw ApiError.badRequest('Bu ödəniş artıq emal edilib.');
+      }
+
+      const updatedPayment = await tx.subscriptionPayment.findUnique({
+        where: { id: paymentId },
         include: { plan: true }
       });
 
-      const existingPendingTx = await tx.transaction.findFirst({
-        where: {
-          companyId: payment.companyId,
-          type: 'SUBSCRIPTION',
-          amount: payment.amount,
-          status: 'Pending'
-        },
-        orderBy: { createdAt: 'desc' }
-      });
-
-      if (existingPendingTx) {
-        await tx.transaction.update({
-          where: { id: existingPendingTx.id },
+      let updatedCompany;
+      if (isWalletTopup) {
+        updatedCompany = await tx.company.update({
+          where: { id: payment.companyId },
           data: {
-            status: 'Completed',
-            description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${paymentId}, Admin təsdiqi: ${adminUser?.email || adminUser?.id || 'SuperAdmin'})`
-          }
+            availableBalance: { increment: amountNum }
+          },
+          include: { plan: true }
         });
-      } else {
-        const existingCompletedTx = await tx.transaction.findFirst({
+
+        let existingPendingTx = await tx.transaction.findFirst({
           where: {
             companyId: payment.companyId,
-            type: 'SUBSCRIPTION',
-            amount: payment.amount,
-            status: 'Completed',
+            type: 'WALLET_TOPUP',
+            status: 'Pending',
             description: { contains: paymentId }
-          }
+          },
+          orderBy: { createdAt: 'desc' }
         });
 
-        if (!existingCompletedTx) {
+        if (!existingPendingTx) {
+          existingPendingTx = await tx.transaction.findFirst({
+            where: {
+              companyId: payment.companyId,
+              type: 'WALLET_TOPUP',
+              amount: payment.amount,
+              status: 'Pending'
+            },
+            orderBy: { createdAt: 'desc' }
+          });
+        }
+
+        if (existingPendingTx) {
+          await tx.transaction.update({
+            where: { id: existingPendingTx.id },
+            data: {
+              status: 'Completed',
+              netAmount: amountNum,
+              description: `Balans artımı təsdiqləndi (${invoiceNumber}, ${paymentId}, Admin təsdiqi: ${adminLabel})`
+            }
+          });
+        } else {
           const txId = await generateUniqueId('TX', 'transaction');
           await tx.transaction.create({
             data: {
               id: txId,
               companyId: payment.companyId,
-              type: 'SUBSCRIPTION',
-              amount: Number(payment.amount),
+              type: 'WALLET_TOPUP',
+              amount: amountNum,
               commission: 0,
-              netAmount: 0,
+              netAmount: amountNum,
               status: 'Completed',
-              description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${paymentId}, Admin təsdiqi: ${adminUser?.email || adminUser?.id || 'SuperAdmin'})`
+              description: `Balans artımı təsdiqləndi (${invoiceNumber}, ${paymentId}, Admin təsdiqi: ${adminLabel})`
             }
           });
         }
+
+        if (amountNum > 0) {
+          const accounts = await ledgerService.getOrCreateCompanyAccounts(payment.companyId, tx);
+          const assetAccount = accounts.find((a) => a.type === 'ASSET');
+          const liabilityAccount = accounts.find((a) => a.type === 'LIABILITY');
+          if (assetAccount && liabilityAccount) {
+            const usedIds = new Set();
+            const journalId = await generateDistinctLedgerId('JRN', 'ledgerEntry', usedIds);
+            const debitId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+            const creditId = await generateDistinctLedgerId('LE', 'ledgerEntry', usedIds);
+            const amtDec = new Prisma.Decimal(amountNum.toFixed(4));
+            const zero = new Prisma.Decimal('0.0000');
+
+            await tx.ledgerEntry.create({
+              data: {
+                id: debitId,
+                journalId,
+                accountId: assetAccount.id,
+                entryType: 'DEBIT',
+                debit: amtDec,
+                credit: zero,
+                currency: 'AZN',
+                referenceType: 'WALLET_TOPUP',
+                referenceId: paymentId,
+                description: `Vendor balans artımı bank təsdiqi (Asset): ${amtDec.toFixed(2)} AZN (${invoiceNumber})`
+              }
+            });
+            await tx.ledgerEntry.create({
+              data: {
+                id: creditId,
+                journalId,
+                accountId: liabilityAccount.id,
+                entryType: 'CREDIT',
+                debit: zero,
+                credit: amtDec,
+                currency: 'AZN',
+                referenceType: 'WALLET_TOPUP',
+                referenceId: paymentId,
+                description: `Vendor əlçatan balans artırıldı (Liability): ${amtDec.toFixed(2)} AZN (${invoiceNumber})`
+              }
+            });
+          }
+        }
+      } else {
+        updatedCompany = await tx.company.update({
+          where: { id: payment.companyId },
+          data: {
+            planId: payment.planId,
+            billingCycle,
+            nextBillingDate
+          },
+          include: { plan: true }
+        });
+
+        let existingPendingTx = await tx.transaction.findFirst({
+          where: {
+            companyId: payment.companyId,
+            type: 'SUBSCRIPTION',
+            status: 'Pending',
+            description: { contains: paymentId }
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+
+        if (!existingPendingTx) {
+          existingPendingTx = await tx.transaction.findFirst({
+            where: {
+              companyId: payment.companyId,
+              type: 'SUBSCRIPTION',
+              amount: payment.amount,
+              status: 'Pending'
+            },
+            orderBy: { createdAt: 'desc' }
+          });
+        }
+
+        if (existingPendingTx) {
+          await tx.transaction.update({
+            where: { id: existingPendingTx.id },
+            data: {
+              status: 'Completed',
+              description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${invoiceNumber}, ${paymentId}, Admin təsdiqi: ${adminLabel})`
+            }
+          });
+        } else {
+          const existingCompletedTx = await tx.transaction.findFirst({
+            where: {
+              companyId: payment.companyId,
+              type: 'SUBSCRIPTION',
+              amount: payment.amount,
+              status: 'Completed',
+              description: { contains: paymentId }
+            }
+          });
+
+          if (!existingCompletedTx) {
+            const txId = await generateUniqueId('TX', 'transaction');
+            await tx.transaction.create({
+              data: {
+                id: txId,
+                companyId: payment.companyId,
+                type: 'SUBSCRIPTION',
+                amount: amountNum,
+                commission: 0,
+                netAmount: 0,
+                status: 'Completed',
+                description: `${payment.plan?.name || 'Abunəlik Planı'} abunəlik haqqı (${invoiceNumber}, ${paymentId}, Admin təsdiqi: ${adminLabel})`
+              }
+            });
+          }
+        }
       }
 
+      await tx.auditLog.create({
+        data: {
+          id: await generateUniqueId('AUD', 'auditLog'),
+          tenantId: payment.companyId,
+          entityName: 'SubscriptionPayment',
+          entityId: paymentId,
+          action: 'CONFIRM_PAYMENT',
+          performedBy: adminLabel,
+          oldValues: JSON.stringify({ status: payment.status }),
+          newValues: JSON.stringify({
+            status: 'Paid',
+            type: payment.type,
+            amount: amountNum,
+            invoiceNumber,
+            ...(isWalletTopup
+              ? { availableBalance: Number(updatedCompany.availableBalance || 0) }
+              : { planId: payment.planId, billingCycle })
+          })
+        }
+      });
+
       return { payment: updatedPayment, company: updatedCompany };
+    });
+
+    await notifyCompanyBillingEvent(payment.companyId, {
+      type: isWalletTopup ? 'WALLET_TOPUP_APPROVED' : 'SUBSCRIPTION_APPROVED',
+      title: isWalletTopup ? 'Balans artımı təsdiqləndi' : 'Abunəlik fakturası təsdiqləndi',
+      message: isWalletTopup
+        ? `#${invoiceNumber} nömrəli ${amountNum.toFixed(2)} AZN balans artımı təsdiqləndi və balansınıza əlavə edildi.`
+        : `#${invoiceNumber} nömrəli ödəniş təsdiqləndi və '${payment.plan?.name || 'Abunəlik'}' planınız aktivləşdirildi.`
     });
 
     return {
       success: true,
       paymentId: result.payment.id,
+      invoiceNumber,
+      type: result.payment.type,
       status: result.payment.status,
-      billingCycle,
-      nextBillingDate,
+      approvedBy: result.payment.approvedBy,
+      approvedAt: result.payment.approvedAt,
+      billingCycle: isWalletTopup ? null : billingCycle,
+      nextBillingDate: isWalletTopup ? null : nextBillingDate,
+      availableBalance: Number(result.company.availableBalance || 0),
       company: result.company
+    };
+  }
+
+  async rejectPendingPayment(paymentId, reason, adminUser) {
+    const payment = await prisma.subscriptionPayment.findUnique({
+      where: { id: paymentId },
+      include: { plan: true, company: true }
+    });
+
+    if (!payment) {
+      throw ApiError.notFound('Faktura tapılmadı.');
+    }
+
+    if (!['Pending', 'Overdue'].includes(payment.status)) {
+      throw ApiError.badRequest('Yalnız gözləmədə və ya gecikmiş statuslu fakturalar rədd edilə bilər.');
+    }
+
+    const cleanReason = String(reason || '').trim() || 'Admin tərəfindən rədd edildi';
+    const adminLabel = formatActorLabel(adminUser);
+    const now = new Date();
+    const invoiceNumber = buildInvoiceNumber(payment);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const transition = await tx.subscriptionPayment.updateMany({
+        where: {
+          id: paymentId,
+          status: { in: ['Pending', 'Overdue'] }
+        },
+        data: {
+          status: 'Rejected',
+          rejectedReason: cleanReason,
+          approvedBy: adminLabel,
+          approvedAt: now
+        }
+      });
+
+      if (transition.count === 0) {
+        throw ApiError.badRequest('Bu faktura artıq emal edilib.');
+      }
+
+      let relatedTx = await tx.transaction.findFirst({
+        where: {
+          companyId: payment.companyId,
+          status: 'Pending',
+          description: { contains: paymentId }
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (!relatedTx) {
+        relatedTx = await tx.transaction.findFirst({
+          where: {
+            companyId: payment.companyId,
+            type: payment.type === 'WALLET_TOPUP' ? 'WALLET_TOPUP' : 'SUBSCRIPTION',
+            amount: payment.amount,
+            status: 'Pending'
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+      }
+
+      if (relatedTx) {
+        await tx.transaction.update({
+          where: { id: relatedTx.id },
+          data: {
+            status: 'Rejected',
+            description: `${relatedTx.description || ''} | Rədd səbəbi: ${cleanReason}`.trim()
+          }
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          id: await generateUniqueId('AUD', 'auditLog'),
+          tenantId: payment.companyId,
+          entityName: 'SubscriptionPayment',
+          entityId: paymentId,
+          action: 'REJECT_PAYMENT',
+          performedBy: adminLabel,
+          oldValues: JSON.stringify({ status: payment.status }),
+          newValues: JSON.stringify({ status: 'Rejected', rejectedReason: cleanReason, invoiceNumber })
+        }
+      });
+
+      return tx.subscriptionPayment.findUnique({ where: { id: paymentId } });
+    });
+
+    await notifyCompanyBillingEvent(payment.companyId, {
+      type: 'INVOICE_REJECTED',
+      title: 'Ödəniş fakturası rədd edildi',
+      message: `#${invoiceNumber} nömrəli ödəniş rədd edildi. Səbəb: ${cleanReason}`
+    });
+
+    return {
+      success: true,
+      paymentId: updated.id,
+      invoiceNumber,
+      status: updated.status,
+      rejectedReason: updated.rejectedReason,
+      approvedBy: updated.approvedBy,
+      approvedAt: updated.approvedAt,
+      message: 'Faktura rədd edildi.'
+    };
+  }
+
+  async assignCompanyPlan({ companyId, planId, billingCycle = 'MONTHLY', reason } = {}, adminUser) {
+    if (!companyId || !planId) {
+      throw ApiError.badRequest('Şirkət ID və Plan ID tələb olunur.');
+    }
+
+    const normalizedCycle = String(billingCycle || 'MONTHLY').toUpperCase();
+    if (!['MONTHLY', 'YEARLY'].includes(normalizedCycle)) {
+      throw ApiError.badRequest('Keçərsiz ödəniş dövrü.');
+    }
+
+    const [company, plan] = await Promise.all([
+      prisma.company.findUnique({ where: { id: companyId }, include: { plan: true } }),
+      prisma.subscriptionPlan.findUnique({ where: { id: planId } })
+    ]);
+
+    if (!company || company.deletedAt) throw ApiError.notFound('Şirkət tapılmadı.');
+    if (!plan) throw ApiError.notFound('Abunəlik planı tapılmadı.');
+
+    const nextBillingDate = new Date();
+    if (normalizedCycle === 'YEARLY') {
+      nextBillingDate.setFullYear(nextBillingDate.getFullYear() + 1);
+    } else {
+      nextBillingDate.setDate(nextBillingDate.getDate() + 30);
+    }
+
+    const adminLabel = formatActorLabel(adminUser);
+
+    const updatedCompany = await prisma.$transaction(async (tx) => {
+      const updated = await tx.company.update({
+        where: { id: companyId },
+        data: {
+          planId,
+          billingCycle: normalizedCycle,
+          nextBillingDate
+        },
+        include: { plan: true }
+      });
+
+      await tx.auditLog.create({
+        data: {
+          id: await generateUniqueId('AUD', 'auditLog'),
+          tenantId: companyId,
+          entityName: 'Company',
+          entityId: companyId,
+          action: 'ASSIGN_SUBSCRIPTION_PLAN',
+          performedBy: adminLabel,
+          oldValues: JSON.stringify({
+            planId: company.planId,
+            planName: company.plan?.name || null,
+            billingCycle: company.billingCycle
+          }),
+          newValues: JSON.stringify({
+            planId: plan.id,
+            planName: plan.name,
+            billingCycle: normalizedCycle,
+            reason: reason ? String(reason).trim() : null
+          })
+        }
+      });
+
+      return updated;
+    });
+
+    await notifyCompanyBillingEvent(companyId, {
+      type: 'SUBSCRIPTION_ASSIGNED',
+      title: 'Abunəlik planı yeniləndi',
+      message: `Platforma administratoru şirkətinizin abunəlik planını '${plan.name}' (${normalizedCycle === 'YEARLY' ? 'İllik' : 'Aylıq'}) olaraq təyin etdi.`
+    });
+
+    return {
+      success: true,
+      message: `Şirkətə '${plan.name}' planı uğurla təyin edildi.`,
+      company: updatedCompany
     };
   }
 }

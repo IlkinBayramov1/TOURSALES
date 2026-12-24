@@ -326,6 +326,100 @@
   color: #0369a1;
 }
 
+.invite-fresh-link-banner {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.invite-fresh-link-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #065f46;
+  font-size: 13.5px;
+}
+
+.invite-fresh-link-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 280px;
+  max-width: 520px;
+}
+
+.invite-fresh-link-controls input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #6ee7b7;
+  background: #ffffff;
+  font-family: monospace;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.invite-banner-dismiss {
+  background: none;
+  border: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #047857;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.invite-expiry-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.invite-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.invite-status-pill.pending {
+  background: #fefce8;
+  color: #a16207;
+  border-color: #fde68a;
+}
+
+.invite-status-pill.accepted {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.invite-status-pill.expired {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.invite-status-pill.revoked {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
 @media (max-width: 768px) {
   .team-page {
     padding: 20px 16px;

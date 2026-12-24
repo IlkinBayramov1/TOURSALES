@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { User, LoginPayload } from '@toursales/types';
 import { adminAxiosClient, adminStorage } from '../api/adminAxiosClient';
 import { ADMIN_ENDPOINTS } from '../api/adminEndpoints';
@@ -9,19 +9,37 @@ export interface LoginResult {
   tempToken?: string;
 }
 
+const ADMIN_STAFF_ROLES = ['SuperAdmin', 'SupportLead', 'SupportAgent'];
+
+const parseDepts = (raw: unknown): string[] => {
+  if (Array.isArray(raw)) return raw.map((d) => String(d).toUpperCase());
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((d) => String(d).toUpperCase()) : [];
+  } catch {
+    return [];
+  }
+};
+
 interface AdminAuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isSuperAdmin: boolean;
+  isSupportLead: boolean;
+  isSupportAgent: boolean;
+  supportDepartments: string[];
+  refundApprovalLimit: number | null;
   login: (payload: LoginPayload) => Promise<LoginResult>;
-  verify2FA: (tempToken: string, code: string) => Promise<void>;
+  verify2FA: (tempToken: string, code: string) => Promise<User>;
   logout: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
 
-const SUPERADMIN_ROLE_ERROR = 'Bu panel yalnız SuperAdmin səlahiyyətli istifadəçilər üçündür.';
+const SUPERADMIN_ROLE_ERROR = 'Bu panel yalnız SuperAdmin və ya Support heyəti üçündür.';
 
 export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -38,7 +56,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const res = await adminAxiosClient.get(ADMIN_ENDPOINTS.AUTH.ME);
         const userData = res.data?.data?.user || res.data?.data || res.data;
-        if (userData?.role !== 'SuperAdmin') {
+        if (!ADMIN_STAFF_ROLES.includes(userData?.role)) {
           adminStorage.clear();
           setToken(null);
           setUser(null);
@@ -58,7 +76,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [token]);
 
   const completeSession = (accessToken: string, refreshToken: string | undefined, loggedUser: User) => {
-    if (loggedUser?.role !== 'SuperAdmin') {
+    if (!ADMIN_STAFF_ROLES.includes(loggedUser?.role)) {
       throw new Error(SUPERADMIN_ROLE_ERROR);
     }
     adminStorage.setToken(accessToken);
@@ -92,7 +110,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
-  const verify2FA = async (tempToken: string, code: string): Promise<void> => {
+  const verify2FA = async (tempToken: string, code: string): Promise<User> => {
     try {
       const res = await adminAxiosClient.post(ADMIN_ENDPOINTS.AUTH.VERIFY_2FA, {
         tempToken,
@@ -107,6 +125,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       completeSession(accessToken, data?.refreshToken, loggedUser);
+      return loggedUser;
     } catch (apiError: unknown) {
       throw new Error(getApiErrorMessage(apiError, '2FA kodu yanlışdır'));
     }
@@ -126,6 +145,15 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  const isSuperAdmin = user?.role === 'SuperAdmin';
+  const isSupportLead = user?.role === 'SupportLead';
+  const isSupportAgent = user?.role === 'SupportAgent';
+  const supportDepartments = useMemo(() => parseDepts(user?.supportDepartments), [user?.supportDepartments]);
+  const refundApprovalLimit =
+    user?.refundApprovalLimit !== null && user?.refundApprovalLimit !== undefined && user?.refundApprovalLimit !== ''
+      ? Number(user.refundApprovalLimit)
+      : null;
+
   return (
     <AdminAuthContext.Provider
       value={{
@@ -133,6 +161,11 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         token,
         isAuthenticated: !!user && !!token,
         isLoading,
+        isSuperAdmin,
+        isSupportLead,
+        isSupportAgent,
+        supportDepartments,
+        refundApprovalLimit,
         login,
         verify2FA,
         logout,

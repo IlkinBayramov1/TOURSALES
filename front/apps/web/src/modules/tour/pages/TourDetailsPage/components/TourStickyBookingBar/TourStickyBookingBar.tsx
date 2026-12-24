@@ -1,21 +1,53 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { ShieldCheck, Calendar, Users, ChevronDown, QrCode, Clock, ArrowRight, Tag, Check, AlertCircle, Sparkles, UserPlus, Zap, Flame, PlaneTakeoff } from 'lucide-react';
-import { Tour } from '@toursales/types';
+import { ShieldCheck, Calendar, Users, ChevronDown, QrCode, Clock, ArrowRight, Tag, Check, AlertCircle, Sparkles, UserPlus, Zap, Flame, PlaneTakeoff, Layers, Hotel, Star } from 'lucide-react';
+import { Tour, SeriesDepartureItem } from '@toursales/types';
 import { useCurrency } from '@/shared/context/CurrencyContext';
 import { useAuth } from '@/shared/context/AuthContext';
-import { formatDate } from '@/shared/utils/formatters';
+import { AZ_MONTHS_SHORT, formatDate } from '@/shared/utils/formatters';
 import { campaignApi } from '@/modules/campaign/api/campaignApi';
 import { tourApi } from '@/modules/tour/api/tourApi';
 import { useToast } from '@/shared/context/ToastContext';
 import { parseApiError } from '@/shared/api/errorHandler';
+import {
+  formatHotelOptionLabel,
+  getHotelOptionPrice,
+  getPackageEffectivePrice,
+  getPackageInclusions,
+  getSortedHotelOptions,
+  getSortedPackages,
+  isForeignHotelSelectionTour,
+  isPackageTour,
+  resolveSelectedHotelOption,
+  resolveSelectedPackage,
+} from '@/modules/tour/utils/packageHelpers';
 import './TourStickyBookingBar.css';
 
 interface TourStickyBookingBarProps {
   tour: Tour;
+  selectedPackageId?: string;
+  onSelectPackage?: (packageId: string) => void;
 }
 
-export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour }) => {
+const INACTIVE_DEPARTURE_STATUSES = new Set([
+  'DRAFT',
+  'ARCHIVED',
+  'CANCELLED',
+  'DEACTIVE',
+]);
+
+const formatShortAzDate = (dateString?: string | Date | null): string => {
+  if (!dateString) return '';
+  const date = typeof dateString === 'string' ? new Date(dateString) : dateString;
+  if (!date || isNaN(date.getTime())) return '';
+  return `${date.getDate()} ${AZ_MONTHS_SHORT[date.getMonth()]}`;
+};
+
+export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({
+  tour,
+  selectedPackageId: controlledPackageId,
+  onSelectPackage,
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -44,6 +76,59 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
   const [waitingListJoined, setWaitingListJoined] = useState(false);
   const [waitingListLoading, setWaitingListLoading] = useState(false);
 
+  // Multi-date series departures (current departure + active siblings)
+  const seriesDepartures = useMemo<SeriesDepartureItem[]>(() => {
+    if (!Array.isArray(tour.seriesDepartures) || tour.seriesDepartures.length === 0) {
+      return [];
+    }
+
+    const byId = new Map<string, SeriesDepartureItem>();
+    for (const dep of tour.seriesDepartures) {
+      if (!dep?.id) continue;
+      const statusUpper = String(dep.status || '').trim().toUpperCase();
+      if (dep.id !== tour.id && statusUpper && INACTIVE_DEPARTURE_STATUSES.has(statusUpper)) {
+        continue;
+      }
+      byId.set(dep.id, dep);
+    }
+
+    const existingCurrent = byId.get(tour.id);
+    byId.set(tour.id, {
+      id: tour.id,
+      startDate: tour.startDate || existingCurrent?.startDate || '',
+      endDate: tour.endDate ?? existingCurrent?.endDate ?? null,
+      availableSeats: tour.availableSeats ?? existingCurrent?.availableSeats ?? 0,
+      sellableCapacity: tour.capacity ?? existingCurrent?.sellableCapacity,
+      busCapacity: tour.busCapacity ?? existingCurrent?.busCapacity,
+      price: tour.basePrice ?? tour.price ?? existingCurrent?.price ?? 0,
+      dynamicPrice: tour.dynamicPrice ?? tour.price ?? existingCurrent?.dynamicPrice,
+      status: tour.status ?? existingCurrent?.status,
+    });
+
+    const sorted = Array.from(byId.values()).sort((a, b) => {
+      const ta = a.startDate ? new Date(a.startDate).getTime() : Number.MAX_SAFE_INTEGER;
+      const tb = b.startDate ? new Date(b.startDate).getTime() : Number.MAX_SAFE_INTEGER;
+      if (Number.isNaN(ta) && Number.isNaN(tb)) return 0;
+      if (Number.isNaN(ta)) return 1;
+      if (Number.isNaN(tb)) return -1;
+      return ta - tb;
+    });
+
+    return sorted.length > 1 ? sorted : [];
+  }, [
+    tour.seriesDepartures,
+    tour.id,
+    tour.startDate,
+    tour.endDate,
+    tour.availableSeats,
+    tour.capacity,
+    tour.busCapacity,
+    tour.basePrice,
+    tour.price,
+    tour.dynamicPrice,
+    tour.status,
+  ]);
+
   // Promo Code State
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
@@ -53,9 +138,79 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
   const [promoError, setPromoError] = useState<string | null>(null);
   const [promoSuccessMsg, setPromoSuccessMsg] = useState<string | null>(null);
 
+  // Reset per-departure interactive state when navigating between sibling dates
+  useEffect(() => {
+    setWaitingListJoined(false);
+    setAppliedPromo(null);
+    setPromoMeta(null);
+    setDiscountAmount(0);
+    setPromoInput('');
+    setPromoError(null);
+    setPromoSuccessMsg(null);
+  }, [tour.id]);
+
+  // Keep passengerCount within live available seat bounds
+  useEffect(() => {
+    setPassengerCount((prev) => Math.min(maxSelectableSeats, Math.max(1, prev)));
+  }, [maxSelectableSeats]);
+
+  // Package selection state (supports controlled prop synced with TourInclusionsCard or standalone fallback)
+  const isPackagesMode = isPackageTour(tour);
+  const sortedPackages = useMemo(() => getSortedPackages(tour), [tour]);
+  const [internalPackageId, setInternalPackageId] = useState<string>('');
+  const activePackageId = controlledPackageId !== undefined && controlledPackageId !== ''
+    ? controlledPackageId
+    : internalPackageId;
+  const selectedPackage = useMemo(
+    () => (isPackagesMode ? resolveSelectedPackage(tour, activePackageId) : null),
+    [isPackagesMode, tour, activePackageId]
+  );
+
+  useEffect(() => {
+    if (!isPackagesMode || sortedPackages.length === 0) {
+      setInternalPackageId('');
+      return;
+    }
+    const resolved = resolveSelectedPackage(tour, activePackageId);
+    if (resolved && resolved.id !== internalPackageId) {
+      setInternalPackageId(resolved.id);
+    }
+  }, [isPackagesMode, sortedPackages, tour, activePackageId, internalPackageId]);
+
+  // Foreign multi-hotel selection state
+  const isForeignHotelsMode = isForeignHotelSelectionTour(tour);
+  const sortedHotelOptions = useMemo(() => getSortedHotelOptions(tour), [tour]);
+  const [internalHotelId, setInternalHotelId] = useState<string>('');
+  const activeHotelId = controlledPackageId !== undefined && controlledPackageId !== ''
+    ? controlledPackageId
+    : internalHotelId;
+  const selectedHotel = useMemo(
+    () => (isForeignHotelsMode ? resolveSelectedHotelOption(tour, activeHotelId) : null),
+    [isForeignHotelsMode, tour, activeHotelId]
+  );
+
+  useEffect(() => {
+    if (!isForeignHotelsMode || sortedHotelOptions.length === 0) {
+      setInternalHotelId('');
+      return;
+    }
+    const resolved = resolveSelectedHotelOption(tour, activeHotelId);
+    if (resolved && resolved.id !== internalHotelId) {
+      setInternalHotelId(resolved.id);
+    }
+  }, [isForeignHotelsMode, sortedHotelOptions, tour, activeHotelId, internalHotelId]);
+
   // Smart Yield Pricing Calculation
-  const basePrice = tour.basePrice ?? tour.price ?? 0;
-  const unitPrice = tour.dynamicPrice ?? tour.price ?? basePrice;
+  const basePrice = isPackagesMode && selectedPackage
+    ? Number(selectedPackage.price ?? 0)
+    : isForeignHotelsMode && selectedHotel
+    ? getHotelOptionPrice(selectedHotel)
+    : (tour.basePrice ?? tour.price ?? 0);
+  const unitPrice = isPackagesMode && selectedPackage
+    ? getPackageEffectivePrice(selectedPackage)
+    : isForeignHotelsMode && selectedHotel
+    ? getHotelOptionPrice(selectedHotel)
+    : (tour.dynamicPrice ?? tour.price ?? basePrice);
   const hasEarlyBirdDiscount = unitPrice < basePrice;
   const isSurge = unitPrice > basePrice;
   const discountPercent = hasEarlyBirdDiscount && basePrice > 0
@@ -100,13 +255,62 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
     }
   };
 
-  const handleRemovePromo = () => {
+  const handleRemovePromo = useCallback(() => {
     setAppliedPromo(null);
     setPromoMeta(null);
     setDiscountAmount(0);
     setPromoInput('');
     setPromoSuccessMsg(null);
     setPromoError(null);
+  }, []);
+
+  const revalidatePromoForSubtotal = useCallback(
+    async (newSubtotal: number) => {
+      if (!appliedPromo) return;
+      try {
+        const res = await campaignApi.validatePromoCode(appliedPromo, newSubtotal, tour.id);
+        if ((res?.success || res?.status === 'success') && res?.data) {
+          setDiscountAmount(Number(res.data.discountAmount ?? res.discountAmount ?? 0));
+          setPromoError(null);
+        } else {
+          handleRemovePromo();
+        }
+      } catch (err: any) {
+        if (err?.response?.status === 400 || err?.response?.status === 404) {
+          const msg = parseApiError(err, 'Promo kod seçilmiş məbləğ üçün keçərli deyil');
+          handleRemovePromo();
+          setPromoError(msg);
+        } else if (promoMeta?.discountType === 'PERCENTAGE' && promoMeta.discountValue) {
+          setDiscountAmount(Math.round(newSubtotal * (promoMeta.discountValue / 100) * 100) / 100);
+        } else if (promoMeta?.discountType === 'FIXED' && promoMeta.discountValue) {
+          setDiscountAmount(Math.min(newSubtotal, promoMeta.discountValue));
+        } else {
+          handleRemovePromo();
+        }
+      }
+    },
+    [appliedPromo, tour.id, promoMeta, handleRemovePromo]
+  );
+
+  const activeSelectedOptionId = selectedPackage?.id ?? selectedHotel?.id;
+  const prevSelectedPkgIdRef = useRef<string | undefined>(activeSelectedOptionId);
+  useEffect(() => {
+    if (prevSelectedPkgIdRef.current !== activeSelectedOptionId) {
+      prevSelectedPkgIdRef.current = activeSelectedOptionId;
+      if (appliedPromo) {
+        revalidatePromoForSubtotal(unitPrice * passengerCount);
+      }
+    }
+  }, [activeSelectedOptionId, appliedPromo, unitPrice, passengerCount, revalidatePromoForSubtotal]);
+
+  const handleSelectPackage = (pkgId: string) => {
+    setInternalPackageId(pkgId);
+    onSelectPackage?.(pkgId);
+  };
+
+  const handleSelectHotel = (hotelId: string) => {
+    setInternalHotelId(hotelId);
+    onSelectPackage?.(hotelId);
   };
 
   const handleJoinWaitingList = async () => {
@@ -129,35 +333,18 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
   const handlePassengerChange = async (val: number) => {
     setPassengerCount(val);
     if (!appliedPromo) return;
-
-    const newSubtotal = val * unitPrice;
-    try {
-      const res = await campaignApi.validatePromoCode(appliedPromo, newSubtotal, tour.id);
-      if ((res?.success || res?.status === 'success') && res?.data) {
-        setDiscountAmount(Number(res.data.discountAmount ?? res.discountAmount ?? 0));
-        setPromoError(null);
-      } else {
-        handleRemovePromo();
-      }
-    } catch (err: any) {
-      if (err?.response?.status === 400 || err?.response?.status === 404) {
-        const msg = parseApiError(err, 'Promo kod seçilmiş məbləğ üçün keçərli deyil');
-        handleRemovePromo();
-        setPromoError(msg);
-      } else if (promoMeta?.discountType === 'PERCENTAGE' && promoMeta.discountValue) {
-        setDiscountAmount(Math.round(newSubtotal * (promoMeta.discountValue / 100) * 100) / 100);
-      } else if (promoMeta?.discountType === 'FIXED' && promoMeta.discountValue) {
-        setDiscountAmount(Math.min(newSubtotal, promoMeta.discountValue));
-      } else {
-        handleRemovePromo();
-      }
-    }
+    await revalidatePromoForSubtotal(val * unitPrice);
   };
 
   const handleBookNow = () => {
     const params = new URLSearchParams();
     params.set('pax', passengerCount.toString());
     if (appliedPromo) params.set('promo', appliedPromo);
+    if (isPackagesMode && selectedPackage) {
+      params.set('packageId', selectedPackage.id);
+    } else if (isForeignHotelsMode && selectedHotel) {
+      params.set('packageId', selectedHotel.id);
+    }
     navigate(`/booking/${tour.id}?${params.toString()}`);
   };
 
@@ -207,6 +394,158 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
           </span>
         ) : null}
       </div>
+
+      {/* Series Departures Selector Strip */}
+      {seriesDepartures.length > 1 && (
+        <div className="web-sticky-series-section">
+          <div className="web-sticky-series-header">
+            <span className="web-sticky-series-label">
+              <Calendar size={13} /> Digər Çıxış Tarixləri
+            </span>
+            <span className="web-sticky-series-count">{seriesDepartures.length} tarix</span>
+          </div>
+          <div className="web-sticky-series-list" role="listbox" aria-label="Digər Çıxış Tarixləri">
+            {seriesDepartures.map((dep) => {
+              const isCurrent = dep.id === tour.id;
+              const depAvailable = Math.max(0, Number(dep.availableSeats ?? 0));
+              const isDepSoldOut = depAvailable <= 0;
+              const isDepLowSeats = depAvailable > 0 && depAvailable <= 5;
+              const shortDate = formatShortAzDate(dep.startDate) || 'Tarix';
+              const tooltipDate = formatDate(dep.startDate) || shortDate;
+
+              return (
+                <button
+                  key={dep.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isCurrent}
+                  onClick={() => {
+                    if (!isCurrent) {
+                      navigate(`/tours/${dep.id}`);
+                    }
+                  }}
+                  className={`web-sticky-series-chip ${isCurrent ? 'active' : ''} ${
+                    isDepSoldOut ? 'sold-out' : ''
+                  }`}
+                  title={`${tooltipDate} • ${
+                    isDepSoldOut ? 'Yerlər dolub' : `${depAvailable} boş yer`
+                  }`}
+                >
+                  <span className="web-sticky-series-date">{shortDate}</span>
+                  <span
+                    className={`web-sticky-series-seats ${isDepLowSeats ? 'low' : ''} ${
+                      isDepSoldOut ? 'sold-out' : ''
+                    }`}
+                  >
+                    {isDepSoldOut ? 'Dolub' : `${depAvailable} yer`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Foreign Multi-Hotel Selector */}
+      {isForeignHotelsMode && sortedHotelOptions.length > 0 && (
+        <div className="web-sticky-packages-section">
+          <div className="web-sticky-packages-header">
+            <span className="web-sticky-packages-label">
+              <Hotel size={13} /> Hotel Seçimi
+            </span>
+            <span className="web-sticky-packages-count">{sortedHotelOptions.length} otel</span>
+          </div>
+          <div className="web-sticky-packages-list">
+            {sortedHotelOptions.map((hotel) => {
+              const isSelected = hotel.id === selectedHotel?.id;
+              const hotelPrice = getHotelOptionPrice(hotel);
+
+              return (
+                <button
+                  key={hotel.id}
+                  type="button"
+                  onClick={() => handleSelectHotel(hotel.id)}
+                  className={`web-sticky-package-option ${isSelected ? 'active' : ''}`}
+                  aria-pressed={isSelected}
+                >
+                  <div className="web-sticky-package-left">
+                    <span className={`web-sticky-package-radio ${isSelected ? 'checked' : ''}`}>
+                      {isSelected && <Check size={11} strokeWidth={3} />}
+                    </span>
+                    <div className="web-sticky-package-meta">
+                      <div className="web-sticky-hotel-title-row">
+                        <span className="web-sticky-package-name">{hotel.hotelName}</span>
+                        {hotel.hotelCategory && (
+                          <span className="web-sticky-hotel-category-badge">
+                            <Star size={10} fill="currentColor" />
+                            <span>{hotel.hotelCategory}</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="web-sticky-package-inclusions">
+                        {hotel.mealPlan?.trim() || hotel.notes?.trim() || 'Standart yerləşmə'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="web-sticky-package-price-col">
+                    <span className="web-sticky-package-price">{formatPrice(hotelPrice)}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Package Tier Selector (PACKAGES mode) */}
+      {isPackagesMode && sortedPackages.length > 0 && (
+        <div className="web-sticky-packages-section">
+          <div className="web-sticky-packages-header">
+            <span className="web-sticky-packages-label">
+              <Layers size={13} /> Paket Seçimi
+            </span>
+            <span className="web-sticky-packages-count">{sortedPackages.length} variant</span>
+          </div>
+          <div className="web-sticky-packages-list">
+            {sortedPackages.map((pkg) => {
+              const isSelected = pkg.id === selectedPackage?.id;
+              const pkgUnitPrice = getPackageEffectivePrice(pkg);
+              const pkgInclusions = getPackageInclusions(pkg);
+              const hasPkgDiscount = pkg.dynamicPrice !== undefined && pkg.dynamicPrice < pkg.price;
+
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => handleSelectPackage(pkg.id)}
+                  className={`web-sticky-package-option ${isSelected ? 'active' : ''}`}
+                  aria-pressed={isSelected}
+                >
+                  <div className="web-sticky-package-left">
+                    <span className={`web-sticky-package-radio ${isSelected ? 'checked' : ''}`}>
+                      {isSelected && <Check size={11} strokeWidth={3} />}
+                    </span>
+                    <div className="web-sticky-package-meta">
+                      <span className="web-sticky-package-name">{pkg.name}</span>
+                      <span className="web-sticky-package-inclusions">
+                        {pkgInclusions.length > 0
+                          ? `${pkgInclusions.length} xidmət daxildir`
+                          : 'Standart xidmətlər'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="web-sticky-package-price-col">
+                    {hasPkgDiscount && (
+                      <span className="web-sticky-package-old-price">{formatPrice(pkg.price)}</span>
+                    )}
+                    <span className="web-sticky-package-price">{formatPrice(pkgUnitPrice)}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Booking Form Preview */}
       <div className="web-booking-form-preview">
@@ -360,7 +699,13 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
       {!isSoldOut && (
         <div className="web-price-breakdown">
           <div className="web-price-row">
-            <span>{formatPrice(unitPrice)} x {passengerCount} Sərnişin</span>
+            <span>
+              {isPackagesMode && selectedPackage
+                ? `${selectedPackage.name}: ${formatPrice(unitPrice)} x ${passengerCount} Sərnişin`
+                : isForeignHotelsMode && selectedHotel
+                ? `${formatHotelOptionLabel(selectedHotel)}: ${formatPrice(unitPrice)} x ${passengerCount} Sərnişin`
+                : `${formatPrice(unitPrice)} x ${passengerCount} Sərnişin`}
+            </span>
             <span>{formatPrice(subtotal)}</span>
           </div>
           {discountAmount > 0 && (
@@ -402,7 +747,13 @@ export const TourStickyBookingBar: React.FC<TourStickyBookingBarProps> = ({ tour
       <div className="web-mobile-sticky-booking-bar">
         <div className="web-mobile-sticky-price">
           <span className="web-mobile-sticky-amount">{formatPrice(finalPrice)}</span>
-          <span className="web-mobile-sticky-sub">{passengerCount} Sərnişin • Ümumi</span>
+          <span className="web-mobile-sticky-sub">
+            {isPackagesMode && selectedPackage
+              ? `${selectedPackage.name} • ${passengerCount} Sərnişin`
+              : isForeignHotelsMode && selectedHotel
+              ? `${formatHotelOptionLabel(selectedHotel)} • ${passengerCount} Sərnişin`
+              : `${passengerCount} Sərnişin • Ümumi`}
+          </span>
         </div>
         {isSoldOut ? (
           <button

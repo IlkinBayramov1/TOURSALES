@@ -1,3 +1,6 @@
+import { BusType, VehicleSeatLayout } from './vehicles';
+import type { ForeignHotelOption, TourFlightDetails, TourTransferItem } from './foreign-tour.types';
+
 export type TourType = 'DOMESTIC' | 'FOREIGN';
 
 export type TourStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED' | 'CANCELLED' | 'Active' | 'Deactive' | 'Archived' | 'Full' | string;
@@ -25,25 +28,64 @@ export interface ItineraryItem {
   time: string;
   title: string;
   description: string;
+  regionCode?: string;
+  regionName?: string;
+  lat?: number;
+  lng?: number;
+}
+
+export interface TourRouteStop {
+  code: string;
+  name: string;
+  label: string;
+  popularSpot?: string | null;
+  group?: string | null;
+  lat: number;
+  lng: number;
+  sortOrder: number;
+  isKarabakh?: boolean;
+}
+
+export interface SeriesDepartureItem {
+  id: string;
+  startDate: string;
+  endDate?: string | null;
+  availableSeats: number;
+  sellableCapacity?: number;
+  busCapacity?: number;
+  price: number;
+  dynamicPrice?: number;
+  status?: string;
 }
 
 export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'SELECTED';
 
+export interface VendorHoldSeatItem {
+  seatNumber: number;
+  reason?: string | null;
+  userId?: string | null;
+  lockedAt?: string | null;
+}
+
 export interface BusSeat {
   seatNumber: number;
   row: number;
-  column: number; // 1, 2 (sol), 3, 4 (sağ) və ya dəhliz
+  column: number; // 1..perRow (sxemə görə sol/sağ cərgə)
+  side?: 'LEFT' | 'RIGHT' | string;
   status: SeatStatus;
   lockedBy?: string;
   lockExpiresAt?: string;
   priceModifier?: number;
   isVendorHold?: boolean;
-  holdReason?: string;
+  holdReason?: string | null;
 }
 
 export interface SeatMatrix {
   tourId: string;
-  busType: 'SPRINTER' | 'STANDARD_48' | 'VIP_30';
+  busType: BusType | string;
+  transportType?: string;
+  vehicleLabel?: string;
+  seatLayout?: VehicleSeatLayout;
   busCapacity?: number;
   sellableCapacity?: number;
   vendorHoldCount?: number;
@@ -68,6 +110,17 @@ export interface TourReviewsResponse {
   totalReviews: number;
 }
 
+export type TourPricingMode = 'SINGLE' | 'PACKAGES';
+
+export interface TourPackage {
+  id: string;
+  name: string;
+  price: number;
+  dynamicPrice?: number;
+  inclusions: string[];
+  sortOrder?: number;
+}
+
 export interface Tour {
   id: string;
   title: string;
@@ -79,14 +132,21 @@ export interface Tour {
   basePrice: number;
   price?: number;
   dynamicPrice?: number;
+  minPrice?: number;
+  maxPrice?: number;
+  pricingMode?: TourPricingMode;
+  packages?: TourPackage[];
   soldSeats?: number;
   isVIP?: boolean;
   currency: string;
   startDate: string;
   endDate: string;
   meetingPoint: string;
+  meetingPointAddress?: string;
   meetingLat?: number;
   meetingLng?: number;
+  meetingPointLat?: number;
+  meetingPointLng?: number;
   images: string[];
   capacity: number;
   maxParticipants?: number;
@@ -124,14 +184,25 @@ export interface Tour {
   durationDays?: number;
   isWeekend?: boolean;
   regions?: string[];
+  routeStops?: TourRouteStop[];
   hasVisaSupport?: boolean;
   hasFlight?: boolean;
   flightIncluded?: boolean;
   passportVisaRequired?: boolean;
+  additionalCountries?: string[];
+  allCountries?: string[];
+  flightDetails?: TourFlightDetails | null;
   hotelName?: string;
   hotelCategory?: string;
   hotelStars?: number;
+  mealPlan?: string;
+  hotelOptions?: ForeignHotelOption[];
+  intercityTransfers?: TourTransferItem[];
   busType?: string;
+  transportType?: string;
+  vehicleLabel?: string;
+  seatLayout?: VehicleSeatLayout;
+  vendorHoldSeats?: VendorHoldSeatItem[];
   guideId?: string | null;
   guide?: {
     id: string;
@@ -148,6 +219,8 @@ export interface Tour {
   allowDeposit?: boolean;
   depositPercentage?: number;
   depositDueDaysBefore?: number;
+  seriesId?: string | null;
+  seriesDepartures?: SeriesDepartureItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -157,8 +230,11 @@ export interface GuidePassenger {
   fullName: string;
   phone: string;
   finCode?: string;
+  emergencyPhone?: string | null;
+  notes?: string | null;
   isCheckedIn: boolean;
   bookingId: string;
+  bookingNumber?: string;
   qrToken?: string;
   paymentStatus?: string;
   totalAmount?: number;
@@ -166,14 +242,20 @@ export interface GuidePassenger {
   remainingBalance?: number;
   isFullyPaid?: boolean;
   hasRemainingDebt?: boolean;
+  isFinancialMasked?: boolean;
   specialNotes?: string | null;
+  packageName?: string | null;
   checkedInAt?: string | null;
   checkedInBy?: string | null;
 }
 
 export interface GuideSeatItem {
   seatNumber: number;
-  status: 'EMPTY' | 'RESERVED' | 'CHECKED_IN';
+  row?: number;
+  column?: number;
+  side?: 'LEFT' | 'RIGHT' | string;
+  status: 'EMPTY' | 'RESERVED' | 'CHECKED_IN' | 'VENDOR_HOLD';
+  holdReason?: string | null;
   passenger: GuidePassenger | null;
 }
 
@@ -194,6 +276,8 @@ export interface AssignGuidePayload {
   driverPhone?: string;
   busPlateNumber?: string;
   meetingPointAddress?: string;
+  meetingPointLat?: number;
+  meetingPointLng?: number;
   departureNotes?: string;
 }
 
@@ -204,25 +288,34 @@ export interface GuideManifestResponse {
     type: string;
     startDate: string;
     endDate?: string;
-    meetingPointAddress: string;
+    meetingPointAddress?: string | null;
     meetingPointLat?: number;
     meetingPointLng?: number;
     busCapacity: number;
-    busPlateNumber?: string;
-    driverName?: string;
-    driverPhone?: string;
-    departureNotes?: string;
+    transportType?: string | null;
+    busType?: string | null;
+    vehicleLabel?: string | null;
+    seatLayout?: VehicleSeatLayout | null;
+    busPlateNumber?: string | null;
+    driverName?: string | null;
+    driverPhone?: string | null;
+    departureNotes?: string | null;
     guide?: { id: string; name: string; phoneNumber?: string; email?: string } | null;
   };
   stats: {
     totalCapacity: number;
+    sellableCapacity?: number;
+    vendorHoldCount?: number;
+    emptySeatsCount?: number;
     totalBookedSeats: number;
     checkedInCount: number;
     pendingCount: number;
     progressPercentage: number;
+    boardingProgressPercent?: number;
     totalRevenue?: number;
     totalDebtAmount?: number;
     debtorCount?: number;
+    isFinancialMasked?: boolean;
   };
   seatMap: GuideSeatItem[];
   passengers: GuidePassenger[];
@@ -234,18 +327,29 @@ export interface GuideTourItem {
   type: string;
   startDate: string;
   endDate?: string;
-  meetingPointAddress: string;
+  meetingPointAddress?: string | null;
+  meetingPointLat?: number | null;
+  meetingPointLng?: number | null;
+  regions?: string[];
+  routeStops?: TourRouteStop[];
+  vehicleLabel?: string;
+  seatLayout?: VehicleSeatLayout;
   busCapacity: number;
-  busPlateNumber: string;
-  driverName: string;
-  driverPhone: string;
-  departureNotes: string;
+  totalCapacity?: number;
+  sellableCapacity?: number;
+  vendorHoldCount?: number;
+  emptySeatsCount?: number;
+  busPlateNumber?: string | null;
+  driverName?: string | null;
+  driverPhone?: string | null;
+  departureNotes?: string | null;
   guideId?: string | null;
   guide?: { id: string; name: string; phoneNumber?: string } | null;
   totalBookedSeats: number;
   checkedInCount: number;
   pendingCount: number;
   progressPercent: number;
+  boardingProgressPercent?: number;
 }
 
 export interface TourFilterParams {
@@ -255,7 +359,7 @@ export interface TourFilterParams {
   transportTypes?: string;
   companyId?: string;
   region?: string;
-  regions?: string;
+  regions?: string | string[];
   minPrice?: number;
   maxPrice?: number;
   startDate?: string;

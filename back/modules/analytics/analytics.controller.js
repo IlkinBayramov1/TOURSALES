@@ -61,7 +61,7 @@ export const analyticsController = {
     try {
       const companyId = resolveScopedCompanyId(req);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
-      const data = await analyticsService.getYieldLogs(companyId, limit);
+      const data = await analyticsService.getYieldLogs(companyId, limit, req.user?.role);
       return res.status(200).json({ success: true, data });
     } catch (error) {
       return next(error);

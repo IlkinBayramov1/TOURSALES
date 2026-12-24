@@ -1,22 +1,53 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import { formatLocalYmd, parseLocalYmd } from '@toursales/ui';
 
-import { TourFormWizard } from '../../components/TourFormWizard/TourFormWizard';
-import { tourManageApi, CreateTourPayload } from '../../api/tourManageApi';
+import { TourFormWizard, TourWizardSubmitPayload } from '../../components/TourFormWizard/TourFormWizard';
+import { tourManageApi } from '../../api/tourManageApi';
 import { useVendorToast } from '../../../../shared/context/VendorToastContext';
 import './CreateTourPage.css';
 
 export const CreateTourPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useVendorToast();
 
-  const handleCreate = async (payload: CreateTourPayload) => {
+  const rawStartDate = searchParams.get('startDate') || '';
+  const initialStartDate = useMemo(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawStartDate)) return undefined;
+    const parsed = parseLocalYmd(rawStartDate);
+    if (!parsed) return undefined;
+    const todayYmd = formatLocalYmd(new Date());
+    return rawStartDate >= todayYmd ? rawStartDate : todayYmd;
+  }, [rawStartDate]);
+
+  const initialData = useMemo(
+    () =>
+      initialStartDate
+        ? {
+            startDate: initialStartDate,
+            endDate: initialStartDate,
+          }
+        : undefined,
+    [initialStartDate]
+  );
+
+  const handleCreate = async (payload: TourWizardSubmitPayload) => {
     try {
       setSubmitting(true);
-      await tourManageApi.createTour(payload);
-      toast.success('Tur uğurla yaradıldı və satışa çıxarıldı!');
+      if (Array.isArray(payload.departureDates) && payload.departureDates.length > 0) {
+        const res = await tourManageApi.createToursBatch({
+          ...payload,
+          departureDates: payload.departureDates,
+        });
+        const createdCount = res.data?.length || payload.departureDates.length;
+        toast.success(`${createdCount} tarix üçün tur yaradıldı`);
+      } else {
+        await tourManageApi.createTour(payload);
+        toast.success('Tur uğurla yaradıldı və satışa çıxarıldı!');
+      }
       navigate('/tours');
     } catch (err: any) {
       toast.error(err?.response?.data?.msg || err?.response?.data?.message || 'Tur yaradılarkən xəta baş verdi.');
@@ -43,7 +74,11 @@ export const CreateTourPage: React.FC = () => {
         </div>
 
         <div className="vendor-wizard-container">
-          <TourFormWizard onSubmit={handleCreate} isLoading={submitting} />
+          <TourFormWizard
+            initialData={initialData}
+            onSubmit={handleCreate}
+            isLoading={submitting}
+          />
         </div>
       </div>
     </div>

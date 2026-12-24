@@ -1,4 +1,5 @@
 import prisma from '../../config/db.js';
+import { AZ_REGIONS_CATALOG, findAzRegion, resolveRegionStops } from '../../config/azRegions.js';
 
 const safeParseImages = (raw) => {
   if (Array.isArray(raw)) return raw;
@@ -9,6 +10,19 @@ const safeParseImages = (raw) => {
   } catch {
     return raw.startsWith('http') || raw.startsWith('/') ? [raw] : [];
   }
+};
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const matchesTextTerm = (text, term, { allowPrefixSuffix = true } = {}) => {
+  if (!text || !term) return false;
+  const clean = String(term).trim().toLowerCase();
+  if (!clean) return false;
+  const pattern =
+    allowPrefixSuffix && clean.length >= 4
+      ? `(?:^|[^\\p{L}])${escapeRegex(clean)}`
+      : `(?:^|[^\\p{L}])${escapeRegex(clean)}(?=$|[^\\p{L}])`;
+  return new RegExp(pattern, 'u').test(text);
 };
 
 export const aiConciergeService = {
@@ -42,20 +56,46 @@ export const aiConciergeService = {
     }
 
     const destinations = [];
-    const regionKeywords = {
-      Quba: ['quba', 'qusar', 'şahdağ', 'shahdag', 'qırmızı qəsəbə', 'xınalıq'],
-      Qəbələ: ['qəbələ', 'qebele', 'nohurgöl', 'tufandağ', 'yeddi gözəl'],
-      Şəki: ['şəki', 'sheki', 'xan sarayı', 'karvansaray', 'kiş'],
-      Lənkəran: ['lənkəran', 'lenkeran', 'lerik', 'masallı', 'istisu'],
-      Gəncə: ['gəncə', 'gence', 'göygöl', 'goygol', 'maralgöl'],
-      İsmayıllı: ['ismayıllı', 'ismayilli', 'lahıc', 'lahic', 'ivanovka'],
+    const seenDestinations = new Set();
+
+    const extraRegionKeywords = {
+      Quba: ['qırmızı qəsəbə'],
+      Qəbələ: ['yeddi gözəl'],
+      Şəki: ['xan sarayı', 'karvansaray'],
+      Lənkəran: ['istisu'],
       İstanbul: ['istanbul', 'türkiyə', 'turkey'],
       Dubay: ['dubay', 'dubai', 'bəə'],
     };
 
-    for (const [city, keywords] of Object.entries(regionKeywords)) {
-      if (keywords.some((kw) => text.includes(kw))) {
-        destinations.push(city);
+    for (const regionMeta of AZ_REGIONS_CATALOG) {
+      const primaryTerms = [regionMeta.code.toLowerCase(), regionMeta.nameAz.toLowerCase()];
+      const aliasTerms = [
+        ...regionMeta.aliases.map((a) => a.toLowerCase()),
+        ...(extraRegionKeywords[regionMeta.nameAz] || []),
+      ];
+      const primaryMatched = primaryTerms.some((kw) =>
+        matchesTextTerm(text, kw, { allowPrefixSuffix: true }) ||
+        (kw.length === 3 && new RegExp(`(?:^|[^\\p{L}])${escapeRegex(kw)}(?=$|[^\\p{L}]|[aəıi]|da|də|dan|dən)`, 'u').test(text))
+      );
+      const aliasMatched = aliasTerms.some((kw) => matchesTextTerm(text, kw));
+      if (primaryMatched || aliasMatched) {
+        const key = regionMeta.nameAz.toLowerCase();
+        if (!seenDestinations.has(key)) {
+          seenDestinations.add(key);
+          destinations.push(regionMeta.nameAz);
+        }
+      }
+    }
+
+    for (const [city, keywords] of Object.entries(extraRegionKeywords)) {
+      if (city === 'İstanbul' || city === 'Dubay') {
+        if (keywords.some((kw) => matchesTextTerm(text, kw))) {
+          const key = city.toLowerCase();
+          if (!seenDestinations.has(key)) {
+            seenDestinations.add(key);
+            destinations.push(city);
+          }
+        }
       }
     }
 
@@ -113,6 +153,7 @@ export const aiConciergeService = {
         },
       },
       include: {
+        regions: { orderBy: { sortOrder: 'asc' } },
         company: {
           select: { id: true, name: true, logoUrl: true, rating: true },
         },
@@ -145,11 +186,47 @@ export const aiConciergeService = {
       const price = Number(tour.price || 0);
       const titleLower = (tour.title || '').toLowerCase();
       const descLower = (tour.description || '').toLowerCase();
+      const countryLower = (tour.destinationCountry || '').toLowerCase();
+      const tourRegionTokens = new Set();
+      const tourRegionCodes = new Set();
+
+      for (const reg of tour.regions || []) {
+        const rawName = String(reg?.name || '').trim();
+        if (!rawName) continue;
+        tourRegionTokens.add(rawName.toLowerCase());
+        const matchedReg = findAzRegion(rawName);
+        if (matchedReg) {
+          tourRegionCodes.add(matchedReg.code.toLowerCase());
+          tourRegionTokens.add(matchedReg.code.toLowerCase());
+          tourRegionTokens.add(matchedReg.nameAz.toLowerCase());
+          for (const alias of matchedReg.aliases) {
+            tourRegionTokens.add(alias.toLowerCase());
+          }
+        }
+      }
 
       if (criteria.destinations.length > 0) {
-        const matchesDest = criteria.destinations.some(
-          (d) => titleLower.includes(d.toLowerCase()) || descLower.includes(d.toLowerCase())
-        );
+        const matchesDest = criteria.destinations.some((d) => {
+          const matchedDest = findAzRegion(d);
+          if (matchedDest && tourRegionCodes.has(matchedDest.code.toLowerCase())) {
+            return true;
+          }
+          const destTerms = matchedDest
+            ? [
+                matchedDest.code.toLowerCase(),
+                matchedDest.nameAz.toLowerCase(),
+                ...matchedDest.aliases.map((a) => a.toLowerCase()),
+              ]
+            : [String(d || '').toLowerCase()];
+
+          return destTerms.some(
+            (term) =>
+              matchesTextTerm(titleLower, term) ||
+              matchesTextTerm(descLower, term) ||
+              matchesTextTerm(countryLower, term) ||
+              tourRegionTokens.has(term)
+          );
+        });
         if (matchesDest) score += 35;
       } else {
         score += 15;
@@ -190,17 +267,25 @@ export const aiConciergeService = {
 
     scoredTours.sort((a, b) => b.calculatedScore - a.calculatedScore);
 
-    const formatTour = (t) => ({
-      id: t.id,
-      title: t.title,
-      price: Number(t.price || 0),
-      estTotalPrice: Number(t.price || 0) * criteria.pax,
-      type: t.type,
-      startDate: t.startDate,
-      companyName: t.company?.name || 'Lisenziyalı Turizm Partnyoru',
-      rating: Number(t.company?.rating || 0),
-      images: safeParseImages(t.images),
-    });
+    const formatTour = (t) => {
+      const sortedRegions = [...(t.regions || [])].sort(
+        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      );
+      const routeStops = t.type === 'DOMESTIC' ? resolveRegionStops(sortedRegions) : [];
+      return {
+        id: t.id,
+        title: t.title,
+        price: Number(t.price || 0),
+        estTotalPrice: Number(t.price || 0) * criteria.pax,
+        type: t.type,
+        startDate: t.startDate,
+        companyName: t.company?.name || 'Lisenziyalı Turizm Partnyoru',
+        rating: Number(t.company?.rating || 0),
+        images: safeParseImages(t.images),
+        regions: routeStops.length > 0 ? routeStops.map((s) => s.code) : sortedRegions.map((r) => r.name),
+        routeStops,
+      };
+    };
 
     const packages = [];
     const usedIds = new Set();

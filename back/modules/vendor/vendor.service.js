@@ -1,6 +1,9 @@
 import prisma from '../../config/db.js';
 import ApiError from '../../core/api.error.js';
 import ExcelJS from 'exceljs';
+import { assertGuideTourAccess } from '../bookings/bookings.service.js';
+import { parseVendorHoldSeats } from '../tours/seat.service.js';
+import { resolveVehicleSpec } from '../../config/vehicles.js';
 
 function formatRelativeTimeAz(date) {
   if (!date) return 'Bayaq';
@@ -388,6 +391,8 @@ class VendorService {
       passengerName: `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim() || 'Müştəri',
       seats: b.seats || 1,
       busSeatNumber: b.busSeatNumber || null,
+      packageId: b.packageId || null,
+      packageName: b.packageName || null,
       contactNumber: b.contactNumber,
       createdAt: b.createdAt
     }));
@@ -471,7 +476,7 @@ class VendorService {
     const allTimeRevenue = allConfirmedBookingsYear.reduce((sum, b) => sum + Number(b.paidAmount || b.totalAmount || 0), 0);
     const allTimeBookingsCount = allConfirmedBookingsYear.length;
 
-    const isGuide = user?.agencyRole === 'GUIDE';
+    const isGuide = String(user?.agencyRole || '').trim().toUpperCase() === 'GUIDE';
 
     if (isGuide) {
       return {
@@ -538,16 +543,31 @@ class VendorService {
 
   // Sürətli Sərnişin Manifesti xülasəsi
   async getManifestSummary(companyId, tourId = null, user = null) {
+    const isGuide = String(user?.agencyRole || '').trim().toUpperCase() === 'GUIDE';
+
+    if (isGuide && !user?.id) {
+      throw ApiError.forbidden('Bələdçi istifadəçi identifikatoru təsdiqlənmədi.');
+    }
+
     let targetTourId = tourId;
     if (!targetTourId || targetTourId === 'latest') {
+      const nearestWhere = { companyId, status: 'Active', deletedAt: null };
+      if (isGuide) {
+        nearestWhere.guideId = user.id;
+      }
       const nearestTour = await prisma.tour.findFirst({
-        where: { companyId, status: 'Active', deletedAt: null },
+        where: nearestWhere,
         orderBy: { startDate: 'asc' }
       });
       if (!nearestTour) {
         return {
+          isFinancialMasked: isGuide,
           tour: null,
           totalSeats: 0,
+          totalCapacity: 0,
+          sellableCapacity: 0,
+          vendorHoldCount: 0,
+          emptySeatsCount: 0,
           checkedInCount: 0,
           passengers: []
         };
@@ -562,10 +582,23 @@ class VendorService {
         title: true,
         type: true,
         startDate: true,
+        endDate: true,
         price: true,
         currency: true,
+        pricingMode: true,
         maxParticipants: true,
-        destinationCountry: true
+        transportType: true,
+        busCapacity: true,
+        vendorHoldSeats: true,
+        destinationCountry: true,
+        meetingPointAddress: true,
+        busPlateNumber: true,
+        driverName: true,
+        driverPhone: true,
+        guideId: true,
+        guide: {
+          select: { id: true, name: true, phoneNumber: true }
+        }
       }
     });
 
@@ -573,36 +606,93 @@ class VendorService {
       throw ApiError.notFound('Tur tapılmadı və ya bu şirkətə aid deyil.');
     }
 
+    assertGuideTourAccess(tour, user);
+
     const bookings = await prisma.booking.findMany({
-      where: { tourId: targetTourId, companyId, deletedAt: null },
+      where: {
+        tourId: targetTourId,
+        companyId,
+        status: { in: ['CONFIRMED', 'PARTIALLY_PAID', 'COMPLETED'] },
+        deletedAt: null
+      },
       orderBy: { createdAt: 'desc' }
     });
 
-    const isGuide = user?.agencyRole === 'GUIDE';
-
     const passengers = [];
     bookings.forEach((b) => {
-      passengers.push({
+      const totalAmount = Number(b.totalAmount || 0);
+      const paidAmount = Number(b.paidAmount || 0);
+      const remainingAmount = Number(
+        b.remainingAmount !== null && b.remainingAmount !== undefined
+          ? b.remainingAmount
+          : Math.max(0, totalAmount - paidAmount)
+      );
+      const hasRemainingDebt = remainingAmount > 0 && String(b.paymentStatus || '').toUpperCase() !== 'PAID';
+
+      const passengerRow = {
         bookingId: b.id,
-        passengerName: `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim() || 'Müştəri',
+        passengerName: `${b.passengerName || ''} ${b.passengerSurname || ''}`.trim() || 'Sərnişin',
         phone: b.contactNumber,
         email: b.contactEmail,
         seatNumber: b.busSeatNumber || `№${passengers.length + 1}`,
         seatsCount: b.seats || 1,
-        amount: isGuide ? 0 : Number(b.totalAmount || 0),
+        packageId: b.packageId || null,
+        packageName: b.packageName || null,
+        remainingAmount,
+        hasRemainingDebt,
         paymentStatus: b.paymentStatus,
         bookingStatus: b.status,
         isCheckedIn: !!b.isCheckedIn,
-        checkedInAt: b.checkedInAt
-      });
+        checkedInAt: b.checkedInAt,
+        isFinancialMasked: isGuide
+      };
+
+      if (!isGuide) {
+        passengerRow.amount = totalAmount;
+      }
+
+      passengers.push(passengerRow);
     });
 
     const checkedInCount = passengers.filter(p => p.isCheckedIn).length;
+    const totalBookedSeats = passengers.reduce((sum, p) => sum + p.seatsCount, 0);
+    const fallbackSpec = resolveVehicleSpec(tour.transportType, tour.busCapacity);
+    const capacity = tour.busCapacity || tour.maxParticipants || (tour.type === 'DOMESTIC' ? fallbackSpec.defaultCapacity : 30);
+    const spec = resolveVehicleSpec(tour.transportType, capacity);
+    const validHoldSeats = parseVendorHoldSeats(tour.vendorHoldSeats).filter(
+      (h) => h.seatNumber >= 1 && h.seatNumber <= capacity
+    );
+    const vendorHoldCount = validHoldSeats.length;
+    const sellableCapacity = Math.max(0, capacity - vendorHoldCount);
+    const emptySeatsCount = Math.max(0, sellableCapacity - totalBookedSeats);
+
+    const { vendorHoldSeats: _rawVendorHoldSeats, ...tourBase } = tour;
+    const tourPayload = {
+      ...(isGuide ? { ...tourBase, price: 0 } : tourBase),
+      busCapacity: capacity,
+      totalCapacity: capacity,
+      sellableCapacity,
+      vendorHoldCount,
+      emptySeatsCount,
+      transportType: spec.code,
+      busType: spec.code,
+      vehicleLabel: spec.name,
+      seatLayout: spec.seatLayout
+    };
 
     return {
-      tour,
-      totalSeats: passengers.reduce((sum, p) => sum + p.seatsCount, 0),
+      isFinancialMasked: isGuide,
+      tour: tourPayload,
+      totalSeats: totalBookedSeats,
+      totalCapacity: capacity,
+      sellableCapacity,
+      vendorHoldCount,
+      emptySeatsCount,
       checkedInCount,
+      transportType: spec.code,
+      busType: spec.code,
+      vehicleLabel: spec.name,
+      seatLayout: spec.seatLayout,
       passengers
     };
   }

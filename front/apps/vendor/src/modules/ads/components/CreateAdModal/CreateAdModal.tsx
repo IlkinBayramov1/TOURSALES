@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, resolveMediaUrl, extractImageList } from '@toursales/ui';
 import {
   AlertCircle,
@@ -106,6 +107,11 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   const [imageUrl, setImageUrl] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
 
+  // Bank card form state
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,6 +141,9 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setCardNumber('');
+    setCardExpiry('');
+    setCardCvv('');
 
     tourManageApi
       .getMyTours()
@@ -237,6 +246,22 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
       return;
     }
 
+    const digitsOnly = cardNumber.replace(/\D/g, '');
+    if (paymentMethod === 'CARD') {
+      if (digitsOnly.length < 16) {
+        setError('Zəhmət olmasa 16 rəqəmli bank kartı nömrəsini düzgün daxil edin.');
+        return;
+      }
+      if (!/^\d{2}\/\d{2}$/.test(cardExpiry.trim())) {
+        setError('Kartın bitmə tarixini MM/YY formatında daxil edin (məs: 08/28).');
+        return;
+      }
+      if (cardCvv.replace(/\D/g, '').length < 3) {
+        setError('CVV kodunu (3 rəqəm) düzgün daxil edin.');
+        return;
+      }
+    }
+
     try {
       setLoading(true);
       setError(null);
@@ -248,7 +273,8 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
         title: title.trim() || selectedTour?.title || 'VIP Tur Kampaniyası',
         imageUrl: imageUrl.trim() || undefined,
         linkUrl: linkUrl.trim() || undefined,
-        paymentMethod
+        paymentMethod,
+        ...(paymentMethod === 'CARD' ? { cardLast4: digitsOnly.slice(-4) } : {})
       });
 
       onSuccess();
@@ -322,33 +348,22 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                 </div>
               </div>
 
-              {/* Məzmun Mənbəyi (yalnız banner dəstəkləyən mövqelərdə yığcam keçid) */}
-              {position !== 'VIP_LIST' && (
-                <div className="content-source-row">
-                  <span className="content-source-label">Məzmun mənbəyi:</span>
-                  <div className="content-source-pills">
-                    <button
-                      type="button"
-                      className={`content-source-pill ${effectiveContentMode === 'TOUR' ? 'active' : ''}`}
-                      onClick={() => setContentMode('TOUR')}
-                    >
-                      Mövcud Turdan Seç
-                    </button>
-                    <button
-                      type="button"
-                      className={`content-source-pill ${effectiveContentMode === 'CUSTOM' ? 'active' : ''}`}
-                      onClick={() => setContentMode('CUSTOM')}
-                    >
-                      Fərdi Brend Banneri
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Tur Seçimi */}
+              {/* Tur və ya Fərdi Brend Banneri Məzmunu */}
               {effectiveContentMode === 'TOUR' && (
                 <div className="form-group">
-                  <label>Reklam Ediləcək Tur</label>
+                  <div className="ad-tour-label-row">
+                    <label>Reklam Ediləcək Tur</label>
+                    {position !== 'VIP_LIST' && (
+                      <label className="ad-custom-banner-toggle">
+                        <input
+                          type="checkbox"
+                          checked={false}
+                          onChange={() => setContentMode('CUSTOM')}
+                        />
+                        <span>Fərdi brend banneri istifadə et</span>
+                      </label>
+                    )}
+                  </div>
                   {tours.length > 0 ? (
                     <select
                       value={selectedTourId}
@@ -363,8 +378,13 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                     </select>
                   ) : (
                     <div className="empty-tours-hint">
-                      Hələ dərc olunmuş turunuz yoxdur. Turlar bölməsindən tur əlavə edin və ya{' '}
-                      {position !== 'VIP_LIST' ? 'yuxarıdan "Fərdi Brend Banneri" seçin.' : 'banner mövqeyi seçin.'}
+                      <span>Hələ dərc olunmuş turunuz yoxdur. </span>
+                      <Link to="/tours/new" className="ad-inline-create-link" onClick={onClose}>
+                        Yeni Tur Yarat →
+                      </Link>
+                      {position !== 'VIP_LIST' && (
+                        <span> və ya yuxarıdan fərdi brend banneri seçin.</span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -373,6 +393,18 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
               {/* Fərdi Banner Sahələri */}
               {effectiveContentMode === 'CUSTOM' && (
                 <>
+                  <div className="ad-tour-label-row">
+                    <label className="form-group-inline-title">Fərdi Brend Banneri Məlumatları</label>
+                    {tours.length > 0 && (
+                      <button
+                        type="button"
+                        className="ad-switch-to-tour-btn"
+                        onClick={() => setContentMode('TOUR')}
+                      >
+                        Mövcud Turdan Seç →
+                      </button>
+                    )}
+                  </div>
                   <div className="form-group">
                     <label>Kampaniya Başlığı</label>
                     <input
@@ -564,6 +596,52 @@ export const CreateAdModal: React.FC<CreateAdModalProps> = ({
                     <span className="payment-badge neutral">Faktura</span>
                   </div>
                 </div>
+
+                {paymentMethod === 'CARD' && (
+                  <div className="ad-card-form-box">
+                    <div className="form-group">
+                      <label>Kart Nömrəsi</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="4169 7388 •••• ••••"
+                        maxLength={19}
+                        value={cardNumber}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+                          setCardNumber(raw.replace(/(.{4})/g, '$1 ').trim());
+                        }}
+                      />
+                    </div>
+                    <div className="ad-card-form-row">
+                      <div className="form-group">
+                        <label>Bitmə Tarixi (MM/YY)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="08/28"
+                          maxLength={5}
+                          value={cardExpiry}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                            setCardExpiry(raw.length > 2 ? `${raw.slice(0, 2)}/${raw.slice(2)}` : raw);
+                          }}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label>CVV</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          placeholder="•••"
+                          maxLength={3}
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Maliyyə Xülasəsi Qutusu */}
