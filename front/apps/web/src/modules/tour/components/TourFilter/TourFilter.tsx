@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { SlidersHorizontal, RotateCcw, ChevronDown, Star, Search, X } from 'lucide-react';
 import {

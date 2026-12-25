@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Tour } from '@toursales/types';
 import { TourCard } from '@/modules/tour/components/TourCard/TourCard';

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { User, Building } from 'lucide-react';
 import './RoleSelector.css';

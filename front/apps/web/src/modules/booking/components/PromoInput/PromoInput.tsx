@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { Tag, Check, X, AlertCircle } from 'lucide-react';
 import { Button } from '@toursales/ui';

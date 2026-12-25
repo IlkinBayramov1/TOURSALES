@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { CreditCard, ShieldCheck, Globe, Lock, AlertCircle } from 'lucide-react';
 import './PaymentMethodSelector.css';

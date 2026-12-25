@@ -183,7 +183,7 @@ export async function resolveCompanyPlan(company) {
     where: {
       OR: [
         { id: 'SP-STARTER' },
-        { name: { contains: 'Starter' } },
+        { name: { contains: 'Starter', mode: 'insensitive' } },
       ],
     },
     orderBy: { monthlyPrice: 'asc' },

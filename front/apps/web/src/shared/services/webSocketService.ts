@@ -39,16 +39,16 @@ export interface TenderNewBidEvent {
 type RawListener = (...args: any[]) => void;
 
 const resolveSocketUrl = (): string => {
-  if (import.meta.env.VITE_SOCKET_URL) {
-    return import.meta.env.VITE_SOCKET_URL;
+  if (process.env.NEXT_PUBLIC_SOCKET_URL) {
+    return process.env.NEXT_PUBLIC_SOCKET_URL;
   }
-  if (import.meta.env.VITE_WS_URL) {
-    return import.meta.env.VITE_WS_URL;
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
   }
-  if (import.meta.env.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '');
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/v1\/?$/, '');
   }
-  if (import.meta.env.DEV) {
+  if (process.env.NODE_ENV !== 'production') {
     return 'http://localhost:5000';
   }
   return typeof window !== 'undefined' ? window.location.origin : '';

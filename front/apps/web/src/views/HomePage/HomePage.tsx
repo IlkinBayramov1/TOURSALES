@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect /* , useCallback */ } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link } from '@/shared/navigation';
 import { 
   Search, MapPin, Calendar, Users, Star, ShieldCheck, Gift,
   ArrowRight, ChevronRight, ChevronLeft, Percent, PlaneTakeoff, 

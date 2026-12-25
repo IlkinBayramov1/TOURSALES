@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { CatalogHeroBanner } from './components/CatalogHeroBanner/CatalogHeroBanner';
 import { CatalogFilterSidebar } from './components/CatalogFilterSidebar/CatalogFilterSidebar';

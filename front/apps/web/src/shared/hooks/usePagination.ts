@@ -1,3 +1,5 @@
+'use client';
+
 import { useState } from 'react';
 
 export function usePagination(initialPage: number = 1, initialLimit: number = 12) {

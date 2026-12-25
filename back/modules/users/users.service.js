@@ -66,8 +66,8 @@ class UsersService {
 
     if (search) {
       where.OR = [
-        { name: { contains: search } },
-        { email: { contains: search } }
+        { name: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } }
       ];
     }
 
@@ -82,7 +82,7 @@ class UsersService {
     const customerStats = await Promise.all(
       customers.map(async (customer) => {
         const bookings = await prisma.booking.findMany({
-          where: { contactEmail: customer.email }
+          where: { contactEmail: { equals: customer.email, mode: 'insensitive' } }
         });
 
         const totalSpent = Number(bookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0).toFixed(2));

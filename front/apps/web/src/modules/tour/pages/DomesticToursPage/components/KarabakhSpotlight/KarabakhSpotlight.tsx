@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Tour } from '@toursales/types';
 import { TourCard } from '@/modules/tour/components/TourCard/TourCard';
 import { ShieldCheck, Award, MapPin, Compass, ArrowRight, Sparkles } from 'lucide-react';

@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { Globe, Search } from 'lucide-react';
 import './CatalogHeroBanner.css';

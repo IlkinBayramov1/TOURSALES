@@ -1062,7 +1062,7 @@ class SubscriptionsService {
         where: {
           companyId: payment.companyId,
           status: 'Pending',
-          description: { contains: paymentId }
+          description: { contains: paymentId, mode: 'insensitive' }
         },
         orderBy: { createdAt: 'desc' }
       });
@@ -1280,11 +1280,11 @@ class SubscriptionsService {
     if (search && String(search).trim()) {
       const q = String(search).trim();
       where.OR = [
-        { id: { contains: q } },
-        { invoiceNumber: { contains: q } },
-        { paymentReference: { contains: q } },
-        { company: { name: { contains: q } } },
-        { plan: { name: { contains: q } } }
+        { id: { contains: q, mode: 'insensitive' } },
+        { invoiceNumber: { contains: q, mode: 'insensitive' } },
+        { paymentReference: { contains: q, mode: 'insensitive' } },
+        { company: { name: { contains: q, mode: 'insensitive' } } },
+        { plan: { name: { contains: q, mode: 'insensitive' } } }
       ];
     }
 
@@ -1405,7 +1405,7 @@ class SubscriptionsService {
             companyId: payment.companyId,
             type: 'WALLET_TOPUP',
             status: 'Pending',
-            description: { contains: paymentId }
+            description: { contains: paymentId, mode: 'insensitive' }
           },
           orderBy: { createdAt: 'desc' }
         });
@@ -1505,7 +1505,7 @@ class SubscriptionsService {
             companyId: payment.companyId,
             type: 'SUBSCRIPTION',
             status: 'Pending',
-            description: { contains: paymentId }
+            description: { contains: paymentId, mode: 'insensitive' }
           },
           orderBy: { createdAt: 'desc' }
         });
@@ -1537,7 +1537,7 @@ class SubscriptionsService {
               type: 'SUBSCRIPTION',
               amount: payment.amount,
               status: 'Completed',
-              description: { contains: paymentId }
+              description: { contains: paymentId, mode: 'insensitive' }
             }
           });
 
@@ -1647,7 +1647,7 @@ class SubscriptionsService {
         where: {
           companyId: payment.companyId,
           status: 'Pending',
-          description: { contains: paymentId }
+          description: { contains: paymentId, mode: 'insensitive' }
         },
         orderBy: { createdAt: 'desc' }
       });

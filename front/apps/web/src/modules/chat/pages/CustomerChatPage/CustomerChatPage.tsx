@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from '@/shared/navigation';
 import {
   ArrowLeft,
   ArrowRight,

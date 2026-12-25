@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { Printer, Download, Share2, Check, MessageSquare } from 'lucide-react';
 import { Button } from '@toursales/ui';
@@ -27,7 +29,7 @@ export const PrintVoucherButton: React.FC<PrintVoucherButtonProps> = ({
 
   const handleDownloadPdf = () => {
     const id = bookingId || bookingNumber;
-    const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/api\/v1\/?$/, '');
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/api\/v1\/?$/, '');
     const relativePath = pdfUrl || bookingApi.getPdfVoucherUrl(id);
     const directUrl = relativePath.startsWith('http')
       ? relativePath

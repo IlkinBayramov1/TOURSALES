@@ -32,7 +32,7 @@ async function runMasterE2ETests() {
       data: { password: defaultHash, status: 'Active' },
     });
     await prisma.user.deleteMany({
-      where: { email: { contains: 'e2e_guide_' } },
+      where: { email: { contains: 'e2e_guide_', mode: 'insensitive' } },
     });
 
     // -------------------------------------------------------------------------

@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { Tour } from '@toursales/types';
 import { useAuth } from './AuthContext';
@@ -25,6 +27,7 @@ const FavoritesContext = createContext<FavoritesContextType | undefined>(undefin
 
 // Helper to migrate legacy wishlist IDs from previous implementation
 const getInitialStoredIds = (): string[] => {
+  if (typeof window === 'undefined') return [];
   try {
     let ids: string[] = [];
     const stored = localStorage.getItem(STORAGE_KEY_IDS);
@@ -45,6 +48,7 @@ const getInitialStoredIds = (): string[] => {
 };
 
 const getInitialStoredCache = (): Tour[] => {
+  if (typeof window === 'undefined') return [];
   try {
     const cached = localStorage.getItem(STORAGE_KEY_CACHE);
     if (cached) {
@@ -59,10 +63,15 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { isAuthenticated, user } = useAuth();
   const { success, info, error: toastError } = useToast();
 
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(getInitialStoredIds);
-  const [favorites, setFavorites] = useState<Tour[]>(getInitialStoredCache);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<Tour[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const syncedUserIdRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    setFavoriteIds(getInitialStoredIds());
+    setFavorites(getInitialStoredCache());
+  }, []);
 
   // Sync to localStorage
   const persistLocal = useCallback((ids: string[], toursList: Tour[]) => {

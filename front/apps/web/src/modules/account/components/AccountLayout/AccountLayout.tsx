@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { AccountSidebar } from '../AccountSidebar/AccountSidebar';
 import './AccountLayout.css';

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { TourRouteStop } from '@toursales/types';
 import { RouteMapCard } from '@/modules/tour/components/RouteMapCard/RouteMapCard';

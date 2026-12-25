@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { Modal, Button, StarRating } from '@toursales/ui';
 import { parseApiError } from '@/shared/api/errorHandler';

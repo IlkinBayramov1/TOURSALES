@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { ShieldCheck, Star, MapPin, Phone, MessageCircle, ArrowRight, Building2 } from 'lucide-react';
 import { resolveMediaUrl } from '@toursales/ui';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';

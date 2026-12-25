@@ -622,14 +622,14 @@ function buildBookingSearchWhere({ companyId = null, query = {}, reqUser = null 
     const q = String(search).trim();
     andConditions.push({
       OR: [
-        { id: { contains: q } },
-        { passengerName: { contains: q } },
-        { passengerSurname: { contains: q } },
-        { contactNumber: { contains: q } },
-        { contactEmail: { contains: q } },
-        { busSeatNumber: { contains: q } },
-        { passengersData: { contains: q } },
-        { tour: { title: { contains: q } } },
+        { id: { contains: q, mode: 'insensitive' } },
+        { passengerName: { contains: q, mode: 'insensitive' } },
+        { passengerSurname: { contains: q, mode: 'insensitive' } },
+        { contactNumber: { contains: q, mode: 'insensitive' } },
+        { contactEmail: { contains: q, mode: 'insensitive' } },
+        { busSeatNumber: { contains: q, mode: 'insensitive' } },
+        { passengersData: { contains: q, mode: 'insensitive' } },
+        { tour: { title: { contains: q, mode: 'insensitive' } } },
       ],
     });
   }

@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { MapPin, Calendar, Star, Share2, Heart, Check, Plane, Bus, AlertTriangle, Globe } from 'lucide-react';
 import {

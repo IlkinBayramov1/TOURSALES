@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate, Link } from '@/shared/navigation';
 import { bookingApi } from '@/modules/booking/api/bookingApi';
 import {
   PaymentMethodSelector,
@@ -93,7 +95,7 @@ export const BalancePaymentPage: React.FC = () => {
         Boolean(paymentRes?.isMock) ||
         Boolean(paymentRes?.sandbox);
 
-      if (import.meta.env.DEV || isSameOriginOrMock) {
+      if (process.env.NODE_ENV !== 'production' || isSameOriginOrMock) {
         await bookingApi.simulateSuccess({
           bookingId,
           paymentType: 'BALANCE',

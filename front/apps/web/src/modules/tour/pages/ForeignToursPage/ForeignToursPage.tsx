@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from '@/shared/navigation';
 import { Pagination, Spinner } from '@toursales/ui';
 import { TourFilterParams } from '@toursales/types';
 import { useTours } from '../../hooks/useTours';

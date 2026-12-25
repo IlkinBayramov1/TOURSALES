@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { Mail, Lock } from 'lucide-react';
 import { Button, Input } from '@toursales/ui';

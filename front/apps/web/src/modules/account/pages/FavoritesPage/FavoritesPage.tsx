@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Heart, Compass, Search, Trash2, Info, LogIn, SlidersHorizontal } from 'lucide-react';
 import { Card, Button, Spinner } from '@toursales/ui';
 import { findAzRegion, getTourRouteRegionLabels, formatTourRouteText } from '@toursales/types';

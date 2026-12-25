@@ -5,9 +5,9 @@ async function cleanupFakeData() {
     const deletedHotels = await prisma.hotel.deleteMany({
       where: {
         OR: [
-          { name: { contains: 'E2E' } },
-          { name: { contains: 'Test ' } },
-          { name: { contains: 'wsrvnlkwrnv' } }
+          { name: { contains: 'E2E', mode: 'insensitive' } },
+          { name: { contains: 'Test ', mode: 'insensitive' } },
+          { name: { contains: 'wsrvnlkwrnv', mode: 'insensitive' } }
         ]
       }
     });
@@ -15,9 +15,9 @@ async function cleanupFakeData() {
     const deletedTours = await prisma.tour.deleteMany({
       where: {
         OR: [
-          { title: { contains: 'E2E' } },
-          { title: { contains: 'Test ' } },
-          { title: { contains: 'wsrvnlkwrnv' } }
+          { title: { contains: 'E2E', mode: 'insensitive' } },
+          { title: { contains: 'Test ', mode: 'insensitive' } },
+          { title: { contains: 'wsrvnlkwrnv', mode: 'insensitive' } }
         ]
       }
     });
@@ -25,8 +25,8 @@ async function cleanupFakeData() {
     const deletedCompanies = await prisma.company.deleteMany({
       where: {
         OR: [
-          { name: { contains: 'E2E' } },
-          { name: { contains: 'wsrvnlkwrnv' } }
+          { name: { contains: 'E2E', mode: 'insensitive' } },
+          { name: { contains: 'wsrvnlkwrnv', mode: 'insensitive' } }
         ]
       }
     });
@@ -34,8 +34,8 @@ async function cleanupFakeData() {
     const deletedUsers = await prisma.user.deleteMany({
       where: {
         OR: [
-          { email: { contains: 'e2e' } },
-          { email: { contains: '@example.com' } }
+          { email: { contains: 'e2e', mode: 'insensitive' } },
+          { email: { contains: '@example.com', mode: 'insensitive' } }
         ]
       }
     });

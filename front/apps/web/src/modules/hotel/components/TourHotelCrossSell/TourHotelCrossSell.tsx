@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Building, MapPin, Star, ArrowRight } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
 import { TourHotelCrossSellItem } from '@toursales/types';

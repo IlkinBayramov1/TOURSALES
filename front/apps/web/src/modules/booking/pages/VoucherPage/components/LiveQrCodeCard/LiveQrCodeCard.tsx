@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { QrCode, ShieldCheck, Copy, Check } from 'lucide-react';
 import { Card, Badge } from '@toursales/ui';

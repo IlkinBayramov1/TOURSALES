@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
 import { Card, Button, Badge } from '@toursales/ui';

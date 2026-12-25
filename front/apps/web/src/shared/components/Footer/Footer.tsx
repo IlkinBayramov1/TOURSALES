@@ -1,10 +1,12 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { MapPin, Phone, Mail, ShieldCheck, MessageCircle, Globe, Share2 } from 'lucide-react';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';
 import './Footer.css';
 
-const VENDOR_PORTAL_URL = import.meta.env.VITE_VENDOR_URL || 'http://localhost:5174';
+const VENDOR_PORTAL_URL = process.env.NEXT_PUBLIC_VENDOR_URL || '/vendor/';
 
 export const Footer: React.FC = () => {
   return (

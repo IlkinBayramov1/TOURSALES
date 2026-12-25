@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CurrencyCode, CurrencyRate } from '@toursales/types';
 import { axiosClient } from '../api/axiosClient';
@@ -23,11 +25,20 @@ const DEFAULT_RATES: Record<CurrencyCode, number> = {
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
 
 export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    const saved = localStorage.getItem('toursales_currency') as CurrencyCode | null;
-    return saved && saved in DEFAULT_RATES ? saved : 'AZN';
-  });
+  const [currency, setCurrencyState] = useState<CurrencyCode>('AZN');
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(DEFAULT_RATES);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('toursales_currency') as CurrencyCode | null;
+      if (saved && saved in DEFAULT_RATES) {
+        setCurrencyState(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     const fetchRates = async () => {
@@ -74,7 +85,13 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const setCurrency = (c: CurrencyCode) => {
     setCurrencyState(c);
-    localStorage.setItem('toursales_currency', c);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('toursales_currency', c);
+      } catch {
+        // ignore storage errors
+      }
+    }
   };
 
   const formatPrice = (amountInAzn: number, targetCurrency?: CurrencyCode): string => {

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { MapPin, Mountain, Trees, Landmark, Leaf, Compass, Waves } from 'lucide-react';
 import { Tour } from '@toursales/types';

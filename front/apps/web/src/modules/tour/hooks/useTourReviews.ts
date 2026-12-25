@@ -1,3 +1,5 @@
+'use client';
+
 import { useState } from 'react';
 import { tourApi } from '../api/tourApi';
 import { useToast } from '../../../shared/context/ToastContext';

@@ -210,8 +210,8 @@ export function getVehicleFilterCondition(rawType) {
     return {
       OR: [
         { transportType: { in: ['SPRINTER', 'SPRINTER_20', 'MERCEDES_VIANO_20'] } },
-        { transportType: { contains: 'Sprinter' } },
-        { transportType: { contains: 'Viano' } },
+        { transportType: { contains: 'Sprinter', mode: 'insensitive' } },
+        { transportType: { contains: 'Viano', mode: 'insensitive' } },
         { busCapacity: { gt: 10, lte: 22 } }
       ]
     };
@@ -221,7 +221,7 @@ export function getVehicleFilterCondition(rawType) {
     return {
       OR: [
         { transportType: { in: ['VIP_30', 'ISUZU_28'] } },
-        { transportType: { contains: 'VIP' } },
+        { transportType: { contains: 'VIP', mode: 'insensitive' } },
         { busCapacity: { gt: 22, lte: 35 } }
       ]
     };
@@ -231,7 +231,7 @@ export function getVehicleFilterCondition(rawType) {
     return {
       OR: [
         { transportType: { in: ['STANDARD_48', 'COACH_40', 'COACH_54'] } },
-        { transportType: { contains: 'Bus' } },
+        { transportType: { contains: 'Bus', mode: 'insensitive' } },
         { busCapacity: { gte: 36 } }
       ]
     };
@@ -242,10 +242,10 @@ export function getVehicleFilterCondition(rawType) {
     return {
       OR: [
         { transportType: matched.code },
-        { transportType: { contains: matched.shortLabel.split(' ')[0] } }
+        { transportType: { contains: matched.shortLabel.split(' ')[0], mode: 'insensitive' } }
       ]
     };
   }
 
-  return { transportType: { contains: rawType } };
+  return { transportType: { contains: rawType, mode: 'insensitive' } };
 }

@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Star, ShieldCheck, Award, Heart, Bus, PlaneTakeoff, ArrowRight, AlertCircle, Layers, MapPin } from 'lucide-react';
 import {
   Tour,

@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState } from 'react';
-import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation, useSearchParams } from '@/shared/navigation';
 import { LoginCard } from './components/LoginCard/LoginCard';
 import { LoginForm } from '../../components/LoginForm/LoginForm';
 import { Verify2FAModal } from '../../components/Verify2FAModal/Verify2FAModal';
@@ -11,13 +13,17 @@ import './LoginPage.css';
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { isAuthenticated } = useAuth();
+  const redirectParam = searchParams.get('redirect');
   const fromState = (location.state as { from?: string | { pathname?: string; search?: string; hash?: string } } | null)?.from;
-  const from = typeof fromState === 'string'
-    ? fromState
-    : fromState?.pathname
-      ? `${fromState.pathname}${fromState.search || ''}${fromState.hash || ''}`
-      : '/';
+  const from =
+    (redirectParam && redirectParam.startsWith('/') ? redirectParam : null) ||
+    (typeof fromState === 'string'
+      ? fromState
+      : fromState?.pathname
+        ? `${fromState.pathname}${fromState.search || ''}${fromState.hash || ''}`
+        : '/');
 
   const { handleLogin, handleVerify2FA, loading } = useAuthActions();
   const [show2FA, setShow2FA] = useState(false);

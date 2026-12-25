@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Hotel, RoomType } from '@toursales/types';
 import { resolveMediaUrl, extractImageList } from '@toursales/ui';
 import { useCurrency } from '../../../../../../shared/context/CurrencyContext';

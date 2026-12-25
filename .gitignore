@@ -6,3 +6,6 @@ node_modules/
 secure_uploads/
 dist/
 build/
+.next/
+out/
+*.tsbuildinfo

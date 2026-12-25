@@ -1115,10 +1115,10 @@ class TeamsService {
     if (search && String(search).trim()) {
       const q = String(search).trim();
       where.OR = [
-        { performedBy: { contains: q } },
-        { entityName: { contains: q } },
-        { newValues: { contains: q } },
-        { oldValues: { contains: q } },
+        { performedBy: { contains: q, mode: 'insensitive' } },
+        { entityName: { contains: q, mode: 'insensitive' } },
+        { newValues: { contains: q, mode: 'insensitive' } },
+        { oldValues: { contains: q, mode: 'insensitive' } },
       ];
     }
 

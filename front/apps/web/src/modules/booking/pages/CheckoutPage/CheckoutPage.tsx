@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from '@/shared/navigation';
 import { PaymentMethod, Tour, PassengerInfo, PriceCalculationResult } from '@toursales/types';
 import { CheckoutTimer } from './components/CheckoutTimer/CheckoutTimer';
 import {
@@ -280,7 +282,7 @@ export const CheckoutPage: React.FC = () => {
         Boolean(paymentRes?.isMock) ||
         Boolean(paymentRes?.sandbox);
 
-      if (import.meta.env.DEV || isSameOriginOrMock) {
+      if (process.env.NODE_ENV !== 'production' || isSameOriginOrMock) {
         await bookingApi.simulateSuccess({
           bookingId: activeBookingId,
           paymentType: paymentScheme,

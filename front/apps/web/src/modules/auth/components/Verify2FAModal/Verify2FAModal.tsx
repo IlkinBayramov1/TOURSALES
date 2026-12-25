@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { Modal, Input, Button } from '@toursales/ui';
 import { ShieldCheck } from 'lucide-react';

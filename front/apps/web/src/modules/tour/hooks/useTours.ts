@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect, useCallback } from 'react';
 import { Tour, TourFilterParams, PaginationMeta } from '@toursales/types';
 import { tourApi } from '../api/tourApi';

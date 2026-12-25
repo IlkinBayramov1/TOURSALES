@@ -466,7 +466,7 @@ class ToursService {
         type: 'DOMESTIC',
         OR: [
           { regions: { some: { name: { in: KARABAKH_CATALOG_TERMS } } } },
-          ...KARABAKH_CATALOG_TERMS.map((term) => ({ title: { contains: term } }))
+          ...KARABAKH_CATALOG_TERMS.map((term) => ({ title: { contains: term, mode: 'insensitive' } }))
         ]
       });
     }
@@ -501,14 +501,14 @@ class ToursService {
       andConditions.push({
         OR: [
           { hotelCategory: { in: ['4*', '5*', 'Resort', '4* - 5*'] } },
-          { hotelName: { contains: '4*' } },
-          { hotelName: { contains: '5*' } },
-          { hotelName: { contains: 'Plaza' } },
-          { hotelName: { contains: 'Resort' } },
-          { hotelName: { contains: 'Hotel' } },
-          { hotelOptions: { contains: '4*' } },
-          { hotelOptions: { contains: '5*' } },
-          { hotelOptions: { contains: 'Resort' } }
+          { hotelName: { contains: '4*', mode: 'insensitive' } },
+          { hotelName: { contains: '5*', mode: 'insensitive' } },
+          { hotelName: { contains: 'Plaza', mode: 'insensitive' } },
+          { hotelName: { contains: 'Resort', mode: 'insensitive' } },
+          { hotelName: { contains: 'Hotel', mode: 'insensitive' } },
+          { hotelOptions: { contains: '4*', mode: 'insensitive' } },
+          { hotelOptions: { contains: '5*', mode: 'insensitive' } },
+          { hotelOptions: { contains: 'Resort', mode: 'insensitive' } }
         ]
       });
     }
@@ -529,13 +529,13 @@ class ToursService {
       for (const cat of uniqueHotelCats) {
         const digitMatch = cat.match(/[345]/);
         if (digitMatch) {
-          catOrs.push({ hotelCategory: { contains: digitMatch[0] } });
+          catOrs.push({ hotelCategory: { contains: digitMatch[0], mode: 'insensitive' } });
           catOrs.push({ hotelCategory: `${digitMatch[0]}*` });
-          catOrs.push({ hotelOptions: { contains: `${digitMatch[0]}*` } });
-          catOrs.push({ hotelOptions: { contains: cat } });
+          catOrs.push({ hotelOptions: { contains: `${digitMatch[0]}*`, mode: 'insensitive' } });
+          catOrs.push({ hotelOptions: { contains: cat, mode: 'insensitive' } });
         } else {
-          catOrs.push({ hotelCategory: { contains: cat } });
-          catOrs.push({ hotelOptions: { contains: cat } });
+          catOrs.push({ hotelCategory: { contains: cat, mode: 'insensitive' } });
+          catOrs.push({ hotelOptions: { contains: cat, mode: 'insensitive' } });
         }
       }
       if (catOrs.length > 0) {
@@ -564,12 +564,12 @@ class ToursService {
           (matchedCatalog ? REGION_SYNONYMS[matchedCatalog.code.toLowerCase()] : null) ||
           [item];
         for (const term of terms) {
-          regionOrs.push({ regions: { some: { name: { contains: term } } } });
-          regionOrs.push({ destinationCountry: { contains: term } });
-          regionOrs.push({ additionalCountries: { contains: term } });
-          regionOrs.push({ title: { contains: term } });
-          regionOrs.push({ description: { contains: term } });
-          regionOrs.push({ hotelName: { contains: term } });
+          regionOrs.push({ regions: { some: { name: { contains: term, mode: 'insensitive' } } } });
+          regionOrs.push({ destinationCountry: { contains: term, mode: 'insensitive' } });
+          regionOrs.push({ additionalCountries: { contains: term, mode: 'insensitive' } });
+          regionOrs.push({ title: { contains: term, mode: 'insensitive' } });
+          regionOrs.push({ description: { contains: term, mode: 'insensitive' } });
+          regionOrs.push({ hotelName: { contains: term, mode: 'insensitive' } });
         }
       }
       if (regionOrs.length > 0) {
@@ -582,13 +582,13 @@ class ToursService {
       const q = search.trim();
       andConditions.push({
         OR: [
-          { title: { contains: q } },
-          { id: { contains: q } },
-          { description: { contains: q } },
-          { destinationCountry: { contains: q } },
-          { additionalCountries: { contains: q } },
-          { hotelName: { contains: q } },
-          { regions: { some: { name: { contains: q } } } }
+          { title: { contains: q, mode: 'insensitive' } },
+          { id: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } },
+          { destinationCountry: { contains: q, mode: 'insensitive' } },
+          { additionalCountries: { contains: q, mode: 'insensitive' } },
+          { hotelName: { contains: q, mode: 'insensitive' } },
+          { regions: { some: { name: { contains: q, mode: 'insensitive' } } } }
         ]
       });
     }

@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Calendar, Clock, User, ArrowRight } from 'lucide-react';
 import { Card, Badge, resolveMediaUrl } from '@toursales/ui';
 import { BlogPost } from '../../api/cmsApi';

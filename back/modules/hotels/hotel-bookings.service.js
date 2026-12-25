@@ -497,10 +497,10 @@ class HotelBookingsService {
 
     if (search) {
       const searchConditions = [
-        { bookingNumber: { contains: search } },
-        { primaryGuestName: { contains: search } },
-        { primaryGuestPhone: { contains: search } },
-        { primaryGuestEmail: { contains: search } }
+        { bookingNumber: { contains: search, mode: 'insensitive' } },
+        { primaryGuestName: { contains: search, mode: 'insensitive' } },
+        { primaryGuestPhone: { contains: search, mode: 'insensitive' } },
+        { primaryGuestEmail: { contains: search, mode: 'insensitive' } }
       ];
       if (where.OR) {
         where.AND = [

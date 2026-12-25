@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PassengerInfo, PriceCalculationResult, Tour } from '@toursales/types';
 import { bookingApi } from '../api/bookingApi';

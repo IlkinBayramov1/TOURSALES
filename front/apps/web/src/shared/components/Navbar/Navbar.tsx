@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation } from '@/shared/navigation';
 import { 
   Globe, Menu, User, MapPin, Check, LogOut, Heart, Ticket, Compass, LifeBuoy, Briefcase, Search,
   Award, LayoutDashboard, Plane, Building2, Tag, X

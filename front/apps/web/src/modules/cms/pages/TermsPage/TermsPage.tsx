@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useEffect, useState } from 'react';
 import { FileText, Calendar } from 'lucide-react';
 import { Spinner, Card } from '@toursales/ui';

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Plane, Building, Check } from 'lucide-react';
 import './FlightInclusionFilter.css';

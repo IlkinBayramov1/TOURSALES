@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { Modal, Button } from '@toursales/ui';
 import { CreditCard, ShieldCheck, CheckCircle2 } from 'lucide-react';

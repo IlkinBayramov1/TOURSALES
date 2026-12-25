@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from '@/shared/navigation';
 import { RegisterCard } from './components/RegisterCard/RegisterCard';
 import { RegisterForm } from '../../components/RegisterForm/RegisterForm';
 import { useAuthActions } from '../../hooks/useAuthActions';

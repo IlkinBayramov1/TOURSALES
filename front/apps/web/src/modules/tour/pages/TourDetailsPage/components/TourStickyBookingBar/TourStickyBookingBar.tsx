@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from '@/shared/navigation';
 import { ShieldCheck, Calendar, Users, ChevronDown, QrCode, Clock, ArrowRight, Tag, Check, AlertCircle, Sparkles, UserPlus, Zap, Flame, PlaneTakeoff, Layers, Hotel, Star } from 'lucide-react';
 import { Tour, SeriesDepartureItem } from '@toursales/types';
 import { useCurrency } from '@/shared/context/CurrencyContext';

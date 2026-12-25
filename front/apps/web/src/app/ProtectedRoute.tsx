@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from '@/shared/navigation';
 import { useAuth } from '../shared/context/AuthContext';
 import { Spinner } from '@toursales/ui';
 import { UserRole } from '@toursales/types';
@@ -25,7 +27,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const returnTo = `${location.pathname}${location.search || ''}`;
+    const target = returnTo && returnTo !== '/'
+      ? `/login?redirect=${encodeURIComponent(returnTo)}`
+      : '/login';
+    return <Navigate to={target} state={{ from: location }} replace />;
   }
 
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {

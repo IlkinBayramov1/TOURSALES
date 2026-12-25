@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect, useMemo } from 'react';
 import { Tour } from '@toursales/types';
 import { getCheapestPackage, getSortedPackages, isPackageTour } from '../../../utils/packageHelpers';

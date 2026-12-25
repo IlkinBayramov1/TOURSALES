@@ -280,10 +280,10 @@ class LedgerService {
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
-        { id: { contains: q } },
-        { journalId: { contains: q } },
-        { bookingId: { contains: q } },
-        { description: { contains: q } }
+        { id: { contains: q, mode: 'insensitive' } },
+        { journalId: { contains: q, mode: 'insensitive' } },
+        { bookingId: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } }
       ];
     }
 

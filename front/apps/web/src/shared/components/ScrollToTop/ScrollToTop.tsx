@@ -1,5 +1,7 @@
+'use client';
+
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from '@/shared/navigation';
 
 /**
  * ScrollToTop component
@@ -10,13 +12,12 @@ export const ScrollToTop = () => {
   const { pathname, search, hash } = useLocation();
 
   useEffect(() => {
-    // Disable browser's automatic history scroll restoration
+    if (typeof window === 'undefined') return;
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
     }
 
     if (hash) {
-      // If there is an anchor hash (e.g. #reviews), scroll to that element smoothly
       const element = document.querySelector(hash);
       if (element) {
         element.scrollIntoView({ behavior: 'smooth' });
@@ -24,21 +25,19 @@ export const ScrollToTop = () => {
       }
     }
 
-    // Scroll to the very top immediately without lag
     window.scrollTo({
       top: 0,
       left: 0,
       behavior: 'instant' as ScrollBehavior,
     });
 
-    // Fallbacks for various browser document roots
     if (document.documentElement) {
       document.documentElement.scrollTop = 0;
     }
     if (document.body) {
       document.body.scrollTop = 0;
     }
-  }, [pathname, search]);
+  }, [pathname, search, hash]);
 
   return null;
 };

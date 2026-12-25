@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
+import type LType from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Navigation, ExternalLink, Compass } from 'lucide-react';
 import './TourRouteMap.css';
@@ -95,7 +97,7 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function createPinIcon(point: TourRouteMapPoint, displayNumber: string, isActive: boolean): L.DivIcon {
+function createPinIcon(L: typeof LType, point: TourRouteMapPoint, displayNumber: string, isActive: boolean): LType.DivIcon {
   const variantClass = point.isOrigin ? 'ts-map-pin-origin' : 'ts-map-pin-stop';
   const activeClass = isActive ? 'is-active' : '';
   return L.divIcon({
@@ -123,10 +125,12 @@ export const TourRouteMap: React.FC<TourRouteMapProps> = ({
   emptySubtitle = 'Rayon və ya toplanış nöqtəsi əlavə etdikcə marşrut xəritədə görünəcək.',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const markersByIdRef = useRef<Map<string, L.Marker>>(new Map());
+  const leafletLibRef = useRef<typeof LType | null>(null);
+  const mapRef = useRef<LType.Map | null>(null);
+  const layerGroupRef = useRef<LType.LayerGroup | null>(null);
+  const markersByIdRef = useRef<Map<string, LType.Marker>>(new Map());
   const [focusedId, setFocusedId] = useState<string | null>(activePointId);
+  const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
     setFocusedId(activePointId);
@@ -148,59 +152,76 @@ export const TourRouteMap: React.FC<TourRouteMapProps> = ({
     [validPoints, fallbackAddress]
   );
 
-  // Initialize Leaflet map instance
+  // Initialize Leaflet map instance (client-only dynamic import for SSR safety)
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || validPoints.length === 0) return;
+    if (!el || validPoints.length === 0 || typeof window === 'undefined') return;
 
-    if (!mapRef.current) {
-      const map = L.map(el, {
-        center: [40.4093, 47.7],
-        zoom: 7,
-        scrollWheelZoom: false,
-        dragging: interactive,
-        zoomControl: interactive,
-        attributionControl: false,
-      });
+    let cancelled = false;
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 18,
-      }).addTo(map);
+    const initMap = async () => {
+      if (!leafletLibRef.current) {
+        const leafletMod = await import('leaflet');
+        leafletLibRef.current = (leafletMod.default || leafletMod) as typeof LType;
+      }
+      if (cancelled || !containerRef.current) return;
+      const L = leafletLibRef.current;
 
-      const group = L.layerGroup().addTo(map);
-      mapRef.current = map;
-      layerGroupRef.current = group;
+      if (!mapRef.current) {
+        const map = L.map(containerRef.current, {
+          center: [40.4093, 47.7],
+          zoom: 7,
+          scrollWheelZoom: false,
+          dragging: interactive,
+          zoomControl: interactive,
+          attributionControl: false,
+        });
 
-      // Ensure crisp tiles after parent transitions/tabs become visible
-      setTimeout(() => {
-        try {
-          map.invalidateSize();
-        } catch {
-          // ignore unmounted state
-        }
-      }, 150);
-    }
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+        }).addTo(map);
+
+        const group = L.layerGroup().addTo(map);
+        mapRef.current = map;
+        layerGroupRef.current = group;
+        setMapReady(true);
+
+        // Ensure crisp tiles after parent transitions/tabs become visible
+        setTimeout(() => {
+          try {
+            map.invalidateSize();
+          } catch {
+            // ignore unmounted state
+          }
+        }, 150);
+      }
+    };
+
+    initMap();
 
     return () => {
+      cancelled = true;
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
         layerGroupRef.current = null;
         markersByIdRef.current.clear();
+        setMapReady(false);
       }
     };
   }, [validPoints.length === 0, interactive]);
 
   // Draw / update markers & directional route polyline
   useEffect(() => {
+    const L = leafletLibRef.current;
     const map = mapRef.current;
     const group = layerGroupRef.current;
-    if (!map || !group || validPoints.length === 0) return;
+    if (!mapReady || !L || !map || !group || validPoints.length === 0) return;
 
     group.clearLayers();
     markersByIdRef.current.clear();
 
-    const latLngs: L.LatLngExpression[] = [];
+    const latLngs: LType.LatLngExpression[] = [];
     let stopCounter = 1;
 
     validPoints.forEach((pt, idx) => {
@@ -213,7 +234,7 @@ export const TourRouteMap: React.FC<TourRouteMapProps> = ({
       latLngs.push([lat, lng]);
 
       const marker = L.marker([lat, lng], {
-        icon: createPinIcon(pt, badgeText, isActive),
+        icon: createPinIcon(L, pt, badgeText, isActive),
       });
 
       const titlePrefix = pt.isOrigin ? 'Başlanğıc' : `${badgeText}-ci dayanacaq`;
@@ -269,7 +290,7 @@ export const TourRouteMap: React.FC<TourRouteMapProps> = ({
     } catch {
       // ignore
     }
-  }, [validPoints, focusedId, onPointClick]);
+  }, [mapReady, validPoints, focusedId, onPointClick]);
 
   const handleChipFocus = (pt: TourRouteMapPoint, idx: number) => {
     const key = pt.id || `${pt.code || pt.label}-${idx}`;

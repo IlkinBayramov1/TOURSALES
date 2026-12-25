@@ -322,10 +322,10 @@ class SuperAdminService {
     if (search) {
       const q = String(search).trim();
       where.OR = [
-        { entityName: { contains: q } },
-        { entityId: { contains: q } },
-        { performedBy: { contains: q } },
-        { action: { contains: q } }
+        { entityName: { contains: q, mode: 'insensitive' } },
+        { entityId: { contains: q, mode: 'insensitive' } },
+        { performedBy: { contains: q, mode: 'insensitive' } },
+        { action: { contains: q, mode: 'insensitive' } }
       ];
     }
 
@@ -362,11 +362,11 @@ class SuperAdminService {
     if (search && String(search).trim()) {
       const q = String(search).trim();
       where.OR = [
-        { requestNumber: { contains: q } },
-        { title: { contains: q } },
-        { destinations: { contains: q } },
-        { user: { name: { contains: q } } },
-        { user: { email: { contains: q } } },
+        { requestNumber: { contains: q, mode: 'insensitive' } },
+        { title: { contains: q, mode: 'insensitive' } },
+        { destinations: { contains: q, mode: 'insensitive' } },
+        { user: { name: { contains: q, mode: 'insensitive' } } },
+        { user: { email: { contains: q, mode: 'insensitive' } } },
       ];
     }
 
@@ -594,11 +594,11 @@ class SuperAdminService {
     if (search && String(search).trim()) {
       const q = String(search).trim();
       where.OR = [
-        { id: { contains: q } },
-        { lastMessageText: { contains: q } },
-        { user: { name: { contains: q } } },
-        { user: { email: { contains: q } } },
-        { company: { name: { contains: q } } },
+        { id: { contains: q, mode: 'insensitive' } },
+        { lastMessageText: { contains: q, mode: 'insensitive' } },
+        { user: { name: { contains: q, mode: 'insensitive' } } },
+        { user: { email: { contains: q, mode: 'insensitive' } } },
+        { company: { name: { contains: q, mode: 'insensitive' } } },
       ];
     }
 

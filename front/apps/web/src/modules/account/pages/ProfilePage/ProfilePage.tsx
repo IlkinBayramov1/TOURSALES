@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { User, Lock, Shield, Check, Compass, ShieldCheck, KeyRound } from 'lucide-react';
 import { Card, Button, Input, Badge } from '@toursales/ui';
 import { useAuth } from '@/shared/hooks/useAuth';

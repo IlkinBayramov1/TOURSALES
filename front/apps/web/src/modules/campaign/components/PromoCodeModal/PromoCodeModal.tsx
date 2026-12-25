@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useRef, useEffect } from 'react';
 import { Modal, Button, Badge } from '@toursales/ui';
 import { CampaignOffer } from '../../api/campaignApi';

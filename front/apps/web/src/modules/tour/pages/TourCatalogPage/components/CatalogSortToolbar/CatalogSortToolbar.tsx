@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { ChevronDown, ArrowUpDown } from 'lucide-react';
 import './CatalogSortToolbar.css';

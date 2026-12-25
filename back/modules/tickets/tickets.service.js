@@ -458,9 +458,9 @@ class TicketsService {
       const q = String(filters.search).trim();
       andConditions.push({
         OR: [
-          { ticketNumber: { contains: q } },
-          { subject: { contains: q } },
-          { description: { contains: q } },
+          { ticketNumber: { contains: q, mode: 'insensitive' } },
+          { subject: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } },
         ],
       });
     }
@@ -645,9 +645,9 @@ class TicketsService {
       const q = String(filters.search).trim();
       andConditions.push({
         OR: [
-          { ticketNumber: { contains: q } },
-          { subject: { contains: q } },
-          { description: { contains: q } },
+          { ticketNumber: { contains: q, mode: 'insensitive' } },
+          { subject: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } },
         ],
       });
     }
@@ -812,11 +812,11 @@ class TicketsService {
       const q = String(filters.search).trim();
       andConditions.push({
         OR: [
-          { ticketNumber: { contains: q } },
-          { subject: { contains: q } },
-          { description: { contains: q } },
-          { user: { name: { contains: q } } },
-          { company: { name: { contains: q } } },
+          { ticketNumber: { contains: q, mode: 'insensitive' } },
+          { subject: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } },
+          { user: { name: { contains: q, mode: 'insensitive' } } },
+          { company: { name: { contains: q, mode: 'insensitive' } } },
         ],
       });
     }

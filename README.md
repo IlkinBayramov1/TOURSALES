@@ -1,12 +1,13 @@
 # TOURSALES — Onlayn Tur və Səyahət Rezervasiya Ekosistemi
 
-TOURSALES — səyahətçiləri (**Web Portal**), turizm agentliklərini (**Vendor Portal**) və platforma rəhbərliyini (**SuperAdmin Portal**) bir araya gətirən çoxşaxəli, çoxicarəli (multi-tenant) B2B/B2C səyahət texnologiyaları platformasıdır. Sistem Node.js (ESM), Express, Prisma ORM və MySQL əsaslı arxa tərəf (backend) və React 19, TypeScript, Vite 6 əsaslı monorepo ön tərəf (frontend) arxitekturası üzərində qurulmuşdur.
+TOURSALES — səyahətçiləri (**Web Portal**), turizm agentliklərini (**Vendor Portal**) və platforma rəhbərliyini (**SuperAdmin Portal**) bir araya gətirən çoxşaxəli, çoxicarəli (multi-tenant) B2B/B2C səyahət texnologiyaları platformasıdır. Sistem Node.js (ESM), Express, Prisma ORM və PostgreSQL əsaslı arxa tərəf (backend) və **Next.js 15 (Web)** + **React 19 / Vite 6 (Vendor & Admin)** əsaslı TypeScript monorepo ön tərəf (frontend) arxitekturası üzərində qurulmuşdur.
 
 ---
 
 ## Əsas Funksionallıqlar və Modullar
 
-### 1. Müştəri Portalı (Web) & Kataloq
+### 1. Müştəri Portalı (Web — Next.js 15 App Router) & Kataloq
+- **SSR & SEO:** Dinamik `generateMetadata`, OpenGraph etiketləri, JSON-LD strukturlaşdırılmış data (`TouristTrip`, `Hotel`), avtomatik `/sitemap.xml` və `/robots.txt`.
 - **Daxili və Xarici Turlar:** Çoxölçülü filtrlər (regionlar, ölkələr, qiymət, müddət, nəqliyyat növü, paket seçimləri).
 - **Daxili Tur Paketləri & Marşrut Xəritəsi:** Ekonom/Standart/Full tipli çoxlu paketlər, Azərbaycan regionlarının ardıcıl seçimi və interaktiv marşrut xəritəsi.
 - **Xarici Tur Planlaması:** Çoxölkəli turlar, gediş/dönüş/əlavə uçuş reysləri, otel kateqoriyaları üzrə qiymətləndirmə, şəhərlərarası transferlər və avtomatik xronoloji marşrut icmalı.
@@ -38,13 +39,13 @@ TOURSALES — səyahətçiləri (**Web Portal**), turizm agentliklərini (**Vend
 
 ### Backend (`/back`)
 - **Platforma:** Node.js (ESM), Express.js
-- **Verilənlər Bazası & ORM:** MySQL 8+, Prisma ORM
+- **Verilənlər Bazası & ORM:** PostgreSQL 16+, Prisma ORM
 - **Real Vaxt & Növbələr:** Socket.IO, Node-Cron
 - **Təhlükəsizlik & Sənədlər:** JWT, Refresh Token Sessions, Bcrypt, 2FA TOTP (`otplib`), HMAC-SHA256, Multer, PDFKit, ExcelJS, QRCode, Nodemailer
 
 ### Frontend (`/front`)
 - **Monorepo:** npm Workspaces (`apps/web`, `apps/vendor`, `apps/admin`, `packages/types`, `packages/ui`)
-- **Əsas Kitabxanalar:** React 19, TypeScript 5.7, Vite 6, React Router DOM v7
+- **Əsas Kitabxanalar:** Next.js 15 App Router (Web SSR/SEO), React 19, TypeScript 5.7, Vite 6 & React Router DOM v7 (Vendor & Admin)
 - **Şəbəkə & Real Vaxt:** Axios (token yeniləmə interceptorları ilə), Socket.IO Client
 - **UI & İkonlar:** Lucide React, Vanilla CSS & Design Tokens
 
@@ -64,13 +65,17 @@ TOURSALES/
 │
 └── front/
     ├── apps/
-    │   ├── web/            # Müştəri veb portalı (/)
-    │   ├── vendor/         # Turizm agentliyi idarəetmə portalı (/vendor/)
-    │   └── admin/          # SuperAdmin idarəetmə portalı (/admin/)
+    │   ├── web/            # Müştəri veb portalı — Next.js 15 App Router (/)
+    │   │   ├── src/app/    # App Router səhifələri, metadata, sitemap.ts, robots.ts, providers.tsx
+    │   │   ├── src/modules/# Funksional müştəri modulları (tour, hotel, booking, ticket, chat və s.)
+    │   │   ├── src/views/  # Ana səhifə görünüşü (HomePage)
+    │   │   └── next.config.mjs # /api, /uploads, /vendor, /admin proxy rewrite-ları
+    │   ├── vendor/         # Turizm agentliyi idarəetmə portalı — React + Vite (/vendor/)
+    │   └── admin/          # SuperAdmin idarəetmə portalı — React + Vite (/admin/)
     ├── packages/
     │   ├── types/          # Paylaşılan TypeScript tipləri (@toursales/types)
-    │   └── ui/             # Paylaşılan UI komponentləri (@toursales/ui)
-    └── scripts/            # Vahid monorepo dev serveri (dev.js)
+    │   └── ui/             # Paylaşılan UI komponentləri (@toursales/ui, client-only Leaflet)
+    └── scripts/            # Vahid monorepo dev serveri (dev.js: Next 5173 + Vite 5174/5175)
 ```
 
 ---
@@ -79,7 +84,7 @@ TOURSALES/
 
 ### Tələblər
 - Node.js (v18+ / v22 tövsiyə olunur)
-- MySQL Server (v8.0+)
+- PostgreSQL Server (v16+ tövsiyə olunur)
 - npm
 
 ### 1. Backend Quraşdırılması
@@ -88,12 +93,18 @@ TOURSALES/
 cd back
 npm install
 
-# .env faylını konfiqurasiya edin (DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET və s.)
+# back/.env faylını konfiqurasiya edin:
+# DATABASE_URL="postgresql://postgres:SIFRE@127.0.0.1:5432/toursales?schema=public&connection_limit=20&pool_timeout=10"
+# JWT_SECRET, JWT_REFRESH_SECRET (production-da min 32 simvol)
 npx prisma db push
 npx prisma generate
 
-# İlkin admin / baza məlumatlarını yaratmaq üçün (lazım olduqda):
+# Baza cədvəllərinə brauzerdən baxmaq üçün (phpMyAdmin əvəzi):
+npx prisma studio
+
+# İlkin admin və loyallıq məlumatlarını yaratmaq üçün:
 npm run seed:admin
+node scripts/seed-loyalty-offers.js
 
 # Backend serverini işə salın (Port 5000)
 npm run dev

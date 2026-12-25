@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link } from '@/shared/navigation';
 import { CheckCircle2, ArrowLeft, AlertCircle, Clock, XCircle } from 'lucide-react';
 import { Spinner, Button } from '@toursales/ui';
 import { Booking } from '@toursales/types';

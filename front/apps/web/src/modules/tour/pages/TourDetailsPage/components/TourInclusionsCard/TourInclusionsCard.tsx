@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { CheckCircle2, XCircle, Layers, Check } from 'lucide-react';
 import { TourPackage } from '@toursales/types';

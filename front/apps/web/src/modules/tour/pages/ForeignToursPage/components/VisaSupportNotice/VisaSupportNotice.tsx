@@ -1,7 +1,9 @@
+'use client';
+
 import React from 'react';
 import { ShieldCheck, FileCheck, HelpCircle, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { Card } from '@toursales/ui';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import './VisaSupportNotice.css';
 
 const VISA_GUIDE_ITEMS = [

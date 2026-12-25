@@ -1,14 +1,40 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@toursales/types": ["../../packages/types/src/index.ts"],
-      "@toursales/types/*": ["../../packages/types/src/*"],
-      "@toursales/ui": ["../../packages/ui/src/index.ts"],
-      "@toursales/ui/*": ["../../packages/ui/src/*"]
-    }
+      "@/*": [
+        "src/*"
+      ],
+      "@toursales/types": [
+        "../../packages/types/src/index.ts"
+      ],
+      "@toursales/types/*": [
+        "../../packages/types/src/*"
+      ],
+      "@toursales/ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@toursales/ui/*": [
+        "../../packages/ui/src/*"
+      ]
+    },
+    "allowJs": true,
+    "esModuleInterop": true
   },
-  "include": ["src/**/*"]
+  "include": [
+    "next-env.d.ts",
+    "src/**/*",
+    ".next/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

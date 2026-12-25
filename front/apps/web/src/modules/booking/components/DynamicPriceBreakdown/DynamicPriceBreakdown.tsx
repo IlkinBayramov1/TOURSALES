@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { PriceCalculationResult } from '@toursales/types';
 import { useCurrency } from '@/shared/context/CurrencyContext';

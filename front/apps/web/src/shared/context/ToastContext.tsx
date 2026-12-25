@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { ToastMessage } from '@toursales/types';
 import { Toast } from '@toursales/ui';

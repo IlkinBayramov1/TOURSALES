@@ -248,7 +248,7 @@ class FinanceService {
         where: {
           companyId,
           type: 'PAYOUT',
-          description: { contains: payoutId }
+          description: { contains: payoutId, mode: 'insensitive' }
         }
       });
 
@@ -330,7 +330,7 @@ class FinanceService {
 
       // Payout-a bağlı olan transaction-ı yeniləyirik
       const transaction = await tx.transaction.findFirst({
-        where: { description: { contains: payoutId }, type: 'PAYOUT' }
+        where: { description: { contains: payoutId, mode: 'insensitive' }, type: 'PAYOUT' }
       });
 
       if (transaction) {
@@ -660,10 +660,10 @@ class FinanceService {
     }
     if (search && search.trim()) {
       where.OR = [
-        { description: { contains: search.trim() } },
-        { id: { contains: search.trim() } },
-        { booking: { passengerName: { contains: search.trim() } } },
-        { booking: { passengerSurname: { contains: search.trim() } } }
+        { description: { contains: search.trim(), mode: 'insensitive' } },
+        { id: { contains: search.trim(), mode: 'insensitive' } },
+        { booking: { passengerName: { contains: search.trim(), mode: 'insensitive' } } },
+        { booking: { passengerSurname: { contains: search.trim(), mode: 'insensitive' } } }
       ];
     }
 

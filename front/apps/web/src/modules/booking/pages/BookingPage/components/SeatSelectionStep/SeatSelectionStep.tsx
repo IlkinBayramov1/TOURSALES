@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Check, CheckCircle2, Layers } from 'lucide-react';
 import { BusSeatPicker } from '@/modules/booking/components/BusSeatPicker/BusSeatPicker';

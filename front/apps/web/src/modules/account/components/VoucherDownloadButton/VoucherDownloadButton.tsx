@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@/shared/navigation';
 import { Ticket, Download } from 'lucide-react';
 import { Button } from '@toursales/ui';
 import './VoucherDownloadButton.css';

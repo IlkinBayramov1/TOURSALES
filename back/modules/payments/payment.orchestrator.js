@@ -256,16 +256,21 @@ class PaymentOrchestrator {
             }, tx);
 
             // Müştəri loyallıq xalı və kampaniya istifadəsi (yalnız əvvəlcədən qeyd olunmayıbsa)
-            const customer = await tx.user.findFirst({
-              where: { email: booking.contactEmail, deletedAt: null }
-            });
+            const customer = booking.contactEmail
+              ? await tx.user.findFirst({
+                  where: {
+                    email: { equals: String(booking.contactEmail).trim(), mode: 'insensitive' },
+                    deletedAt: null,
+                  },
+                })
+              : null;
 
             if (customer) {
               const existingLoyalty = await tx.loyaltyHistory.findFirst({
                 where: {
                   userId: customer.id,
                   actionType: 'EARNED',
-                  description: { contains: booking.id }
+                  description: { contains: booking.id, mode: 'insensitive' }
                 }
               });
 

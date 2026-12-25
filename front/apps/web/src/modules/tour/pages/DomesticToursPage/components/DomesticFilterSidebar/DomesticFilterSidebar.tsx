@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useMemo } from 'react';
 import { AZ_REGION_GROUPS, findAzRegion, getAzRegionLabel } from '@toursales/types';
 import './DomesticFilterSidebar.css';

@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useMemo } from 'react';
-import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from '@/shared/navigation';
 import { useTourDetail } from '@/modules/tour/hooks/useTourDetail';
 import {
   getHotelOptionPrice,

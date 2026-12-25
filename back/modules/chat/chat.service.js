@@ -306,8 +306,8 @@ class ChatService {
       const q = String(search).trim();
       where.AND.push({
         OR: [
-          { user: { name: { contains: q } } },
-          { lastMessageText: { contains: q } },
+          { user: { name: { contains: q, mode: 'insensitive' } } },
+          { lastMessageText: { contains: q, mode: 'insensitive' } },
         ],
       });
     }

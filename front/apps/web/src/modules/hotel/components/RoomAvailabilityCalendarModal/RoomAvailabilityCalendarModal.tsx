@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, Check, AlertCircle, Loader2, TrendingUp, TrendingDown, Moon } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { CampaignOffer } from '../../api/campaignApi';
 import './CampaignCategoryTabs.css';

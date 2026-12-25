@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { Compass, RotateCcw } from 'lucide-react';
 import { Button } from '@toursales/ui';

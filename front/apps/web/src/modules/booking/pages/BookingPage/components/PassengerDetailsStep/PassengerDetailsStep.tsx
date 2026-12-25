@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { PassengerInfo } from '@toursales/types';
 import { PassengerForm } from '@/modules/booking/components/PassengerForm/PassengerForm';

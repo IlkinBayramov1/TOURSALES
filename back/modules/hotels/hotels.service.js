@@ -206,7 +206,7 @@ class HotelsService {
     }
 
     if (category && category !== 'all' && category !== 'ALL') {
-      andConditions.push({ category: { contains: category } });
+      andConditions.push({ category: { contains: category, mode: 'insensitive' } });
     }
 
     if (starRating) {
@@ -229,10 +229,10 @@ class HotelsService {
       const cityTerms = HOTEL_REGION_SYNONYMS[cityLower] || [city.trim()];
       const cityOrs = [];
       for (const t of cityTerms) {
-        cityOrs.push({ city: { contains: t } });
-        cityOrs.push({ region: { contains: t } });
-        cityOrs.push({ address: { contains: t } });
-        cityOrs.push({ name: { contains: t } });
+        cityOrs.push({ city: { contains: t, mode: 'insensitive' } });
+        cityOrs.push({ region: { contains: t, mode: 'insensitive' } });
+        cityOrs.push({ address: { contains: t, mode: 'insensitive' } });
+        cityOrs.push({ name: { contains: t, mode: 'insensitive' } });
       }
       andConditions.push({ OR: cityOrs });
     }
@@ -242,9 +242,9 @@ class HotelsService {
       const regionTerms = HOTEL_REGION_SYNONYMS[regionLower] || [region.trim()];
       const regionOrs = [];
       for (const t of regionTerms) {
-        regionOrs.push({ region: { contains: t } });
-        regionOrs.push({ city: { contains: t } });
-        regionOrs.push({ name: { contains: t } });
+        regionOrs.push({ region: { contains: t, mode: 'insensitive' } });
+        regionOrs.push({ city: { contains: t, mode: 'insensitive' } });
+        regionOrs.push({ name: { contains: t, mode: 'insensitive' } });
       }
       andConditions.push({ OR: regionOrs });
     }
@@ -255,11 +255,11 @@ class HotelsService {
       const searchTerms = HOTEL_REGION_SYNONYMS[searchLower] || [searchTerm];
       const searchOrs = [];
       for (const term of searchTerms) {
-        searchOrs.push({ name: { contains: term } });
-        searchOrs.push({ city: { contains: term } });
-        searchOrs.push({ region: { contains: term } });
-        searchOrs.push({ address: { contains: term } });
-        searchOrs.push({ description: { contains: term } });
+        searchOrs.push({ name: { contains: term, mode: 'insensitive' } });
+        searchOrs.push({ city: { contains: term, mode: 'insensitive' } });
+        searchOrs.push({ region: { contains: term, mode: 'insensitive' } });
+        searchOrs.push({ address: { contains: term, mode: 'insensitive' } });
+        searchOrs.push({ description: { contains: term, mode: 'insensitive' } });
       }
       andConditions.push({ OR: searchOrs });
     }
@@ -507,13 +507,13 @@ class HotelsService {
         )
       );
       where.OR = expandedTerms.flatMap((rn) => [
-        { region: { contains: rn } },
-        { city: { contains: rn } }
+        { region: { contains: rn, mode: 'insensitive' } },
+        { city: { contains: rn, mode: 'insensitive' } }
       ]);
     } else if (tour.destinationCountry) {
       where.OR = [
-        { city: { contains: tour.destinationCountry } },
-        { region: { contains: tour.destinationCountry } }
+        { city: { contains: tour.destinationCountry, mode: 'insensitive' } },
+        { region: { contains: tour.destinationCountry, mode: 'insensitive' } }
       ];
     }
 

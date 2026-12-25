@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Sparkles, X, Check } from 'lucide-react';
 import './TourMultiDateCalendar.css';

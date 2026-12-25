@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { User, LoginPayload, RegisterPayload } from '@toursales/types';
 import { storage } from '../utils/storage';
@@ -22,10 +24,17 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => storage.getUser());
-  const [token, setToken] = useState<string | null>(() => storage.getToken());
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [hydrated, setHydrated] = useState<boolean>(false);
   const { success, error: toastError } = useToast();
+
+  useEffect(() => {
+    setUser(storage.getUser());
+    setToken(storage.getToken());
+    setHydrated(true);
+  }, []);
 
   const clearSessionState = useCallback(() => {
     storage.clearAll();
@@ -60,12 +69,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     if (token) {
       refreshProfile().finally(() => setIsLoading(false));
     } else {
       setIsLoading(false);
     }
-  }, [token, refreshProfile]);
+  }, [hydrated, token, refreshProfile]);
 
   const login = async (payload: LoginPayload): Promise<{ requires2FA?: boolean; userId?: string }> => {
     try {

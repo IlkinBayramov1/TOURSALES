@@ -1,8 +1,36 @@
-const { execSync } = require('child_process');
+const { execSync, spawn } = require('child_process');
+const http = require('http');
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..');
+const webDir = path.resolve(rootDir, 'apps/web');
 const isWin = process.platform === 'win32';
+
+const probeLocalHttp = (url) =>
+  new Promise((resolve) => {
+    const req = http.get(url, (res) => {
+      res.resume();
+      resolve(res.statusCode || 200);
+    });
+    req.on('error', () => resolve(null));
+    req.setTimeout(15000, () => {
+      req.destroy();
+      resolve(null);
+    });
+  });
+
+const warmupWebRoutes = async () => {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const status = await probeLocalHttp('http://127.0.0.1:5173/robots.txt');
+    if (status) break;
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  const homeStatus = await probeLocalHttp('http://127.0.0.1:5173/');
+  if (homeStatus) {
+    console.log('\x1b[32m✓ Web Portal (/) öncədən hazırlandı (HTTP %s) — brauzerdə dərhal açılacaq.\x1b[0m', homeStatus);
+  }
+};
 
 // 5173, 5174, 5175 portlarında ilişib qalmış köhnə prosesləri tək əmrlə təmizləyirik
 if (isWin) {
@@ -31,15 +59,13 @@ if (isWin) {
   const startTime = Date.now();
   const { createServer } = await import('vite');
 
+  let webNextProc = null;
+  let vendorServer = null;
+  let adminServer = null;
+
   try {
-    // 3 portalı tək prosesdə paralel olaraq başladırıq (npx və çoxqat npm proseslərini ləğv edir)
-    const [webServer, vendorServer, adminServer] = await Promise.all([
-      createServer({
-        root: path.resolve(rootDir, 'apps/web'),
-        configFile: path.resolve(rootDir, 'apps/web/vite.config.ts'),
-        logLevel: 'warn',
-        server: { clearScreen: false },
-      }),
+    // 1. Vendor (5174) və Admin (5175) Vite serverlərini paralel başladırıq
+    [vendorServer, adminServer] = await Promise.all([
       createServer({
         root: path.resolve(rootDir, 'apps/vendor'),
         configFile: path.resolve(rootDir, 'apps/vendor/vite.config.ts'),
@@ -54,27 +80,39 @@ if (isWin) {
       }),
     ]);
 
-    // Əvvəlcə Vendor (5174) və Admin (5175) dinləməyə başlasın, sonra Web (5173)
-    await Promise.all([
-      vendorServer.listen(),
-      adminServer.listen(),
-    ]);
-    await webServer.listen();
+    await Promise.all([vendorServer.listen(), adminServer.listen()]);
+
+    // 2. Web Portalı (5173) — Next.js dev server (/api, /vendor, /admin rewrites ilə)
+    const nextBin = require.resolve('next/dist/bin/next', { paths: [webDir, rootDir] });
+    webNextProc = spawn(process.execPath, [nextBin, 'dev', '-p', '5173'], {
+      cwd: webDir,
+      stdio: 'inherit',
+      env: { ...process.env },
+    });
+
+    webNextProc.on('exit', (code) => {
+      if (code && code !== 0) {
+        console.error(`\x1b[31m[XƏTA] Next.js (Web) prosesi dayandı (kod: ${code})\x1b[0m`);
+      }
+    });
 
     const durationMs = Date.now() - startTime;
 
-    console.log('\n\x1b[36m%s\x1b[0m \x1b[90m(%sms)\x1b[0m', '➜ TOURSALES — Portallar Aktivdir', durationMs);
-    console.log('  ➜ \x1b[1m\x1b[34mWeb Portal:\x1b[0m     http://localhost:5173/');
-    console.log('  ➜ \x1b[1m\x1b[33mVendor Portalı:\x1b[0m  http://localhost:5173/vendor/');
-    console.log('  ➜ \x1b[1m\x1b[35mAdmin Portalı:\x1b[0m   http://localhost:5173/admin/\n');
+    console.log('\n\x1b[36m%s\x1b[0m \x1b[90m(%sms)\x1b[0m', '➜ TOURSALES — Portallar Başladılır', durationMs);
+    console.log('  ➜ \x1b[1m\x1b[34mWeb Portal (Next.js):\x1b[0m  http://localhost:5173/');
+    console.log('  ➜ \x1b[1m\x1b[33mVendor Portalı (Vite):\x1b[0m http://localhost:5173/vendor/');
+    console.log('  ➜ \x1b[1m\x1b[35mAdmin Portalı (Vite):\x1b[0m  http://localhost:5173/admin/\n');
 
-    // Graceful Shutdown
+    warmupWebRoutes().catch(() => {});
+
     const shutdown = async () => {
       console.log('\n\x1b[33m➜ Serverlər dayandırılır...\x1b[0m');
+      if (webNextProc && !webNextProc.killed) {
+        webNextProc.kill('SIGTERM');
+      }
       await Promise.all([
-        webServer.close(),
-        vendorServer.close(),
-        adminServer.close(),
+        vendorServer?.close(),
+        adminServer?.close(),
       ]);
       process.exit(0);
     };
@@ -83,6 +121,7 @@ if (isWin) {
     process.on('SIGTERM', shutdown);
   } catch (err) {
     console.error('\x1b[31m[XƏTA] Serverləri başlatmaq mümkün olmadı:\x1b[0m', err);
+    if (webNextProc && !webNextProc.killed) webNextProc.kill('SIGTERM');
     process.exit(1);
   }
 })();

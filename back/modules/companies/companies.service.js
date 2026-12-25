@@ -481,9 +481,9 @@ class CompaniesService {
     if (search && String(search).trim()) {
       const q = String(search).trim();
       where.OR = [
-        { name: { contains: q } },
-        { id: { contains: q } },
-        { voen: { contains: q } }
+        { name: { contains: q, mode: 'insensitive' } },
+        { id: { contains: q, mode: 'insensitive' } },
+        { voen: { contains: q, mode: 'insensitive' } }
       ];
     }
 

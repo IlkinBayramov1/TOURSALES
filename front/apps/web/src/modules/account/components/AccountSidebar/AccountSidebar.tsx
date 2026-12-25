@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link } from '@/shared/navigation';
 import {
   User as UserIcon,
   Ticket,

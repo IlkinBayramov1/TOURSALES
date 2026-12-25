@@ -1,4 +1,6 @@
-import { useSearchParams } from 'react-router-dom';
+'use client';
+
+import { useSearchParams } from '@/shared/navigation';
 import { TourFilterParams, TourType, findAzRegion } from '@toursales/types';
 
 const parseRegionsList = (raw?: string | string[] | null): string[] => {

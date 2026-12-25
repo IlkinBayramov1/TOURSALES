@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Headset, X, MessageSquare, Sparkles, MessageCircle, ChevronUp, LifeBuoy } from 'lucide-react';
 import { SUPPORT_CONTACTS } from '@/shared/constants/contacts';
 import { AiTravelConciergeModal } from '@/modules/ai-concierge/components/AiTravelConciergeModal/AiTravelConciergeModal';

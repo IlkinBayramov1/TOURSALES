@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { findAzRegion, getAzRegionLabel } from '@toursales/types';
 import './DomesticHeroBanner.css';

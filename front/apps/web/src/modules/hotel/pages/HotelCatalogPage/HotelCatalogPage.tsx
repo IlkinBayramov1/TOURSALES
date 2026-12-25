@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from '@/shared/navigation';
 import { Loader2 } from 'lucide-react';
 import { hotelApi } from '../../api/hotelApi';
 import { Hotel } from '@toursales/types';

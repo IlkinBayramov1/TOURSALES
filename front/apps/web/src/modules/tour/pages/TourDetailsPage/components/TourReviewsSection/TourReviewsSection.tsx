@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation } from '@/shared/navigation';
 import { TourReview } from '@toursales/types';
 import { ReviewList } from '@/modules/tour/components/ReviewList/ReviewList';
 import { AddReviewModal } from '@/modules/tour/components/AddReviewModal/AddReviewModal';

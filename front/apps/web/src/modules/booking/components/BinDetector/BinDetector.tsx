@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { BinDetectionResult, InstallmentOptionItem } from '@toursales/types';
 import { CreditCard, Sparkles, ShieldCheck, CheckCircle2, AlertCircle, Zap } from 'lucide-react';
@@ -109,7 +111,7 @@ export const BinDetector: React.FC<BinDetectorProps> = ({
   return (
     <div className="fintech-bin-detector-container">
       {/* Quick Test BINs Pill Row (DEV ONLY) */}
-      {import.meta.env.DEV && (
+      {process.env.NODE_ENV !== 'production' && (
         <div className="fintech-quick-test-bar">
           <span className="quick-test-label">Sürətli Taksit Seçimi:</span>
           <div className="quick-test-buttons">

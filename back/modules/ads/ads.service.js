@@ -289,8 +289,8 @@ class AdsService {
     }
     if (search) {
       where.OR = [
-        { title: { contains: search } },
-        { tour: { title: { contains: search } } }
+        { title: { contains: search, mode: 'insensitive' } },
+        { tour: { title: { contains: search, mode: 'insensitive' } } }
       ];
     }
 
@@ -358,7 +358,7 @@ class AdsService {
             companyId: ad.companyId,
             type: 'MARKETING_AD',
             status: 'Pending_Verification',
-            ...(ad.title ? { description: { contains: ad.title } } : {})
+            ...(ad.title ? { description: { contains: ad.title, mode: 'insensitive' } } : {})
           },
           orderBy: { createdAt: 'desc' }
         });

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { TourFilter } from '@/modules/tour/components/TourFilter/TourFilter';
 import { TourFilterParams } from '@toursales/types';

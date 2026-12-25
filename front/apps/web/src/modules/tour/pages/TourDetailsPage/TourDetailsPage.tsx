@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from '@/shared/navigation';
 import { ChevronRight, Image as ImageIcon, ArrowLeft } from 'lucide-react';
 import { useTourDetail } from '../../hooks/useTourDetail';
 import { useTourDetailsState, TourTab } from './hooks/useTourDetailsState';
@@ -13,13 +15,18 @@ import { TourReviewsSection } from './components/TourReviewsSection/TourReviewsS
 import { TourStickyBookingBar } from './components/TourStickyBookingBar/TourStickyBookingBar';
 import { TourAgencyCard } from './components/TourAgencyCard/TourAgencyCard';
 import { TourHotelCrossSell } from '../../../hotel/components/TourHotelCrossSell/TourHotelCrossSell';
+import { Tour } from '@toursales/types';
 import { Spinner, Button, extractImageList } from '@toursales/ui';
 import './TourDetailsPage.css';
 
-export const TourDetailsPage: React.FC = () => {
+interface TourDetailsPageProps {
+  initialTour?: Tour | null;
+}
+
+export const TourDetailsPage: React.FC<TourDetailsPageProps> = ({ initialTour }) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { tour, loading, error, refetch } = useTourDetail(id);
+  const { tour, loading, error, refetch } = useTourDetail(id, initialTour);
   const {
     activeTab,
     setActiveTab,

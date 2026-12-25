@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/shared/navigation';
 import { Button, Badge } from '@toursales/ui';
 import { CampaignOffer } from '../../api/campaignApi';
 import './CampaignBanner.css';

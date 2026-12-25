@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Tour,
@@ -98,22 +100,30 @@ const normalizeFetchedTour = (data: Tour): Tour => {
   };
 };
 
-export const useTourDetail = (tourId?: string) => {
-  const [tour, setTour] = useState<Tour | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+export const useTourDetail = (tourId?: string, initialTour?: Tour | null) => {
+  const [tour, setTour] = useState<Tour | null>(() =>
+    initialTour ? normalizeFetchedTour(initialTour) : null
+  );
+  const [loading, setLoading] = useState<boolean>(() => !initialTour);
   const [error, setError] = useState<string | null>(null);
   const tempLockedSeatsRef = useRef<Set<number>>(new Set());
+  const hasInitialTourRef = useRef<boolean>(Boolean(initialTour));
 
   const fetchTour = useCallback(async () => {
     if (!tourId) return;
-    setLoading(true);
+    if (!hasInitialTourRef.current) {
+      setLoading(true);
+    }
     setError(null);
     tempLockedSeatsRef.current.clear();
     try {
       const data = await tourApi.getTourById(tourId);
       setTour(data ? normalizeFetchedTour(data) : data);
+      hasInitialTourRef.current = Boolean(data);
     } catch (err: any) {
-      setError(err?.message || 'Tur məlumatları yüklənərkən xəta baş verdi');
+      if (!hasInitialTourRef.current) {
+        setError(err?.message || 'Tur məlumatları yüklənərkən xəta baş verdi');
+      }
     } finally {
       setLoading(false);
     }

@@ -1,3 +1,5 @@
+'use client';
+
 import { useState } from 'react';
 import { useAuth } from '../../../shared/context/AuthContext';
 import { LoginPayload, RegisterPayload } from '@toursales/types';
